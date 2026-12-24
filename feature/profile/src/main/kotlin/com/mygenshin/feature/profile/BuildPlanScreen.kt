@@ -45,6 +45,7 @@ import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.gsDialogSurface
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
@@ -157,6 +158,7 @@ fun BuildPlanScreen(
             title = "删除养成计划",
             summary = state.pendingDelete?.let { "确认删除「${it.targetName}」的养成计划？" }.orEmpty(),
             onDismissRequest = { onAction(BuildPlanAction.DismissDelete) },
+            surface = gsDialogSurface(),
         ) {
             val pending = state.pendingDelete
             Row(

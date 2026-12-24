@@ -36,6 +36,7 @@ import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
+import com.mygenshin.core.ui.gsDialogSurface
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
@@ -118,6 +119,7 @@ fun AccountManageScreen(
                 "确认移除「${account.activeRoleNickname.ifBlank { account.nickname }}」（UID ${account.activeGameUid}）？本地保存的加密凭证与缓存也将一并清理。"
             }.orEmpty(),
             onDismissRequest = { onAction(AccountManageAction.DismissRemove) },
+            surface = gsDialogSurface(),
         ) {
             val pending = state.pendingRemove
             Row(

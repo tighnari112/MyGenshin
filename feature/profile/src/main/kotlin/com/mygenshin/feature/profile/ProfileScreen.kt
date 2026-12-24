@@ -37,6 +37,7 @@ import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.gsDialogSurface
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -359,6 +360,7 @@ fun ProfileScreen(
         title = "关于 MyGenshin",
         summary = "版本 0.1.0-alpha01\n\n纯客户端原生 Android 原神助手（Miuix 设计系统）。图鉴数据来自 Project Amber，战绩与便笺直连国服米游社官方接口，展柜支持 Enka.Network；所有登录凭证与 AI API Key 仅通过 Android Keystore AES-256-GCM 加密保存在本机。",
         onDismissRequest = { showAboutDialog = false },
+        surface = gsDialogSurface(),
     ) {
         TextButton(
             text = "知道了",

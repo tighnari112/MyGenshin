@@ -96,6 +96,7 @@ fun GsGeetestVerifySheet(
         show = show,
         title = "米游社安全验证",
         onDismissRequest = onDismiss,
+        surface = gsBottomSheetSurface(),
     ) {
         Column(
             modifier = Modifier

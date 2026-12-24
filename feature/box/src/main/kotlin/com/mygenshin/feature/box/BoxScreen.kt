@@ -56,6 +56,7 @@ import com.mygenshin.core.ui.GsGeetestVerifySheet
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
+import com.mygenshin.core.ui.gsBottomSheetSurface
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
@@ -564,6 +565,7 @@ private fun BoxFilterSheet(
         show = state.showFilterSheet,
         title = "筛选与排序",
         onDismissRequest = { onAction(BoxAction.DismissFilterSheet) },
+        surface = gsBottomSheetSurface(),
     ) {
         Column(
             modifier = Modifier

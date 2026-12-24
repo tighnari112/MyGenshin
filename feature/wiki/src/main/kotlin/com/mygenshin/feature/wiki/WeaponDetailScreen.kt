@@ -47,6 +47,7 @@ import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
+import com.mygenshin.core.ui.gsBottomSheetSurface
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Switch
@@ -427,6 +428,7 @@ private fun WeaponPlanSheet(
         show = state.showPlanSheet,
         title = "加入养成计划",
         onDismissRequest = { onAction(WeaponDetailAction.DismissPlanSheet) },
+        surface = gsBottomSheetSurface(),
     ) {
         if (detail != null) {
             val nodes = weaponLevelNodes(detail)

@@ -44,6 +44,8 @@ import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.gsBottomSheetSurface
+import com.mygenshin.core.ui.gsDialogSurface
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
@@ -139,6 +141,7 @@ fun AiSettingsScreen(
                 ?.let { "确认删除「${it.name}」？对应的 API Key 也会从本机安全存储中清除。" }
                 .orEmpty(),
             onDismissRequest = { onAction(AiSettingsAction.DismissDelete) },
+            surface = gsDialogSurface(),
         ) {
             val pending = state.pendingDelete
             Row(
@@ -341,6 +344,7 @@ private fun AiProviderEditorSheet(
         show = state.showEditorSheet,
         title = if (editing) "编辑 AI 服务商" else "新增 AI 服务商",
         onDismissRequest = { onAction(AiSettingsAction.DismissEditor) },
+        surface = gsBottomSheetSurface(),
     ) {
         Column(
             modifier = Modifier

@@ -90,6 +90,7 @@ import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsSegmentedTabs
+import com.mygenshin.core.ui.gsBottomSheetSurface
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -278,6 +279,7 @@ fun CharacterDetailScreen(
             show = activeLinkDefinition != null,
             title = activeLinkDefinition?.name ?: "术语说明",
             onDismissRequest = { activeLinkDefinition = null },
+            surface = gsBottomSheetSurface(),
         ) {
             val def = activeLinkDefinition
             if (def != null) {
@@ -1382,6 +1384,7 @@ private fun CharacterPlanSheet(
         show = state.showPlanSheet,
         title = "加入养成计划",
         onDismissRequest = { onAction(CharacterDetailAction.DismissPlanSheet) },
+        surface = gsBottomSheetSurface(),
     ) {
         if (detail != null) {
             val requirements = remember(
@@ -1701,6 +1704,7 @@ private fun CharacterShareSheet(
         show = show,
         title = "导出练度卡",
         onDismissRequest = onDismiss,
+        surface = gsBottomSheetSurface(),
     ) {
         if (bitmap == null) return@OverlayBottomSheet
         Column(

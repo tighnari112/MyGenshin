@@ -3,6 +3,7 @@ package com.mygenshin.core.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -231,6 +232,7 @@ fun GsPage(
     actions: @Composable RowScope.() -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(0.dp),
     listState: LazyListState = rememberLazyListState(),
+    floatingOverlay: (@Composable BoxScope.(GsBackdrop) -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val spacing = GsTheme.spacing
@@ -264,6 +266,7 @@ fun GsPage(
             actions = actions,
             modifier = Modifier.align(Alignment.TopCenter),
         )
+        floatingOverlay?.invoke(this, topBackdrop)
     }
 }
 

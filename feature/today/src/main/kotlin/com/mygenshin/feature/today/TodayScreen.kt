@@ -1,6 +1,7 @@
 package com.mygenshin.feature.today
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,6 +41,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mygenshin.core.designsystem.effect.gsBackdropSource
+import com.mygenshin.core.designsystem.effect.gsFrostedSurface
+import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
@@ -990,9 +995,12 @@ private fun GameEventRow(event: GameEvent) {
     val colorScheme = MiuixTheme.colorScheme
     val countdown = remember(event.endTime) { formatEventCountdown(event.endTime) }
     val endDateLabel = remember(event.endTime) { event.endTime.take(10) }
+    val hasBanner = event.bannerUrl.isNotBlank()
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (event.bannerUrl.isNotBlank()) {
+        if (hasBanner) {
+            val bannerBackdrop = rememberGsBackdrop()
+            val badgeShape = RoundedCornerShape(GsTheme.shapes.tag)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1003,9 +1011,42 @@ private fun GameEventRow(event: GameEvent) {
                 GsNetworkImage(
                     icon = event.bannerUrl,
                     contentDescription = event.title,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .gsBackdropSource(bannerBackdrop),
                     contentScale = ContentScale.Crop,
                 )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .gsFrostedSurface(
+                            backdrop = bannerBackdrop,
+                            shape = badgeShape,
+                            tintAlphaOverride = if (GsTheme.isDark) 0.60f else 0.72f,
+                            blurRadius = 20f,
+                        )
+                        .border(
+                            width = 0.75.dp,
+                            color = colorScheme.outline.copy(alpha = 0.45f),
+                            shape = badgeShape,
+                        )
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = countdown,
+                        style = MiuixTheme.textStyles.footnote2.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (event.isWishBanner) {
+                            colorScheme.primary
+                        } else {
+                            colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                    )
+                }
             }
             Spacer(Modifier.height(spacing.sm))
         }
@@ -1032,28 +1073,33 @@ private fun GameEventRow(event: GameEvent) {
                     )
                 }
             }
-            Box(
-                modifier = Modifier
-                    .squircleBackground(
+            if (!hasBanner) {
+                Box(
+                    modifier = Modifier
+                        .squircleBackground(
+                            color = if (event.isWishBanner) {
+                                colorScheme.primaryContainer
+                            } else {
+                                colorScheme.surfaceContainerHigh
+                            },
+                            cornerRadius = GsTheme.shapes.tag,
+                        )
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = countdown,
+                        style = MiuixTheme.textStyles.footnote2.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                        ),
                         color = if (event.isWishBanner) {
-                            colorScheme.primaryContainer
+                            colorScheme.onPrimaryContainer
                         } else {
-                            colorScheme.surfaceContainerHigh
+                            colorScheme.onSurfaceVariantSummary
                         },
-                        cornerRadius = GsTheme.shapes.tag,
+                        maxLines = 1,
                     )
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-                Text(
-                    text = countdown,
-                    style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
-                    color = if (event.isWishBanner) {
-                        colorScheme.onPrimaryContainer
-                    } else {
-                        colorScheme.onSurfaceVariantSummary
-                    },
-                    maxLines = 1,
-                )
+                }
             }
         }
     }

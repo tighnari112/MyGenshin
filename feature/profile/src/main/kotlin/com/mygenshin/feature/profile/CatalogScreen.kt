@@ -52,6 +52,8 @@ import com.mygenshin.core.ui.GsResinRing
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.GsTeamCard
 import com.mygenshin.core.ui.GsTeamMember
+import com.mygenshin.core.ui.gsBottomSheetSurface
+import com.mygenshin.core.ui.gsDialogSurface
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -195,6 +197,7 @@ fun CatalogScreen(
             show = state.showSheet,
             title = "筛选",
             onDismissRequest = { onAction(CatalogAction.DismissSheet) },
+            surface = gsBottomSheetSurface(),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 ElementChipFlow(
@@ -220,6 +223,7 @@ fun CatalogScreen(
             title = "提示",
             summary = "确认执行此操作？",
             onDismissRequest = { onAction(CatalogAction.DismissDialog) },
+            surface = gsDialogSurface(),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

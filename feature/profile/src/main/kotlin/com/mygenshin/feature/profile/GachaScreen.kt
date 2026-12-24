@@ -51,6 +51,8 @@ import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.gsBottomSheetSurface
+import com.mygenshin.core.ui.gsDialogSurface
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -278,6 +280,7 @@ fun GachaScreen(
                 ?.let { "确认清空 UID $it 的全部抽卡记录？此操作不可撤销。" }
                 .orEmpty(),
             onDismissRequest = { onAction(GachaAction.DismissClear) },
+            surface = gsDialogSurface(),
         ) {
             val pendingUid = state.pendingClearUid
             Row(
@@ -551,6 +554,7 @@ private fun ImportSheet(
         show = state.showImportSheet,
         title = "导入 UIGF JSON",
         onDismissRequest = { onAction(GachaAction.DismissImportSheet) },
+        surface = gsBottomSheetSurface(),
     ) {
         Column(
             modifier = Modifier

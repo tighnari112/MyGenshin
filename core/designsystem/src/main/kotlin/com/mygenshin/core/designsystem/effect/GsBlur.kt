@@ -3,14 +3,18 @@ package com.mygenshin.core.designsystem.effect
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
@@ -25,6 +29,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 class GsBackdrop internal constructor(
     internal val layer: Any?,
 )
+
+/**
+ * Root-level backdrop provided around the navigation host so `OverlayBottomSheet` and
+ * `OverlayDialog` surfaces hosted in the root `Scaffold` can blur the live screen behind them.
+ */
+val LocalGsOverlayBackdrop = staticCompositionLocalOf<GsBackdrop?> { null }
 
 @Composable
 fun rememberGsBackdrop(): GsBackdrop {
@@ -48,20 +58,65 @@ fun Modifier.gsBackdropSource(backdrop: GsBackdrop): Modifier {
 }
 
 @Composable
-fun Modifier.gsFrostedSurface(backdrop: GsBackdrop, shape: Shape): Modifier {
+fun Modifier.gsFrostedSurface(
+    backdrop: GsBackdrop,
+    shape: Shape,
+    tintAlphaOverride: Float? = null,
+    tintColorOverride: Color? = null,
+    blurRadius: Float = 26f,
+): Modifier {
     val effects = GsTheme.effects
     val layer = backdrop.layer
-    val surfaceColor = MiuixTheme.colorScheme.surface
-    val tintAlpha = if (GsTheme.isDark) {
+    val tintColor = tintColorOverride ?: MiuixTheme.colorScheme.surface
+    val tintAlpha = tintAlphaOverride ?: if (GsTheme.isDark) {
         (effects.frostedTintAlpha - 0.06f).coerceAtLeast(0.35f)
     } else {
         effects.frostedTintAlpha
     }
     return if (effects.blurEnabled && layer != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        this.then(Api33Blur.frosted(Modifier, layer, shape))
-            .background(surfaceColor.copy(alpha = tintAlpha), shape)
+        this.then(Api33Blur.frosted(Modifier, layer, shape, blurRadius))
+            .background(tintColor.copy(alpha = tintAlpha), shape)
     } else {
-        this.background(surfaceColor.copy(alpha = effects.fallbackAlpha), shape)
+        this.background(tintColor.copy(alpha = effects.fallbackAlpha), shape)
+    }
+}
+
+/**
+ * High-opacity frosted glass surface for `OverlayBottomSheet` and `OverlayDialog` containers.
+ * Uses a higher tint opacity (`0.82f` light / `0.78f` dark) and wider blur radius (`34f`) so
+ * forms, inputs, and action buttons inside sheets/dialogs remain effortlessly legible while
+ * preserving subtle glass depth. Degrades cleanly to solid `surfaceContainer` on API 31–32 or
+ * when `reduceEffects` is enabled.
+ */
+@Composable
+fun Modifier.gsOverlayFrostedSurface(
+    shape: Shape,
+    withBorder: Boolean = false,
+): Modifier {
+    val effects = GsTheme.effects
+    val backdrop = LocalGsOverlayBackdrop.current
+    val layer = backdrop?.layer
+    val colorScheme = MiuixTheme.colorScheme
+    val surfaceColor = colorScheme.surfaceContainer
+    val tintAlpha = if (GsTheme.isDark) 0.78f else 0.82f
+    val borderModifier = if (withBorder) {
+        Modifier.border(
+            width = 0.75.dp,
+            color = colorScheme.outline.copy(alpha = if (GsTheme.isDark) 0.48f else 0.35f),
+            shape = shape,
+        )
+    } else {
+        Modifier
+    }
+    return if (effects.blurEnabled && layer != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        this.then(Api33Blur.frosted(Modifier, layer, shape, blurRadius = 34f))
+            .background(surfaceColor.copy(alpha = tintAlpha), shape)
+            .then(borderModifier)
+            .clip(shape)
+    } else {
+        this.background(surfaceColor, shape)
+            .then(borderModifier)
+            .clip(shape)
     }
 }
 
@@ -94,11 +149,11 @@ internal object Api33Blur {
 
     fun source(m: Modifier, l: Any): Modifier = m.layerBackdrop(l as LayerBackdrop)
 
-    fun frosted(m: Modifier, l: Any, shape: Shape): Modifier =
+    fun frosted(m: Modifier, l: Any, shape: Shape, blurRadius: Float = 26f): Modifier =
         m.textureBlur(
             backdrop = l as LayerBackdrop,
             shape = shape,
-            blurRadius = 26f,
+            blurRadius = blurRadius,
             noiseCoefficient = 0f,
             colors = BlurColors(),
         )

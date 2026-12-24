@@ -1,6 +1,7 @@
 package com.mygenshin.feature.wiki
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +37,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mygenshin.core.designsystem.effect.GsBackdrop
+import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
@@ -61,6 +65,7 @@ import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSegmentedTabs
+import com.mygenshin.core.ui.gsBottomSheetSurface
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -138,6 +143,17 @@ fun WikiScreen(
             )
         },
         contentPadding = contentPadding,
+        floatingOverlay = { backdrop ->
+            if (state.compareMode) {
+                FloatingCompareBar(
+                    count = selectedCount,
+                    backdrop = backdrop,
+                    contentPadding = contentPadding,
+                    onAction = onAction,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        },
     ) {
         item(key = "search_bar") {
             WikiSearchBar(
@@ -157,14 +173,6 @@ fun WikiScreen(
                     onSelect = { index ->
                         onAction(WikiAction.SelectTab(WikiTab.entries[index]))
                     },
-                )
-            }
-        }
-        if (state.compareMode) {
-            item(key = "compare_bar") {
-                CompareBar(
-                    count = selectedCount,
-                    onAction = onAction,
                 )
             }
         }
@@ -286,6 +294,11 @@ fun WikiScreen(
                 }
             }
         }
+        if (state.compareMode) {
+            item(key = "compare_bottom_spacer") {
+                Spacer(modifier = Modifier.height(76.dp))
+            }
+        }
     }
 
     WikiFilterSheet(state = state, onAction = onAction)
@@ -342,38 +355,63 @@ private fun WikiSearchBar(
 }
 
 @Composable
-private fun CompareBar(
+private fun FloatingCompareBar(
     count: Int,
+    backdrop: GsBackdrop,
+    contentPadding: PaddingValues,
     onAction: (WikiAction) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    GsCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = "长按同类条目多选，最多 $MAX_COMPARE_SELECTION 个",
-                modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    val colorScheme = MiuixTheme.colorScheme
+    val barCorner = 22.dp
+    val barShape = RoundedCornerShape(barCorner)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = contentPadding.calculateBottomPadding() + 8.dp)
+            .gsFrostedSurface(backdrop, barShape)
+            .border(
+                width = 0.75.dp,
+                color = colorScheme.outline.copy(alpha = 0.45f),
+                shape = barShape,
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { onAction(WikiAction.ExitCompareMode) },
-                    colors = ButtonDefaults.textButtonColors(),
-                )
-                TextButton(
-                    text = "对比 ($count/$MAX_COMPARE_SELECTION)",
-                    onClick = { onAction(WikiAction.OpenCompareSheet) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
+            .squircleClip(barCorner)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "已选 $count / $MAX_COMPARE_SELECTION",
+                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.SemiBold).copy(
+                    fontFeatureSettings = "tnum",
+                ),
+                color = colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Text(
+                text = "点击同类条目加入对比",
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
+        TextButton(
+            text = "取消",
+            onClick = { onAction(WikiAction.ExitCompareMode) },
+            minHeight = 36.dp,
+            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            colors = ButtonDefaults.textButtonColors(),
+        )
+        TextButton(
+            text = "对比",
+            onClick = { onAction(WikiAction.OpenCompareSheet) },
+            minHeight = 36.dp,
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            colors = ButtonDefaults.textButtonColorsPrimary(),
+        )
     }
 }
 
@@ -822,6 +860,7 @@ private fun WikiFilterSheet(
         show = state.showFilterSheet,
         title = "高级筛选与排序",
         onDismissRequest = { onAction(WikiAction.DismissFilterSheet) },
+        surface = gsBottomSheetSurface(),
     ) {
         val filter = state.filter
         val regions = remember(state.characters) {
@@ -948,6 +987,7 @@ private fun WikiCompareSheet(
         show = state.showCompareSheet,
         title = "横向对比",
         onDismissRequest = { onAction(WikiAction.DismissCompareSheet) },
+        surface = gsBottomSheetSurface(),
     ) {
         Column(
             modifier = Modifier
@@ -1110,6 +1150,7 @@ private fun ArtifactDetailSheet(
         show = artifact != null,
         title = artifact?.name ?: "圣遗物",
         onDismissRequest = { onAction(WikiAction.DismissArtifactSheet) },
+        surface = gsBottomSheetSurface(),
     ) {
         if (artifact != null) {
             Column(
@@ -1279,6 +1320,7 @@ private fun MaterialDetailSheet(
         show = material != null,
         title = material?.name ?: "材料",
         onDismissRequest = { onAction(WikiAction.DismissMaterialSheet) },
+        surface = gsBottomSheetSurface(),
     ) {
         if (material != null) {
             Column(

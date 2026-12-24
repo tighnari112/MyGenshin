@@ -58,9 +58,9 @@ import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
-import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.gsBottomSheetSurface
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -719,7 +719,7 @@ internal fun AssistantInputBar(
             .fillMaxWidth()
             .padding(bottom = effectiveBottomPadding),
     ) {
-        ContextChipRow(state = state, onAction = onAction)
+        ContextChipRow(state = state, backdrop = backdrop, onAction = onAction)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -814,6 +814,7 @@ internal fun AssistantInputBar(
 @Composable
 private fun ContextChipRow(
     state: AssistantUiState,
+    backdrop: GsBackdrop,
     onAction: (AssistantAction) -> Unit,
 ) {
     val characterChips = state.selectedContextChips.filterIsInstance<AiContextChip.Character>()
@@ -832,6 +833,7 @@ private fun ContextChipRow(
             ContextChipPill(
                 label = chip.label,
                 selected = selected,
+                backdrop = backdrop,
                 onClick = { onAction(AssistantAction.ToggleContextChip(chip)) },
             )
         }
@@ -839,6 +841,7 @@ private fun ContextChipRow(
             ContextChipPill(
                 label = chip.label,
                 selected = true,
+                backdrop = backdrop,
                 onClick = { onAction(AssistantAction.RemoveContextChip(chip)) },
             )
         }
@@ -849,13 +852,46 @@ private fun ContextChipRow(
 private fun ContextChipPill(
     label: String,
     selected: Boolean,
+    backdrop: GsBackdrop,
     onClick: () -> Unit,
 ) {
-    GsChip(
-        label = label,
-        selected = selected,
-        onClick = onClick,
-    )
+    val colorScheme = MiuixTheme.colorScheme
+    val corner = GsTheme.shapes.chip
+    val glassShape = RoundedCornerShape(corner)
+    Box(
+        modifier = Modifier
+            .heightIn(min = 34.dp)
+            .then(
+                if (selected) {
+                    Modifier
+                        .squircleClip(corner)
+                        .squircleBackground(colorScheme.primary, corner)
+                } else {
+                    Modifier
+                        .gsFrostedSurface(backdrop, glassShape)
+                        .border(
+                            width = 0.75.dp,
+                            color = colorScheme.outline.copy(alpha = 0.45f),
+                            shape = glassShape,
+                        )
+                        .squircleClip(corner)
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote1.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
@@ -890,6 +926,7 @@ internal fun HistorySheet(
         show = state.showHistorySheet,
         title = "历史会话",
         onDismissRequest = { onAction(AssistantAction.DismissHistorySheet) },
+        surface = gsBottomSheetSurface(),
     ) {
         Column(
             modifier = Modifier
@@ -1020,6 +1057,7 @@ internal fun SavedTeamsSheet(
         show = state.showSavedTeamsSheet,
         title = "配队收藏",
         onDismissRequest = { onAction(AssistantAction.DismissSavedTeamsSheet) },
+        surface = gsBottomSheetSurface(),
     ) {
         Column(
             modifier = Modifier

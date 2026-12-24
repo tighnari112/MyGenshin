@@ -62,6 +62,7 @@ import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSegmentedTabs
+import com.mygenshin.core.ui.gsBottomSheetSurface
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -936,6 +937,7 @@ private fun EnkaExportSheet(
         show = show,
         title = "导出练度卡",
         onDismissRequest = onDismiss,
+        surface = gsBottomSheetSurface(),
     ) {
         if (bitmap == null) return@OverlayBottomSheet
         Column(
