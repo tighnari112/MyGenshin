@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -665,27 +666,41 @@ internal fun AssistantErrorCard(
     onDismiss: () -> Unit,
 ) {
     val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+    val clipboardManager = LocalClipboardManager.current
+    var copied by remember(message) { mutableStateOf(false) }
+
     GsCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-        ) {
+        SelectionContainer {
             Text(
                 text = message,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 style = MiuixTheme.textStyles.body2,
                 color = colorScheme.error,
             )
-            Spacer(Modifier.size(GsTheme.spacing.sm))
-            Text(
+        }
+        Spacer(Modifier.height(spacing.sm))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                text = if (copied) "已复制" else "复制错误",
+                onClick = {
+                    clipboardManager.setText(AnnotatedString(message))
+                    copied = true
+                },
+                minHeight = 34.dp,
+                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                colors = ButtonDefaults.textButtonColors(),
+            )
+            TextButton(
                 text = "关闭",
-                modifier = Modifier
-                    .squircleClip(GsTheme.shapes.tag)
-                    .clickable(onClick = onDismiss)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                style = MiuixTheme.textStyles.footnote1,
-                color = colorScheme.primary,
-                maxLines = 1,
+                onClick = onDismiss,
+                minHeight = 34.dp,
+                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }
     }
@@ -922,6 +937,7 @@ internal fun HistorySheet(
     state: AssistantUiState,
     onAction: (AssistantAction) -> Unit,
 ) {
+    val spacing = GsTheme.spacing
     OverlayBottomSheet(
         show = state.showHistorySheet,
         title = "历史会话",
@@ -931,48 +947,59 @@ internal fun HistorySheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 480.dp)
-                .verticalScroll(rememberScrollState())
+                .heightIn(max = 520.dp)
                 .navigationBarsPadding(),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = spacing.md),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 Text(
                     text = "共 ${state.sessions.size} 个会话",
+                    modifier = Modifier.weight(1f),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 TextButton(
                     text = "新建对话",
                     onClick = { onAction(AssistantAction.NewConversation) },
+                    minHeight = 36.dp,
+                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
-            if (state.sessions.isEmpty()) {
-                Text(
-                    text = "暂无历史会话，发送一条消息即可自动保存。",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = GsTheme.spacing.lg),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    textAlign = TextAlign.Center,
-                )
-            } else {
-                state.sessions.forEach { session ->
-                    HistorySessionRow(
-                        session = session,
-                        selected = session.id == state.currentSessionId,
-                        onSelect = { onAction(AssistantAction.SelectSession(session.id)) },
-                        onDelete = { onAction(AssistantAction.DeleteSession(session.id)) },
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                if (state.sessions.isEmpty()) {
+                    Text(
+                        text = "暂无历史会话，发送一条消息即可自动保存。",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = spacing.lg),
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        textAlign = TextAlign.Center,
                     )
-                    Spacer(Modifier.height(GsTheme.spacing.sm))
+                } else {
+                    state.sessions.forEach { session ->
+                        HistorySessionRow(
+                            session = session,
+                            selected = session.id == state.currentSessionId,
+                            onSelect = { onAction(AssistantAction.SelectSession(session.id)) },
+                            onDelete = { onAction(AssistantAction.DeleteSession(session.id)) },
+                        )
+                    }
                 }
+                Spacer(Modifier.height(spacing.md))
             }
-            Spacer(Modifier.height(GsTheme.spacing.md))
         }
     }
 }
@@ -991,7 +1018,7 @@ private fun HistorySessionRow(
             .fillMaxWidth()
             .squircleClip(GsTheme.shapes.cardInner)
             .squircleBackground(
-                color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainer,
+                color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
                 cornerRadius = GsTheme.shapes.cardInner,
             )
             .clickable(onClick = onSelect)
@@ -1102,7 +1129,7 @@ private fun SavedTeamRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
             .padding(spacing.md),
     ) {
         Row(

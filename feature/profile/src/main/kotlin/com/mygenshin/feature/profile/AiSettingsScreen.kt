@@ -21,12 +21,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -345,6 +350,48 @@ private fun AiConfigInfoLine(
 }
 
 @Composable
+private fun CopyableErrorBanner(message: String) {
+    val colorScheme = MiuixTheme.colorScheme
+    val clipboardManager = LocalClipboardManager.current
+    var copied by remember(message) { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .squircleBackground(colorScheme.errorContainer, GsTheme.shapes.cardInner)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        SelectionContainer {
+            Text(
+                text = message,
+                modifier = Modifier.fillMaxWidth(),
+                style = MiuixTheme.textStyles.footnote1,
+                color = colorScheme.onErrorContainer,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Text(
+                text = if (copied) "已复制" else "复制错误",
+                modifier = Modifier
+                    .squircleClip(GsTheme.shapes.tag)
+                    .clickable {
+                        clipboardManager.setText(AnnotatedString(message))
+                        copied = true
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
+                color = colorScheme.onErrorContainer,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun AiConfigStatusTag(text: String) {
     val colorScheme = MiuixTheme.colorScheme
     Box(
@@ -517,11 +564,7 @@ private fun AiProviderEditorSheet(
             }
             if (state.modelsFetchError != null) {
                 Spacer(Modifier.height(spacing.xs))
-                Text(
-                    text = state.modelsFetchError,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colorScheme.error,
-                )
+                CopyableErrorBanner(message = state.modelsFetchError)
             }
 
             if (state.availableModels.isNotEmpty()) {
@@ -569,11 +612,7 @@ private fun AiProviderEditorSheet(
             )
             if (state.formError != null) {
                 Spacer(Modifier.height(spacing.sm))
-                Text(
-                    text = state.formError,
-                    style = MiuixTheme.textStyles.body2,
-                    color = colorScheme.error,
-                )
+                CopyableErrorBanner(message = state.formError)
             }
             Spacer(Modifier.height(spacing.lg))
             Row(

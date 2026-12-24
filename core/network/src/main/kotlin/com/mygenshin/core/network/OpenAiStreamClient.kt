@@ -77,7 +77,7 @@ class OpenAiStreamClient(
             if (!response.isSuccessful) {
                 throw OpenAiHttpException(
                     statusCode = response.code,
-                    message = "获取模型列表失败 (HTTP ${response.code})${if (bodyStr.isNotBlank()) ": ${bodyStr.take(240)}" else ""}",
+                    message = "获取模型列表失败 (HTTP ${response.code})${if (bodyStr.isNotBlank()) ": ${bodyStr.take(800)}" else ""}",
                 )
             }
             if (bodyStr.isBlank()) {
@@ -140,7 +140,7 @@ class OpenAiStreamClient(
         try {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
-                    val errBody = response.body?.string().orEmpty().take(320)
+                    val errBody = response.body?.string().orEmpty().take(800)
                     throw OpenAiHttpException(
                         statusCode = response.code,
                         message = "AI 接口返回 HTTP ${response.code}${if (errBody.isNotBlank()) ": $errBody" else ""}",
