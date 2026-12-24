@@ -1,16 +1,59 @@
 package com.mygenshin.app
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.mygenshin.core.database.AppPreferencesStore
+import com.mygenshin.core.database.StoredThemePrefs
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.model.ElementType
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
-class AppViewModel : ViewModel() {
-    private val _themeConfig = MutableStateFlow(GsThemeConfig())
-    val themeConfig: StateFlow<GsThemeConfig> = _themeConfig.asStateFlow()
+class AppViewModel(
+    private val preferencesStore: AppPreferencesStore,
+) : ViewModel() {
+
+    val themeConfig: StateFlow<GsThemeConfig> = preferencesStore.themePrefs
+        .map { prefs ->
+            GsThemeConfig(
+                mode = runCatching { GsThemeMode.valueOf(prefs.modeName) }.getOrDefault(GsThemeMode.System),
+                monet = prefs.monet,
+                accentElement = prefs.accentElementName?.let { name ->
+                    runCatching { ElementType.valueOf(name) }.getOrNull()
+                },
+                reduceEffects = prefs.reduceEffects,
+            )
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = GsThemeConfig(),
+        )
 
     fun updateThemeConfig(config: GsThemeConfig) {
-        _themeConfig.value = config
+        viewModelScope.launch {
+            preferencesStore.saveThemePrefs(
+                StoredThemePrefs(
+                    modeName = config.mode.name,
+                    monet = config.monet,
+                    accentElementName = config.accentElement?.name,
+                    reduceEffects = config.reduceEffects,
+                ),
+            )
+        }
+    }
+
+    companion object {
+        fun factory(preferencesStore: AppPreferencesStore): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    AppViewModel(preferencesStore) as T
+            }
     }
 }

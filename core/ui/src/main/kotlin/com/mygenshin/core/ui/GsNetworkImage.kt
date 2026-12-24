@@ -1,0 +1,63 @@
+package com.mygenshin.core.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+
+const val GS_ICON_CDN_BASE = "https://gi.yatta.moe/assets/UI/"
+
+fun gsIconUrl(icon: String): String {
+    if (icon.isBlank()) return ""
+    if (icon.startsWith("http://") || icon.startsWith("https://")) return icon
+    return "$GS_ICON_CDN_BASE${icon.removeSuffix(".png")}.png"
+}
+
+@Composable
+fun GsNetworkImage(
+    icon: String,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    fallback: (@Composable () -> Unit)? = null,
+) {
+    val url = remember(icon) { gsIconUrl(icon) }
+    val isPreview = LocalInspectionMode.current
+    var failed by remember(url) { mutableStateOf(false) }
+
+    if (isPreview || url.isBlank() || failed) {
+        if (fallback != null) {
+            Box(modifier = modifier, contentAlignment = Alignment.Center) {
+                fallback()
+            }
+        }
+        return
+    }
+
+    val context = LocalContext.current
+    val request = remember(url, context) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .crossfade(true)
+            .build()
+    }
+
+    AsyncImage(
+        model = request,
+        contentDescription = contentDescription,
+        modifier = modifier.fillMaxSize(),
+        contentScale = contentScale,
+        onError = { failed = true },
+    )
+}

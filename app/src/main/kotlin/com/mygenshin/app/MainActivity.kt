@@ -16,7 +16,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val appViewModel: AppViewModel = viewModel()
+            val container = (application as MyGenshinApplication).container
+            val appViewModel: AppViewModel = viewModel(
+                factory = AppViewModel.factory(container.preferencesStore),
+            )
             val config by appViewModel.themeConfig.collectAsStateWithLifecycle()
             GsTheme(config = config) {
                 val isDark = GsTheme.isDark

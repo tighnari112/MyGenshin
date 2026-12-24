@@ -34,5 +34,7 @@ kotlin {
 dependencies {
     api(project(":core:designsystem"))
     api(project(":core:model"))
+    api(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
