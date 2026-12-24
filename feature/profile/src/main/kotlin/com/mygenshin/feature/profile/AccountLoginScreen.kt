@@ -97,17 +97,14 @@ fun AccountLoginScreen(
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = "米游社登录",
-            navigationIcon = {
-                GsActionIcon(
-                    symbol = GsIcons.Back,
-                    contentDescription = "返回",
-                    onClick = onBack,
-                )
-            },
             contentPadding = innerPadding,
         ) {
             item(key = "login_tabs") {
-                Box(modifier = Modifier.padding(horizontal = spacing.pageHorizontal)) {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = spacing.pageHorizontal)
+                        .padding(bottom = spacing.cardGap),
+                ) {
                     TabRow(
                         tabs = LoginMode.entries.map { it.label },
                         selectedTabIndex = state.mode.ordinal,
@@ -122,7 +119,7 @@ fun AccountLoginScreen(
                     GsCard {
                         Text(
                             text = "操作未完成",
-                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                             color = MiuixTheme.colorScheme.error,
                         )
                         Spacer(Modifier.height(spacing.xs))
@@ -341,7 +338,7 @@ private fun QrLoginCard(
                             QrUiStatus.Failed -> "二维码登录失败，请刷新重试"
                             QrUiStatus.Loading, QrUiStatus.Confirming -> "正在获取二维码…"
                         },
-                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                         color = if (state.qrStatus == QrUiStatus.Scanned) {
                             MiuixTheme.colorScheme.primary
                         } else {

@@ -32,10 +32,13 @@ fun GsSectionHeader(
             Text(
                 text = actionText,
                 modifier = Modifier
+                    .padding(end = 12.dp)
                     .clickable(onClick = onAction)
-                    .padding(end = 28.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 style = MiuixTheme.textStyles.footnote1,
                 color = MiuixTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     } else {

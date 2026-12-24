@@ -102,6 +102,15 @@ val LocalGsEffects = staticCompositionLocalOf {
     GsEffects(blurEnabled = false, animationsEnabled = true)
 }
 val LocalGsIsDark = staticCompositionLocalOf { false }
+val LocalGsFontPack = staticCompositionLocalOf {
+    GsFontPack(
+        regular = FontFamily.Default,
+        medium = FontFamily.Default,
+        semiBold = FontFamily.Default,
+        bold = FontFamily.Default,
+        baseWeight = 400,
+    )
+}
 
 @Composable
 fun GsTheme(
@@ -175,6 +184,7 @@ fun GsTheme(
             LocalGsTypography provides typography,
             LocalGsEffects provides effects,
             LocalGsIsDark provides isDark,
+            LocalGsFontPack provides fontPack,
         ) {
             content()
         }
@@ -194,4 +204,29 @@ object GsTheme {
         @Composable @ReadOnlyComposable get() = LocalGsEffects.current
     val isDark: Boolean
         @Composable @ReadOnlyComposable get() = LocalGsIsDark.current
+    val fontPack: GsFontPack
+        @Composable @ReadOnlyComposable get() = LocalGsFontPack.current
+
+    /**
+     * Returns an emphasized copy of [style] using the active custom font pack's native weight
+     * and shifted [FontWeight], so custom font weight settings scale headings uniformly without
+     * triggering Android faux-bold.
+     */
+    @Composable
+    @ReadOnlyComposable
+    fun emphasized(
+        style: TextStyle,
+        weight: FontWeight = FontWeight.Medium,
+    ): TextStyle {
+        val pack = LocalGsFontPack.current
+        val family = when {
+            weight.weight >= FontWeight.Bold.weight -> pack.bold
+            weight.weight >= FontWeight.SemiBold.weight -> pack.semiBold
+            else -> pack.medium
+        }
+        return style.copy(
+            fontFamily = family,
+            fontWeight = GsFontManager.shiftedWeight(weight, pack.baseWeight),
+        )
+    }
 }

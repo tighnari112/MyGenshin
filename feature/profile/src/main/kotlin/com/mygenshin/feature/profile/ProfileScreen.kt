@@ -11,6 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -20,7 +24,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsFontDownloadState
 import com.mygenshin.core.designsystem.theme.GsFontManager
 import com.mygenshin.core.designsystem.theme.GsFontPreset
@@ -30,14 +33,17 @@ import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsClampFontWeight
 import com.mygenshin.core.designsystem.theme.gsFontWeightLabel
 import com.mygenshin.core.model.MiyousheAccount
-import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -127,15 +133,10 @@ fun ProfileScreen(
     onOpenGacha: () -> Unit = {},
     onOpenEnka: () -> Unit = {},
 ) {
+    var showAboutDialog by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     GsPage(
         title = "我的",
-        actions = {
-            GsActionIcon(
-                symbol = GsIcons.Settings,
-                contentDescription = "设置",
-                onClick = { onAction(ProfileAction.Settings) },
-            )
-        },
         contentPadding = contentPadding,
     ) {
         item(key = "account_header") {
@@ -238,6 +239,7 @@ fun ProfileScreen(
                     },
                 )
                 val activeDownload = downloadState as? GsFontDownloadState.Downloading
+                val downloadError = downloadState as? GsFontDownloadState.Error
                 if (activeDownload != null) {
                     Column(
                         modifier = Modifier
@@ -255,6 +257,32 @@ fun ProfileScreen(
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     }
+                } else if (downloadError != null && downloadError.preset == currentPreset && context != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "字体下载失败：${downloadError.message}",
+                            modifier = Modifier.weight(1f),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.error,
+                        )
+                        TextButton(
+                            text = "重试下载",
+                            onClick = {
+                                scope.launch {
+                                    GsFontManager.ensurePresetDownloaded(context, currentPreset)
+                                }
+                            },
+                            minHeight = 34.dp,
+                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                    }
                 }
                 Column(
                     modifier = Modifier
@@ -268,7 +296,7 @@ fun ProfileScreen(
                     ) {
                         Text(
                             text = "自定义字重",
-                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                             color = MiuixTheme.colorScheme.onSurface,
                         )
                         Text(
@@ -319,11 +347,25 @@ fun ProfileScreen(
             GsCard(insideMargin = PaddingValues(0.dp)) {
                 ArrowPreference(
                     title = "关于",
-                    summary = "0.1.0-alpha01",
-                    onClick = { onAction(ProfileAction.About) },
+                    summary = "MyGenshin 0.1.0-alpha01",
+                    onClick = { showAboutDialog = true },
                 )
             }
         }
+    }
+
+    OverlayDialog(
+        show = showAboutDialog,
+        title = "关于 MyGenshin",
+        summary = "版本 0.1.0-alpha01\n\n纯客户端原生 Android 原神助手（Miuix 设计系统）。图鉴数据来自 Project Amber，战绩与便笺直连国服米游社官方接口，展柜支持 Enka.Network；所有登录凭证与 AI API Key 仅通过 Android Keystore AES-256-GCM 加密保存在本机。",
+        onDismissRequest = { showAboutDialog = false },
+    ) {
+        TextButton(
+            text = "知道了",
+            onClick = { showAboutDialog = false },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.textButtonColorsPrimary(),
+        )
     }
 }
 

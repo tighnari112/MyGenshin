@@ -46,7 +46,7 @@ fun GsElementChip(
     }
     Row(
         modifier = modifier
-            .height(28.dp)
+            .height(36.dp)
             .squircleBackground(color = elementColors.container, cornerRadius = shapes.chip)
             .then(
                 if (selected) {
@@ -60,7 +60,7 @@ fun GsElementChip(
                 },
             )
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -72,9 +72,10 @@ fun GsElementChip(
         Spacer(Modifier.width(6.dp))
         Text(
             text = element.displayName,
-            style = MiuixTheme.textStyles.footnote1,
+            style = if (selected) MiuixTheme.textStyles.button else MiuixTheme.textStyles.body2,
             color = elementColors.onContainer,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }

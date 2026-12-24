@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -169,7 +170,6 @@ fun CharacterDetailScreen(
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = displayName,
-            subtitle = detail?.title.orEmpty(),
             actions = {
                 if (onAskAssistant != null && detail != null) {
                     GsActionIcon(
@@ -285,7 +285,8 @@ fun CharacterDetailScreen(
                         .fillMaxWidth()
                         .heightIn(max = 420.dp)
                         .verticalScroll(rememberScrollState())
-                        .padding(bottom = 12.dp),
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
                 ) {
                     Text(
                         text = def.description.ifBlank { "暂无该词条的详细说明" },
@@ -382,7 +383,7 @@ private fun CharacterHeaderCard(detail: WikiCharacterDetail) {
                         fallback = {
                             Text(
                                 text = summary.name.take(1),
-                                style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                                style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
                                 color = colors.onRarity,
                             )
                         },
@@ -479,7 +480,7 @@ private fun LazyListScope.characterOverviewItems(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "突破后",
-                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                             color = MiuixTheme.colorScheme.onSurface,
                         )
                         Text(
@@ -664,7 +665,7 @@ private fun CharacterTalentCard(
             ) {
                 Text(
                     text = talent.name,
-                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -850,7 +851,7 @@ private fun LazyListScope.characterConstellationItems(
                             Text(
                                 text = constellation.name,
                                 modifier = Modifier.weight(1f),
-                                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                                 color = MiuixTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -907,7 +908,7 @@ private fun LazyListScope.characterMaterialItems(
                             ) {
                                 Text(
                                     text = material.name,
-                                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                                     color = MiuixTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1189,7 +1190,7 @@ private fun OwnedWeaponCard(
                 ) {
                     Text(
                         text = weapon.name,
-                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                         color = colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1309,7 +1310,7 @@ private fun OwnedArtifactCard(artifact: OwnedArtifact) {
                     Text(
                         text = slotName,
                         modifier = Modifier.weight(1f),
-                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                         color = colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1491,7 +1492,10 @@ private fun CharacterPlanSheet(
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1743,7 +1747,9 @@ private fun CharacterShareSheet(
             }
             Spacer(modifier = Modifier.height(12.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

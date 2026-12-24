@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -275,37 +276,38 @@ private fun EnkaSavedProfileChip(
     val shapes = GsTheme.shapes
     Row(
         modifier = Modifier
-            .height(30.dp)
+            .height(36.dp)
             .squircleBackground(
-                color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainer,
+                color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
                 cornerRadius = shapes.chip,
             )
             .squircleBorder(
                 width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) colorScheme.primary else colorScheme.outline,
+                color = if (selected) colorScheme.primary else colorScheme.outline.copy(alpha = 0.55f),
                 cornerRadius = shapes.chip,
             )
             .clickable(onClick = onSelect)
-            .padding(start = 10.dp, end = 4.dp),
+            .padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = if (nickname.isNotBlank()) "$nickname · $uid" else uid,
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceContainer,
+            style = MiuixTheme.textStyles.body2,
+            color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
             maxLines = 1,
+            softWrap = false,
         )
-        Spacer(Modifier.width(2.dp))
+        Spacer(Modifier.width(4.dp))
         Box(
             modifier = Modifier
-                .size(24.dp)
+                .size(32.dp)
                 .clickable(onClick = onDelete),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = rememberSymbolPainter(GsIcons.Close, weight = SymbolWeights.Regular),
                 contentDescription = "删除历史 UID $uid",
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(15.dp),
             )
         }
     }
@@ -326,7 +328,7 @@ private fun EnkaPlayerProfileCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = profile.nickname.ifBlank { "旅行者" },
-                    style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
                     color = colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -460,7 +462,7 @@ private fun EnkaCharacterSelector(
                                 fallback = {
                                     Text(
                                         text = character.name.take(1),
-                                        style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                                        style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
                                         color = colors.onRarity,
                                     )
                                 },
@@ -522,7 +524,7 @@ private fun EnkaCharacterStatsCard(
             ) {
                 Text(
                     text = character.name,
-                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -612,7 +614,7 @@ private fun EnkaWeaponTalentCard(character: EnkaCharacter) {
                 ) {
                     Text(
                         text = weapon.name,
-                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                         color = colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -701,7 +703,7 @@ private fun EnkaArtifactCard(artifact: EnkaArtifact) {
                     Text(
                         text = artifact.slotName.ifBlank { "圣遗物" },
                         modifier = Modifier.weight(1f),
-                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                         color = colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -934,7 +936,8 @@ private fun EnkaExportSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding(),
         ) {
             TabRow(
                 tabs = ShareCardTemplate.entries.map { it.displayName },

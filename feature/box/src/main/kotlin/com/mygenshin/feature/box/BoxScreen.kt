@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
@@ -48,6 +49,7 @@ import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsGeetestVerifySheet
@@ -287,7 +289,7 @@ private fun BoxSyncNoticeCard(
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = if (verificationRequired) "需要完成米游社安全验证" else "同步角色时遇到问题",
-                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(4.dp))
@@ -459,40 +461,12 @@ private fun BoxChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
-    val shapes = GsTheme.shapes
-    Box(
-        modifier = modifier
-            .height(36.dp)
-            .squircleBackground(
-                color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
-                cornerRadius = shapes.chip,
-            )
-            .then(
-                if (selected) {
-                    Modifier
-                } else {
-                    Modifier.squircleBorder(
-                        width = 1.dp,
-                        color = colorScheme.outline.copy(alpha = 0.55f),
-                        cornerRadius = shapes.chip,
-                    )
-                },
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.body2.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
+    GsChip(
+        label = label,
+        selected = selected,
+        modifier = modifier,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -526,7 +500,7 @@ private fun BoxCharacterCard(
                     fallback = {
                         Text(
                             text = character.name.take(1),
-                            style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
                             color = colors.onRarity,
                         )
                     },
@@ -639,18 +613,23 @@ private fun BoxFilterSheet(
 
             Spacer(Modifier.height(16.dp))
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
                     text = "重置",
                     onClick = { onAction(BoxAction.ResetFilters) },
+                    modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColors(),
                 )
                 TextButton(
                     text = "完成",
                     onClick = { onAction(BoxAction.DismissFilterSheet) },
+                    modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }

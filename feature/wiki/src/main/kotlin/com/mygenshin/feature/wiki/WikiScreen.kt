@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -144,7 +145,11 @@ fun WikiScreen(
             )
         }
         item(key = "wiki_tabs") {
-            Box(modifier = Modifier.padding(horizontal = 12.dp)) {
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = GsTheme.spacing.cardGap),
+            ) {
                 TabRow(
                     tabs = WikiTab.entries.map { it.label },
                     selectedTabIndex = state.selectedTab.ordinal,
@@ -550,7 +555,7 @@ private fun CharacterGridCard(
                     fallback = {
                         Text(
                             text = item.name.take(1),
-                            style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
                             color = colors.onRarity,
                         )
                     },
@@ -655,7 +660,7 @@ private fun WeaponGridCard(
                     fallback = {
                         Text(
                             text = item.name.take(1),
-                            style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
                             color = colors.onRarity,
                         )
                     },
@@ -706,7 +711,7 @@ private fun LazyListScope.artifactList(
                 ) {
                     Text(
                         text = item.name,
-                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                         color = MiuixTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -754,7 +759,7 @@ private fun LazyListScope.materialList(
                 ) {
                     Text(
                         text = item.name,
-                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                         color = MiuixTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -826,7 +831,8 @@ private fun WikiFilterSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 480.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding(),
         ) {
             CardSubtitle("元素")
             Spacer(modifier = Modifier.height(8.dp))
@@ -944,7 +950,8 @@ private fun WikiCompareSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 480.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding(),
         ) {
             val characters = state.selectedCharacterIds.mapNotNull { id ->
                 state.characters.firstOrNull { it.id == id }
@@ -1049,7 +1056,7 @@ private fun CompareColumn(
                     fallback = {
                         Text(
                             text = name.take(1),
-                            style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
                             color = colors.onRarity,
                         )
                     },
@@ -1059,7 +1066,7 @@ private fun CompareColumn(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = name,
-            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+            style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1106,7 +1113,8 @@ private fun ArtifactDetailSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding(),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1125,7 +1133,7 @@ private fun ArtifactDetailSheet(
                     ) {
                         Text(
                             text = artifact.name,
-                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                             color = MiuixTheme.colorScheme.onSurface,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
@@ -1274,7 +1282,8 @@ private fun MaterialDetailSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding(),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1293,7 +1302,7 @@ private fun MaterialDetailSheet(
                     ) {
                         Text(
                             text = material.name,
-                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                             color = MiuixTheme.colorScheme.onSurface,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
@@ -1336,7 +1345,7 @@ private fun MaterialDetailSheet(
                         ) {
                             Text(
                                 text = first.name,
-                                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                                 color = MiuixTheme.colorScheme.onSurface,
                             )
                             Text(

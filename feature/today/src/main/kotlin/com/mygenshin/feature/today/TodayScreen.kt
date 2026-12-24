@@ -192,7 +192,7 @@ fun TodayScreen(
                     GsCard {
                         Text(
                             text = "实时便笺同步失败",
-                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                             color = MiuixTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(GsTheme.spacing.xs))
@@ -319,7 +319,7 @@ private fun LiveNoteVerificationCard(
     ) {
         Text(
             text = "需要完成安全验证",
-            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
             color = colorScheme.onErrorContainer,
         )
         Spacer(Modifier.height(spacing.xs))
@@ -387,7 +387,7 @@ private fun LiveNoteResinCard(
                 ) {
                     Text(
                         text = "原粹树脂",
-                        style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
                         color = MiuixTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
@@ -569,7 +569,7 @@ private fun LiveNoteExpeditionCard(note: DailyNote) {
         ) {
             Text(
                 text = "探索派遣",
-                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                 color = MiuixTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
@@ -599,7 +599,7 @@ private fun LiveNoteExpeditionCard(note: DailyNote) {
                 ) {
                     Text(
                         text = "进行中 (${ongoing.size})",
-                        style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                     if (ongoing.isEmpty()) {
@@ -625,7 +625,7 @@ private fun LiveNoteExpeditionCard(note: DailyNote) {
                 ) {
                     Text(
                         text = "已完成 (${finished.size})",
-                        style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                     if (finished.isEmpty()) {
@@ -721,7 +721,7 @@ private fun TodayPlanMaterialsCard(
     GsCard {
         Text(
             text = "选择星期",
-            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
             color = MiuixTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(spacing.md))
@@ -745,7 +745,7 @@ private fun TodayPlanMaterialsCard(
             if (!state.isSyncing) {
                 Text(
                     text = "未同步图鉴数据",
-                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                     color = MiuixTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(spacing.xs))
@@ -774,7 +774,7 @@ private fun TodayPlanMaterialsCard(
             if (match.matchedMaterials.isNotEmpty()) {
                 Text(
                     text = "养成计划待刷",
-                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                     color = MiuixTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(spacing.sm))
@@ -821,7 +821,7 @@ private fun TodayPlanMaterialsCard(
                             } else {
                                 "暂无养成计划"
                             },
-                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                             color = MiuixTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(2.dp))
@@ -882,7 +882,7 @@ private fun TodayOpenDomainsCard(
             }
             Text(
                 text = category.displayName,
-                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                 color = MiuixTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(spacing.sm))
@@ -995,7 +995,7 @@ private fun GameEventRow(event: GameEvent) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = event.subtitle.ifBlank { event.title },
-                    style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Medium),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.body1, FontWeight.Medium),
                     color = colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1138,7 +1138,7 @@ private fun MatchedMaterialRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = material.name,
-                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                 color = MiuixTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1213,7 +1213,7 @@ private fun OpenDomainRow(openDomain: TodayOpenDomain) {
         Spacer(Modifier.width(spacing.md))
         Text(
             text = "${openDomain.domain.cityName}：$shortName",
-            style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Medium),
+            style = GsTheme.emphasized(MiuixTheme.textStyles.body1, FontWeight.Medium),
             color = MiuixTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

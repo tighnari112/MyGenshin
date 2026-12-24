@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
@@ -38,6 +39,7 @@ import com.mygenshin.core.model.AiProviderConfig
 import com.mygenshin.core.model.AiProviderPreset
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
@@ -84,13 +86,6 @@ fun AiSettingsScreen(
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = "AI 服务商配置",
-            navigationIcon = {
-                GsActionIcon(
-                    symbol = GsIcons.Back,
-                    contentDescription = "返回",
-                    onClick = { onAction(AiSettingsAction.Back) },
-                )
-            },
             actions = {
                 GsActionIcon(
                     symbol = GsIcons.Add,
@@ -150,24 +145,22 @@ fun AiSettingsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { onAction(AiSettingsAction.DismissDelete) },
-                        colors = ButtonDefaults.textButtonColors(),
-                    )
-                }
-                Box(modifier = Modifier.weight(1f)) {
-                    TextButton(
-                        text = "删除",
-                        onClick = {
-                            if (pending != null) {
-                                onAction(AiSettingsAction.ConfirmDelete(pending.id))
-                            }
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                }
+                TextButton(
+                    text = "取消",
+                    onClick = { onAction(AiSettingsAction.DismissDelete) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColors(),
+                )
+                TextButton(
+                    text = "删除",
+                    onClick = {
+                        if (pending != null) {
+                            onAction(AiSettingsAction.ConfirmDelete(pending.id))
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
             }
         }
     }
@@ -180,7 +173,7 @@ private fun PrivacyNoticeCard() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "隐私与数据安全",
-                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
         }
@@ -215,7 +208,7 @@ private fun AiProviderConfigCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = config.name,
-                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -358,7 +351,7 @@ private fun AiProviderEditorSheet(
         ) {
             Text(
                 text = "快捷预设",
-                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(spacing.sm))
@@ -366,11 +359,11 @@ private fun AiProviderEditorSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 AiProviderPreset.entries.forEach { preset ->
-                    AiPresetChip(
-                        preset = preset,
+                    GsChip(
+                        label = preset.displayName,
                         selected = form.preset == preset,
                         onClick = { onAction(AiSettingsAction.ApplyPreset(preset)) },
                     )
@@ -473,18 +466,22 @@ private fun AiProviderEditorSheet(
             }
             Spacer(Modifier.height(spacing.lg))
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
                     text = "取消",
                     onClick = { onAction(AiSettingsAction.DismissEditor) },
+                    modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColors(),
                 )
                 TextButton(
                     text = if (state.isSaving) "保存中…" else "保存",
                     onClick = { onAction(AiSettingsAction.Save) },
+                    modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }

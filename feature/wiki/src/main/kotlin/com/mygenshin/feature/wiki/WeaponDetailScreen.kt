@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -247,7 +248,7 @@ private fun WeaponStatsCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "突破后",
-                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                         color = colorScheme.onSurface,
                     )
                     Text(
@@ -316,7 +317,7 @@ private fun WeaponRefinementCard(
         Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = detail.affixName.ifBlank { "武器特效" },
-            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
             color = colorScheme.onSurface,
         )
         Spacer(modifier = Modifier.height(4.dp))
@@ -370,7 +371,7 @@ private fun WeaponMaterialsCard(
                         ) {
                             Text(
                                 text = material.name,
-                                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                                 color = colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -500,7 +501,10 @@ private fun WeaponPlanSheet(
                 }
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

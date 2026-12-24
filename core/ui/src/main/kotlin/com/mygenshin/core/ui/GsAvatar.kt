@@ -96,7 +96,7 @@ fun GsAvatar(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = dotSize / 4, y = -dotSize / 4)
+                    .offset(x = 2.dp, y = (-2).dp)
                     .size(dotSize)
                     .clip(CircleShape)
                     .background(colors.element(element).primary)

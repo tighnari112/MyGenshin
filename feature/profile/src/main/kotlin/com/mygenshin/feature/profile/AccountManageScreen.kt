@@ -74,13 +74,6 @@ fun AccountManageScreen(
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = "账号管理",
-            navigationIcon = {
-                GsActionIcon(
-                    symbol = GsIcons.Back,
-                    contentDescription = "返回",
-                    onClick = { onAction(AccountManageAction.Back) },
-                )
-            },
             actions = {
                 GsActionIcon(
                     symbol = GsIcons.Add,
@@ -130,24 +123,22 @@ fun AccountManageScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(GsTheme.spacing.md),
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { onAction(AccountManageAction.DismissRemove) },
-                        colors = ButtonDefaults.textButtonColors(),
-                    )
-                }
-                Box(modifier = Modifier.weight(1f)) {
-                    TextButton(
-                        text = "移除",
-                        onClick = {
-                            if (pending != null) {
-                                onAction(AccountManageAction.ConfirmRemove(pending.id))
-                            }
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                }
+                TextButton(
+                    text = "取消",
+                    onClick = { onAction(AccountManageAction.DismissRemove) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColors(),
+                )
+                TextButton(
+                    text = "移除",
+                    onClick = {
+                        if (pending != null) {
+                            onAction(AccountManageAction.ConfirmRemove(pending.id))
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
             }
         }
     }
@@ -189,7 +180,7 @@ private fun AccountCard(
                 ) {
                     Text(
                         text = displayName,
-                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                         color = colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

@@ -22,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,19 +53,19 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 private val GsTopBarCollapsedHeight = 54.dp
 private val GsTopBarExpandedNoSubtitleHeight = 104.dp
-private val GsTopBarExpandedWithSubtitleHeight = 122.dp
+private val GsTopBarExpandedWithSubtitleHeight = 126.dp
 private val GsTopBarCollapseScrollRange = 56.dp
 
 /**
  * Computes a continuous `0f..1f` collapse fraction from a [LazyListState] by accumulating exact
- * measured heights of scrolled-past items, preventing any jump when short header items leave
- * the viewport.
+ * measured heights of scrolled-past items in a plain non-snapshot map (no snapshot writes inside
+ * `derivedStateOf`), preventing any jump when short header items leave the viewport.
  */
 @Composable
 fun rememberGsTopBarCollapseFraction(listState: LazyListState): Float {
     val density = LocalDensity.current
     val collapseRangePx = remember(density) { with(density) { GsTopBarCollapseScrollRange.toPx() } }
-    val itemHeights = remember(listState) { mutableStateMapOf<Int, Int>() }
+    val itemHeights = remember(listState) { HashMap<Int, Int>() }
     val fraction by remember(listState, collapseRangePx) {
         derivedStateOf {
             listState.layoutInfo.visibleItemsInfo.forEach { info ->
@@ -139,7 +138,7 @@ fun GsCollapsingTopBar(
     val titleStartPadding = lerp(expandedStart, collapsedStart, fraction)
     val titleEndPadding = lerp(20.dp, maxOf(20.dp, actionsWidthDp + 16.dp), fraction)
 
-    val expandedTitleTop = 48.dp
+    val expandedTitleTop = 44.dp
     val collapsedTitleTop = 11.dp
     val titleTopPadding = lerp(expandedTitleTop, collapsedTitleTop, fraction)
     val titleFontSize = lerp(38.sp, 24.sp, fraction)
@@ -179,7 +178,7 @@ fun GsCollapsingTopBar(
             )
         }
 
-        // Single continuous left-aligned title morphing smoothly in-place
+        // Single continuous left-aligned title morphing smoothly in-place (inherits custom font weight)
         Text(
             text = title,
             modifier = Modifier
@@ -190,10 +189,12 @@ fun GsCollapsingTopBar(
                     top = titleTopPadding,
                     end = titleEndPadding,
                 ),
-            style = MiuixTheme.textStyles.title1.copy(
-                fontSize = titleFontSize,
-                lineHeight = titleLineHeight,
-                fontWeight = FontWeight.SemiBold,
+            style = GsTheme.emphasized(
+                style = MiuixTheme.textStyles.title1.copy(
+                    fontSize = titleFontSize,
+                    lineHeight = titleLineHeight,
+                ),
+                weight = FontWeight.SemiBold,
             ),
             color = colorScheme.onSurface,
             maxLines = 1,

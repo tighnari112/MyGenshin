@@ -42,6 +42,7 @@ fun GsEmptyState(
         Icon(
             painter = rememberSymbolPainter(icon, weight = SymbolWeights.Light),
             contentDescription = null,
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.size(48.dp),
         )
         Spacer(Modifier.height(spacing.md))

@@ -239,14 +239,16 @@ private fun GeetestInteractiveWebView(
     onSuccess: (GeetestValidation) -> Unit,
     onError: (String) -> Unit,
 ) {
+    val isDark = GsTheme.isDark
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val webViewHolder = remember { arrayOfNulls<WebView>(1) }
 
-    val html = remember(challenge.gt, challenge.challenge, challenge.newCaptcha) {
+    val html = remember(challenge.gt, challenge.challenge, challenge.newCaptcha, isDark) {
         buildGeetestHtml(
             gt = challenge.gt,
             challenge = challenge.challenge,
             newCaptcha = challenge.newCaptcha,
+            isDark = isDark,
         )
     }
 
@@ -347,9 +349,11 @@ private fun buildGeetestHtml(
     gt: String,
     challenge: String,
     newCaptcha: Boolean,
+    isDark: Boolean,
 ): String {
     val safeGt = gt.replace("\"", "").replace("'", "")
     val safeChallenge = challenge.replace("\"", "").replace("'", "")
+    val statusColor = if (isDark) "#B8C0CC" else "#666666"
     return """
         <!DOCTYPE html>
         <html lang="zh-CN">
@@ -373,7 +377,7 @@ private fun buildGeetestHtml(
             #status {
               margin: 18px 16px 12px 16px;
               font-size: 14px;
-              color: #666;
+              color: $statusColor;
               text-align: center;
             }
             #captcha {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -54,6 +55,7 @@ import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsSectionHeader
 import top.yukonga.miuix.kmp.basic.Button
@@ -76,7 +78,7 @@ internal fun AiConfigBanner(onOpenAiSettings: () -> Unit) {
     GsCard {
         Text(
             text = "尚未配置 AI 服务商",
-            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
             color = colorScheme.onSurface,
         )
         Spacer(Modifier.height(GsTheme.spacing.xxs))
@@ -133,7 +135,7 @@ private fun ScenarioCard(
     GsCard(modifier = modifier, onClick = onClick) {
         Text(
             text = scenario.title,
-            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -364,7 +366,7 @@ private fun TeamSuggestionSection(
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = suggestion.title,
-            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
             color = colorScheme.onSurface,
         )
         if (suggestion.subtitle.isNotBlank()) {
@@ -427,7 +429,7 @@ private fun TeamSuggestionSection(
             Spacer(Modifier.height(spacing.sm))
             Text(
                 text = "输出手法",
-                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(2.dp))
@@ -442,7 +444,7 @@ private fun TeamSuggestionSection(
             Spacer(Modifier.height(spacing.sm))
             Text(
                 text = "替代方案",
-                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(2.dp))
@@ -547,7 +549,7 @@ private fun TeamMemberSlot(
                     fallback = {
                         Text(
                             text = member.name.take(1),
-                            style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
                             color = GsTheme.colors.onRarity,
                             maxLines = 1,
                         )
@@ -625,7 +627,7 @@ private fun CollapsibleToolSteps(
                 if (index > 0) Spacer(Modifier.height(spacing.sm))
                 Text(
                     text = trace.displayTitle.ifBlank { trace.toolName },
-                    style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
                     color = if (trace.isError) colorScheme.error else colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -769,7 +771,7 @@ internal fun AssistantInputBar(
             ) {
                 Text(
                     text = if (state.isStreaming) "停止" else "发送",
-                    style = MiuixTheme.textStyles.button.copy(fontWeight = FontWeight.SemiBold),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.button, FontWeight.SemiBold),
                     color = buttonFg,
                     maxLines = 1,
                     softWrap = false,
@@ -819,40 +821,11 @@ private fun ContextChipPill(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
-    val shapes = GsTheme.shapes
-    Box(
-        modifier = Modifier
-            .height(32.dp)
-            .squircleBackground(
-                color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
-                cornerRadius = shapes.chip,
-            )
-            .then(
-                if (selected) {
-                    Modifier
-                } else {
-                    Modifier.squircleBorder(
-                        width = 1.dp,
-                        color = colorScheme.outline.copy(alpha = 0.55f),
-                        cornerRadius = shapes.chip,
-                    )
-                },
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote1.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
+    GsChip(
+        label = label,
+        selected = selected,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -892,7 +865,8 @@ internal fun HistorySheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 480.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding(),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -962,7 +936,7 @@ private fun HistorySessionRow(
             Text(
                 text = session.title,
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                 color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1019,7 +993,8 @@ internal fun SavedTeamsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 480.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding(),
         ) {
             if (state.savedTeams.isEmpty()) {
                 Text(
@@ -1067,7 +1042,7 @@ private fun SavedTeamRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = plan.title,
-                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                 )
                 if (plan.subtitle.isNotBlank()) {
@@ -1082,7 +1057,7 @@ private fun SavedTeamRow(
             TextButton(
                 text = "删除",
                 onClick = onDelete,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                colors = ButtonDefaults.textButtonColors(),
             )
         }
         if (plan.members.isNotEmpty()) {
@@ -1121,7 +1096,7 @@ private fun SavedTeamRow(
             Spacer(Modifier.height(spacing.sm))
             Text(
                 text = "输出手法",
-                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(2.dp))
@@ -1135,7 +1110,7 @@ private fun SavedTeamRow(
             Spacer(Modifier.height(spacing.sm))
             Text(
                 text = "替代方案",
-                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(2.dp))

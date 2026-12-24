@@ -87,16 +87,9 @@ fun BuildPlanScreen(
     val aggregated = remember(state.plans) {
         BuildPlanCalculator.aggregatePlans(state.plans)
     }
-    Scaffold { inner ->
+    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { inner ->
         GsPage(
             title = "养成计划",
-            navigationIcon = {
-                GsActionIcon(
-                    symbol = GsIcons.Back,
-                    contentDescription = "返回",
-                    onClick = { onAction(BuildPlanAction.Back) },
-                )
-            },
             contentPadding = inner,
         ) {
             if (state.plans.isEmpty()) {
@@ -170,24 +163,22 @@ fun BuildPlanScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(GsTheme.spacing.md),
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { onAction(BuildPlanAction.DismissDelete) },
-                        colors = ButtonDefaults.textButtonColors(),
-                    )
-                }
-                Box(modifier = Modifier.weight(1f)) {
-                    TextButton(
-                        text = "删除",
-                        onClick = {
-                            if (pending != null) {
-                                onAction(BuildPlanAction.ConfirmDelete(pending.id))
-                            }
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                }
+                TextButton(
+                    text = "取消",
+                    onClick = { onAction(BuildPlanAction.DismissDelete) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColors(),
+                )
+                TextButton(
+                    text = "删除",
+                    onClick = {
+                        if (pending != null) {
+                            onAction(BuildPlanAction.ConfirmDelete(pending.id))
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
             }
         }
     }
@@ -212,7 +203,7 @@ private fun AggregatedMaterialRow(requirement: MaterialRequirement) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = requirement.name,
-                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                 color = MiuixTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -262,7 +253,7 @@ private fun BuildPlanCard(
                         fallback = {
                             Text(
                                 text = plan.targetName.take(1),
-                                style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                                style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
                                 color = GsTheme.colors.onRarity,
                                 maxLines = 1,
                             )
@@ -274,7 +265,7 @@ private fun BuildPlanCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = plan.targetName,
-                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                     color = MiuixTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

@@ -26,6 +26,7 @@ import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.MaterialRequirement
 import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsNetworkImage
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
@@ -41,40 +42,12 @@ internal fun WikiChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
-    val shapes = GsTheme.shapes
-    Box(
-        modifier = modifier
-            .height(36.dp)
-            .squircleBackground(
-                color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
-                cornerRadius = shapes.chip,
-            )
-            .then(
-                if (selected) {
-                    Modifier
-                } else {
-                    Modifier.squircleBorder(
-                        width = 1.dp,
-                        color = colorScheme.outline.copy(alpha = 0.55f),
-                        cornerRadius = shapes.chip,
-                    )
-                },
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.body2.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
+    GsChip(
+        label = label,
+        selected = selected,
+        modifier = modifier,
+        onClick = onClick,
+    )
 }
 
 @Composable

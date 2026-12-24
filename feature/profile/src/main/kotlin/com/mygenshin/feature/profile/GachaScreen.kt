@@ -46,6 +46,7 @@ import com.mygenshin.core.model.GachaRecord
 import com.mygenshin.core.model.GachaRepository
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
@@ -150,13 +151,6 @@ fun GachaScreen(
     Scaffold(containerColor = colorScheme.surface) { innerPadding ->
         GsPage(
             title = "抽卡分析",
-            navigationIcon = {
-                GsActionIcon(
-                    symbol = GsIcons.Back,
-                    contentDescription = "返回",
-                    onClick = { onAction(GachaAction.Back) },
-                )
-            },
             actions = {
                 GsActionIcon(
                     symbol = GsIcons.Add,
@@ -201,11 +195,11 @@ fun GachaScreen(
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
                             .padding(horizontal = spacing.pageHorizontal, vertical = spacing.xs),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         state.uids.forEach { uid ->
-                            SelectableChip(
-                                text = "UID $uid",
+                            GsChip(
+                                label = "UID $uid",
                                 selected = uid == state.selectedUid,
                                 onClick = { onAction(GachaAction.SelectUid(uid)) },
                             )
@@ -291,24 +285,22 @@ fun GachaScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { onAction(GachaAction.DismissClear) },
-                        colors = ButtonDefaults.textButtonColors(),
-                    )
-                }
-                Box(modifier = Modifier.weight(1f)) {
-                    TextButton(
-                        text = "清空",
-                        onClick = {
-                            if (pendingUid != null) {
-                                onAction(GachaAction.ConfirmClear(pendingUid))
-                            }
-                        },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                }
+                TextButton(
+                    text = "取消",
+                    onClick = { onAction(GachaAction.DismissClear) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColors(),
+                )
+                TextButton(
+                    text = "清空",
+                    onClick = {
+                        if (pendingUid != null) {
+                            onAction(GachaAction.ConfirmClear(pendingUid))
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
             }
         }
     }
@@ -418,7 +410,7 @@ private fun PoolStatsCard(stats: GachaPoolStats) {
             Text(
                 text = stats.pool.displayName,
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                 color = colorScheme.onSurface,
                 maxLines = 1,
             )
@@ -473,7 +465,7 @@ private fun PoolStatsCard(stats: GachaPoolStats) {
             Spacer(Modifier.height(spacing.md))
             Text(
                 text = "5★ 出货历史",
-                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(spacing.xs))
@@ -612,17 +604,19 @@ private fun ImportSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.md, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
                     text = "取消",
                     onClick = { onAction(GachaAction.DismissImportSheet) },
+                    modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColors(),
                 )
                 TextButton(
                     text = if (state.isImporting) "导入中…" else "导入粘贴文本",
                     onClick = { onAction(GachaAction.ImportPastedText) },
+                    modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }

@@ -101,15 +101,9 @@ fun CatalogScreen(
     onAction: (CatalogAction) -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    Scaffold { inner ->
+    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { inner ->
         GsPage(
             title = "设计系统",
-            navigationIcon = {
-                GsActionIcon(
-                    symbol = GsIcons.Back,
-                    contentDescription = "返回",
-                ) { onAction(CatalogAction.Back) }
-            },
             contentPadding = inner,
         ) {
             item(key = "theme_header") { GsSectionHeader(title = "主题") }

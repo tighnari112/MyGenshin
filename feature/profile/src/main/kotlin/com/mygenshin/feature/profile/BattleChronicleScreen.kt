@@ -99,14 +99,6 @@ fun BattleChronicleScreen(
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = "战绩中心",
-            subtitle = activeAccount?.let { "${it.activeRoleNickname} · UID ${it.activeGameUid}" }.orEmpty(),
-            navigationIcon = {
-                GsActionIcon(
-                    symbol = GsIcons.Back,
-                    contentDescription = "返回",
-                    onClick = { onAction(BattleChronicleAction.Back) },
-                )
-            },
             actions = {
                 if (activeAccount != null) {
                     GsActionIcon(
@@ -146,7 +138,7 @@ fun BattleChronicleScreen(
                         GsCard {
                             Text(
                                 text = "战绩数据同步失败",
-                                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                                 color = MiuixTheme.colorScheme.onSurface,
                             )
                             Spacer(Modifier.height(spacing.xs))
@@ -204,7 +196,7 @@ fun BattleChronicleScreen(
                             GsCard {
                                 Text(
                                     text = "幻想真境剧诗",
-                                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                                     color = MiuixTheme.colorScheme.onSurface,
                                 )
                                 Spacer(Modifier.height(spacing.xs))
@@ -274,7 +266,7 @@ private fun ChronicleNoticeCard(
     ) {
         Text(
             text = title,
-            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
             color = colorScheme.onErrorContainer,
         )
         Spacer(Modifier.height(spacing.xs))
@@ -487,7 +479,7 @@ private fun WorldExplorationCard(region: WorldExplorationSummary) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = region.name,
-                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
