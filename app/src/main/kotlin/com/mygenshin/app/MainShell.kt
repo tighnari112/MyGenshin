@@ -59,6 +59,8 @@ fun MainShell(
     onOpenAccountManage: () -> Unit,
     onOpenBattleChronicle: () -> Unit,
     onOpenAiSettings: () -> Unit,
+    onOpenGacha: () -> Unit,
+    onOpenEnka: () -> Unit,
     onOpenCharacter: (characterId: String, initialTab: Int) -> Unit,
     onOpenWeapon: (Int) -> Unit,
 ) {
@@ -137,6 +139,7 @@ fun MainShell(
                         contentPadding = innerPadding,
                         onOpenLogin = onOpenLogin,
                         onOpenCharacterDetail = { id -> onOpenCharacter(id, 4) },
+                        onOpenEnka = onOpenEnka,
                     )
                     GsTab.Wiki -> WikiRoute(
                         wikiRepository = container.wikiRepository,
@@ -174,6 +177,8 @@ fun MainShell(
                         onOpenBattleChronicle = onOpenBattleChronicle,
                         activeAiSummary = activeAiSummary,
                         onOpenAiSettings = onOpenAiSettings,
+                        onOpenGacha = onOpenGacha,
+                        onOpenEnka = onOpenEnka,
                     )
                 }
             }

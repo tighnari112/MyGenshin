@@ -10,12 +10,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
+import com.mygenshin.feature.box.EnkaShowcaseRoute
 import com.mygenshin.feature.profile.AccountLoginRoute
 import com.mygenshin.feature.profile.AccountManageRoute
 import com.mygenshin.feature.profile.AiSettingsRoute
 import com.mygenshin.feature.profile.BattleChronicleRoute
 import com.mygenshin.feature.profile.BuildPlanRoute
 import com.mygenshin.feature.profile.CatalogRoute
+import com.mygenshin.feature.profile.GachaRoute
 import com.mygenshin.feature.wiki.CharacterDetailRoute
 import com.mygenshin.feature.wiki.WeaponDetailRoute
 import kotlinx.serialization.Serializable
@@ -40,6 +42,12 @@ data object BattleChronicleDestination
 
 @Serializable
 data object AiSettingsDestination
+
+@Serializable
+data object GachaDestination
+
+@Serializable
+data object EnkaShowcaseDestination
 
 @Serializable
 data class CharacterDetailDestination(
@@ -81,6 +89,8 @@ fun AppNavHost(
                 onOpenAccountManage = { navController.navigate(AccountManageDestination) },
                 onOpenBattleChronicle = { navController.navigate(BattleChronicleDestination) },
                 onOpenAiSettings = { navController.navigate(AiSettingsDestination) },
+                onOpenGacha = { navController.navigate(GachaDestination) },
+                onOpenEnka = { navController.navigate(EnkaShowcaseDestination) },
                 onOpenCharacter = { characterId, initialTab ->
                     navController.navigate(
                         CharacterDetailDestination(
@@ -139,6 +149,26 @@ fun AppNavHost(
             AiSettingsRoute(
                 aiConfigRepository = container.aiConfigRepository,
                 onBack = { navController.popBackStack() },
+            )
+        }
+        composable<GachaDestination> {
+            GachaRoute(
+                gachaRepository = container.gachaRepository,
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable<EnkaShowcaseDestination> {
+            EnkaShowcaseRoute(
+                enkaRepository = container.enkaRepository,
+                onBack = { navController.popBackStack() },
+                onOpenCharacterDetail = { characterId ->
+                    navController.navigate(
+                        CharacterDetailDestination(
+                            characterId = characterId,
+                            initialTab = 0,
+                        ),
+                    )
+                },
             )
         }
         composable<CharacterDetailDestination> { backStackEntry ->
