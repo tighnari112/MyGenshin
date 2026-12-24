@@ -3,33 +3,79 @@ package com.mygenshin.feature.today
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.BuildPlanRepository
+import com.mygenshin.core.model.DailyNote
+import com.mygenshin.core.model.DayOfWeekKey
+import com.mygenshin.core.model.MiyousheApiException
+import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.model.WikiSyncStatus
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+private data class WikiTodaySnapshot(
+    val day: DayOfWeekKey,
+    val hasDomainData: Boolean,
+    val hasPlans: Boolean,
+    val match: TodayMatchResult,
+    val isSyncing: Boolean,
+    val syncMessage: String?,
+    val errorMessage: String?,
+)
+
+private data class NoteUiState(
+    val isRefreshing: Boolean = false,
+    val verificationRequired: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModel(
     private val wikiRepository: WikiRepository,
     private val buildPlanRepository: BuildPlanRepository,
+    private val accountRepository: AccountRepository,
+    private val playerDataRepository: PlayerDataRepository,
 ) : ViewModel() {
 
     private val selectedDay = MutableStateFlow(todayDayOfWeek())
 
-    val uiState: StateFlow<TodayUiState> = combine(
+    private val activeAccountFlow = accountRepository.observeActiveAccount()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = null,
+        )
+
+    private val dailyNoteFlow: Flow<DailyNote?> = activeAccountFlow.flatMapLatest { account ->
+        if (account == null) {
+            flowOf(null)
+        } else {
+            playerDataRepository.observeDailyNote(account.activeGameUid)
+        }
+    }
+
+    private val noteUiState = MutableStateFlow(NoteUiState())
+    private val autoRefreshAttempted = mutableSetOf<String>()
+
+    private val wikiSnapshotFlow: Flow<WikiTodaySnapshot> = combine(
         selectedDay,
         wikiRepository.observeAllDailyDomains(),
         wikiRepository.observeMaterials(),
         buildPlanRepository.observePlans(),
         wikiRepository.syncStatus,
     ) { day, domains, materials, plans, status ->
-        TodayUiState(
-            today = todayDayOfWeek(),
-            selectedDay = day,
+        WikiTodaySnapshot(
+            day = day,
             hasDomainData = domains.isNotEmpty(),
             hasPlans = plans.isNotEmpty(),
             match = TodayDomainMatcher.match(
@@ -42,17 +88,63 @@ class TodayViewModel(
             syncMessage = (status as? WikiSyncStatus.Syncing)?.message,
             errorMessage = (status as? WikiSyncStatus.Error)?.message,
         )
+    }
+
+    val uiState: StateFlow<TodayUiState> = combine(
+        wikiSnapshotFlow,
+        activeAccountFlow,
+        dailyNoteFlow,
+        noteUiState,
+    ) { wiki, account, note, noteUi ->
+        TodayUiState(
+            today = todayDayOfWeek(),
+            selectedDay = wiki.day,
+            hasDomainData = wiki.hasDomainData,
+            hasPlans = wiki.hasPlans,
+            match = wiki.match,
+            isSyncing = wiki.isSyncing,
+            syncMessage = wiki.syncMessage,
+            errorMessage = wiki.errorMessage,
+            activeAccount = account,
+            dailyNote = note,
+            isRefreshingNote = noteUi.isRefreshing,
+            noteVerificationRequired = noteUi.verificationRequired,
+            noteErrorMessage = noteUi.errorMessage,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = TodayUiState(),
     )
 
+    init {
+        viewModelScope.launch {
+            var lastUid: String? = null
+            combine(activeAccountFlow, dailyNoteFlow) { account, note -> account to note }
+                .collect { (account, note) ->
+                    val uid = account?.activeGameUid
+                    if (uid != lastUid) {
+                        lastUid = uid
+                        noteUiState.value = NoteUiState()
+                    }
+                    if (account != null && uid != null && note == null && autoRefreshAttempted.add(uid)) {
+                        refreshDailyNote(force = false)
+                    }
+                }
+        }
+    }
+
     fun onAction(action: TodayAction) {
         when (action) {
             is TodayAction.SelectDay -> selectedDay.value = action.day
-            TodayAction.Refresh, TodayAction.SyncWiki -> refreshWiki()
+            TodayAction.Refresh -> {
+                refreshWiki()
+                refreshDailyNote(force = true)
+            }
+            TodayAction.RefreshNote -> refreshDailyNote(force = true)
+            TodayAction.SyncWiki -> refreshWiki()
             TodayAction.Login,
+            TodayAction.OpenAccountManage,
             is TodayAction.OpenCharacter,
             is TodayAction.OpenWeapon,
             TodayAction.OpenWiki,
@@ -68,14 +160,61 @@ class TodayViewModel(
         }
     }
 
+    private fun refreshDailyNote(force: Boolean) {
+        if (activeAccountFlow.value == null) return
+        if (noteUiState.value.isRefreshing) return
+        viewModelScope.launch {
+            noteUiState.update { it.copy(isRefreshing = true, errorMessage = null) }
+            val result = playerDataRepository.refreshDailyNote(force)
+            result.onSuccess {
+                noteUiState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        verificationRequired = false,
+                        errorMessage = null,
+                    )
+                }
+            }.onFailure { error ->
+                val verificationRequired = (error as? MiyousheApiException)?.kind ==
+                    MiyousheApiException.Kind.VERIFICATION_REQUIRED
+                noteUiState.update {
+                    it.copy(
+                        isRefreshing = false,
+                        verificationRequired = verificationRequired || it.verificationRequired,
+                        errorMessage = if (verificationRequired) null else error.toUserMessage(),
+                    )
+                }
+            }
+        }
+    }
+
     companion object {
         fun factory(
             wikiRepository: WikiRepository,
             buildPlanRepository: BuildPlanRepository,
+            accountRepository: AccountRepository,
+            playerDataRepository: PlayerDataRepository,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                TodayViewModel(wikiRepository, buildPlanRepository) as T
+                TodayViewModel(
+                    wikiRepository = wikiRepository,
+                    buildPlanRepository = buildPlanRepository,
+                    accountRepository = accountRepository,
+                    playerDataRepository = playerDataRepository,
+                ) as T
         }
     }
+}
+
+private fun Throwable.toUserMessage(): String = when (this) {
+    is MiyousheApiException -> when (kind) {
+        MiyousheApiException.Kind.NOT_LOGGED_IN -> "尚未登录米游社账号"
+        MiyousheApiException.Kind.COOKIE_EXPIRED -> "米游社登录凭证已过期，请重新登录"
+        MiyousheApiException.Kind.VERIFICATION_REQUIRED -> "米游社要求完成安全验证"
+        MiyousheApiException.Kind.RATE_LIMITED -> "请求过于频繁，请稍后再试"
+        MiyousheApiException.Kind.NO_GENSHIN_ROLE -> "未查到国服原神角色"
+        MiyousheApiException.Kind.NETWORK_OR_API_ERROR -> message
+    }
+    else -> message ?: "同步实时便笺失败，请稍后重试"
 }

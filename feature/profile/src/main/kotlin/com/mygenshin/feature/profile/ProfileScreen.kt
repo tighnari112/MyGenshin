@@ -11,6 +11,7 @@ import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.model.MiyousheAccount
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsPage
@@ -37,6 +38,10 @@ fun ProfileRoute(
     isWikiSyncing: Boolean = false,
     onOpenBuildPlans: () -> Unit = {},
     onSyncWiki: () -> Unit = {},
+    activeAccount: MiyousheAccount? = null,
+    onOpenAccountManage: () -> Unit = {},
+    onOpenLogin: () -> Unit = {},
+    onOpenBattleChronicle: () -> Unit = {},
 ) {
     val viewModel: ProfileViewModel = viewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -49,6 +54,9 @@ fun ProfileRoute(
                 is ProfileAction.SetReduceEffects ->
                     onThemeConfigChange(themeConfig.copy(reduceEffects = action.on))
                 ProfileAction.OpenCatalog -> onOpenCatalog()
+                ProfileAction.Account -> {
+                    if (activeAccount == null) onOpenLogin() else onOpenAccountManage()
+                }
                 else -> viewModel.onAction(action)
             }
         },
@@ -58,6 +66,10 @@ fun ProfileRoute(
         isWikiSyncing = isWikiSyncing,
         onOpenBuildPlans = onOpenBuildPlans,
         onSyncWiki = onSyncWiki,
+        activeAccount = activeAccount,
+        onOpenAccountManage = onOpenAccountManage,
+        onOpenLogin = onOpenLogin,
+        onOpenBattleChronicle = onOpenBattleChronicle,
     )
 }
 
@@ -71,6 +83,10 @@ fun ProfileScreen(
     isWikiSyncing: Boolean = false,
     onOpenBuildPlans: () -> Unit = {},
     onSyncWiki: () -> Unit = {},
+    activeAccount: MiyousheAccount? = null,
+    onOpenAccountManage: () -> Unit = {},
+    onOpenLogin: () -> Unit = {},
+    onOpenBattleChronicle: () -> Unit = {},
 ) {
     GsPage(
         title = "我的",
@@ -88,11 +104,24 @@ fun ProfileScreen(
         }
         item(key = "account_card") {
             GsCard(insideMargin = PaddingValues(0.dp)) {
-                ArrowPreference(
-                    title = "账号管理",
-                    summary = "未登录",
-                    onClick = { onAction(ProfileAction.Account) },
-                )
+                if (activeAccount == null) {
+                    ArrowPreference(
+                        title = "米游社账号",
+                        summary = "点击登录国服米游社",
+                        onClick = onOpenLogin,
+                    )
+                } else {
+                    ArrowPreference(
+                        title = "${activeAccount.activeRoleNickname} · Lv.${activeAccount.activeRoleLevel}",
+                        summary = "UID ${activeAccount.activeGameUid} · ${activeAccount.activeServerName}",
+                        onClick = onOpenAccountManage,
+                    )
+                    ArrowPreference(
+                        title = "战绩中心",
+                        summary = "深境螺旋 · 幻想真境剧诗 · 世界探索",
+                        onClick = onOpenBattleChronicle,
+                    )
+                }
             }
         }
         item(key = "data_header") {
@@ -213,6 +242,28 @@ private fun ProfileWithDataPreview() {
             contentPadding = PaddingValues(0.dp),
             activePlanCount = 2,
             lastWikiSyncMillis = 1_766_000_000_000L,
+        )
+    }
+}
+
+@Preview(name = "Profile Logged In Light", showBackground = true)
+@Composable
+private fun ProfileLoggedInPreview() {
+    GsPreviewSurface(dark = false) {
+        ProfileScreen(
+            state = ProfileUiState(),
+            onAction = {},
+            contentPadding = PaddingValues(0.dp),
+            activeAccount = MiyousheAccount(
+                id = "10001",
+                nickname = "旅行者",
+                activeGameUid = "100000001",
+                activeServer = "cn_gf01",
+                activeServerName = "天空岛",
+                activeRoleNickname = "旅行者",
+                activeRoleLevel = 60,
+                isSelected = true,
+            ),
         )
     }
 }

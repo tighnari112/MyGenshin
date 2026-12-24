@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,7 +18,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -31,23 +36,34 @@ import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.BuildPlan
 import com.mygenshin.core.model.BuildPlanRepository
 import com.mygenshin.core.model.BuildPlanTargetType
 import com.mygenshin.core.model.DailyDomain
+import com.mygenshin.core.model.DailyNote
 import com.mygenshin.core.model.DayOfWeekKey
 import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.ExpeditionInfo
+import com.mygenshin.core.model.GenshinGameRole
 import com.mygenshin.core.model.MaterialRequirement
+import com.mygenshin.core.model.MiyousheAccount
+import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.model.ResinEstimator
 import com.mygenshin.core.model.WikiMaterial
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.ui.GsActionIcon
+import com.mygenshin.core.ui.GsAvatar
+import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
+import com.mygenshin.core.ui.GsResinRing
 import com.mygenshin.core.ui.GsSectionHeader
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -61,14 +77,23 @@ import java.util.Locale
 fun TodayRoute(
     wikiRepository: WikiRepository,
     buildPlanRepository: BuildPlanRepository,
+    accountRepository: AccountRepository,
+    playerDataRepository: PlayerDataRepository,
     contentPadding: PaddingValues,
+    onOpenLogin: () -> Unit,
+    onOpenAccountManage: () -> Unit,
     onOpenWiki: () -> Unit,
     onOpenBuildPlans: () -> Unit,
     onOpenCharacter: (String) -> Unit,
     onOpenWeapon: (Int) -> Unit,
 ) {
     val viewModel: TodayViewModel = viewModel(
-        factory = TodayViewModel.factory(wikiRepository, buildPlanRepository),
+        factory = TodayViewModel.factory(
+            wikiRepository = wikiRepository,
+            buildPlanRepository = buildPlanRepository,
+            accountRepository = accountRepository,
+            playerDataRepository = playerDataRepository,
+        ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     TodayScreen(
@@ -79,6 +104,8 @@ fun TodayRoute(
                 is TodayAction.OpenWeapon -> onOpenWeapon(action.weaponId)
                 TodayAction.OpenWiki -> onOpenWiki()
                 TodayAction.OpenBuildPlans -> onOpenBuildPlans()
+                TodayAction.Login -> onOpenLogin()
+                TodayAction.OpenAccountManage -> onOpenAccountManage()
                 else -> viewModel.onAction(action)
             }
         },
@@ -92,8 +119,10 @@ fun TodayScreen(
     onAction: (TodayAction) -> Unit,
     contentPadding: PaddingValues,
 ) {
+    val activeAccount = state.activeAccount
     GsPage(
         title = "今日",
+        subtitle = activeAccount?.let { "${it.activeRoleNickname} · UID ${it.activeGameUid}" }.orEmpty(),
         actions = {
             GsActionIcon(
                 symbol = GsIcons.Refresh,
@@ -104,17 +133,94 @@ fun TodayScreen(
         contentPadding = contentPadding,
     ) {
         item(key = "resin_header") {
-            GsSectionHeader(title = "实时便笺")
+            GsSectionHeader(
+                title = "实时便笺",
+                actionText = if (activeAccount != null) "账号管理" else null,
+                onAction = if (activeAccount != null) {
+                    { onAction(TodayAction.OpenAccountManage) }
+                } else {
+                    null
+                },
+            )
         }
-        item(key = "resin_card") {
-            GsCard {
-                GsEmptyState(
-                    title = "尚未绑定米游社账号",
-                    description = "登录后查看树脂、委托与派遣",
-                    icon = GsIcons.ResinTimer,
-                    actionText = "去登录",
-                    onAction = { onAction(TodayAction.Login) },
-                )
+        if (activeAccount == null) {
+            item(key = "resin_card") {
+                GsCard {
+                    GsEmptyState(
+                        title = "尚未绑定米游社账号",
+                        description = "登录后查看树脂、委托与派遣",
+                        icon = GsIcons.ResinTimer,
+                        actionText = "去登录",
+                        onAction = { onAction(TodayAction.Login) },
+                    )
+                }
+            }
+        } else {
+            if (state.noteVerificationRequired) {
+                item(key = "resin_verification") {
+                    LiveNoteVerificationCard(
+                        isRefreshing = state.isRefreshingNote,
+                        onRetry = { onAction(TodayAction.RefreshNote) },
+                    )
+                }
+            }
+            if (state.noteErrorMessage != null) {
+                item(key = "resin_error") {
+                    GsCard {
+                        Text(
+                            text = "实时便笺同步失败",
+                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(GsTheme.spacing.xs))
+                        Text(
+                            text = state.noteErrorMessage,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.height(GsTheme.spacing.xs))
+                        TextButton(
+                            text = "重试",
+                            onClick = { onAction(TodayAction.RefreshNote) },
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                    }
+                }
+            }
+            val note = state.dailyNote
+            if (note == null) {
+                item(key = "resin_loading") {
+                    GsCard {
+                        Text(
+                            text = if (state.isRefreshingNote) {
+                                "正在同步实时便笺…"
+                            } else {
+                                "暂无实时便笺缓存，点击刷新获取最新数据"
+                            },
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(Modifier.height(GsTheme.spacing.xs))
+                        TextButton(
+                            text = "刷新便笺",
+                            onClick = { onAction(TodayAction.RefreshNote) },
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                    }
+                }
+            } else {
+                item(key = "resin_main") {
+                    LiveNoteResinCard(
+                        note = note,
+                        isRefreshing = state.isRefreshingNote,
+                    )
+                }
+                item(key = "resin_stats") {
+                    LiveNoteStatGrid(note = note)
+                }
+                item(key = "resin_expeditions") {
+                    LiveNoteExpeditionCard(note = note)
+                }
             }
         }
         item(key = "materials_header") {
@@ -138,6 +244,297 @@ fun TodayScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun LiveNoteVerificationCard(
+    isRefreshing: Boolean,
+    onRetry: () -> Unit,
+) {
+    val spacing = GsTheme.spacing
+    val colorScheme = MiuixTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.pageHorizontal)
+            .padding(bottom = spacing.cardGap)
+            .squircleBackground(colorScheme.errorContainer, GsTheme.shapes.card)
+            .padding(spacing.cardInner),
+    ) {
+        Text(
+            text = "需要完成安全验证",
+            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+            color = colorScheme.onErrorContainer,
+        )
+        Spacer(Modifier.height(spacing.xs))
+        Text(
+            text = "米游社要求先完成安全验证才能继续刷新实时便笺。请打开米游社 App 或网页手动完成验证后重试，本应用不会尝试绕过验证。",
+            style = MiuixTheme.textStyles.body2,
+            color = colorScheme.onErrorContainer,
+        )
+        Spacer(Modifier.height(spacing.xs))
+        TextButton(
+            text = if (isRefreshing) "正在重试…" else "重新验证",
+            onClick = onRetry,
+            colors = ButtonDefaults.textButtonColorsPrimary(),
+        )
+    }
+}
+
+@Composable
+private fun LiveNoteResinCard(
+    note: DailyNote,
+    isRefreshing: Boolean,
+) {
+    val spacing = GsTheme.spacing
+    var nowMillis by remember(note) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(note) {
+        while (true) {
+            delay(1_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val live = remember(note, nowMillis) { ResinEstimator.estimate(note, nowMillis) }
+    GsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GsResinRing(
+                current = live.currentResin,
+                max = live.maxResin,
+                size = 104.dp,
+            )
+            Spacer(Modifier.width(spacing.lg))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "原粹树脂",
+                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(spacing.xs))
+                if (live.isResinFull) {
+                    Text(
+                        text = "已回满",
+                        style = GsTheme.typography.numberTitle,
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                } else {
+                    Text(
+                        text = ResinEstimator.formatDurationClock(live.remainingResinSeconds),
+                        style = GsTheme.typography.numberTitle,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.height(spacing.xxs))
+                Text(
+                    text = live.resinRecoverySummary,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(spacing.xxs))
+                Text(
+                    text = if (isRefreshing) "正在同步…" else live.syncedAgoText,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveNoteStatGrid(note: DailyNote) {
+    val spacing = GsTheme.spacing
+    var nowMillis by remember(note) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(note) {
+        while (true) {
+            delay(1_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val live = remember(note, nowMillis) { ResinEstimator.estimate(note, nowMillis) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.pageHorizontal)
+            .padding(bottom = spacing.cardGap),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            LiveNoteStatCard(
+                modifier = Modifier.weight(1f),
+                title = "每日委托",
+                value = "${note.finishedTaskNum}/${note.totalTaskNum}",
+                caption = if (note.isExtraTaskRewardReceived) "额外奖励已领取" else "额外奖励未领取",
+            )
+            LiveNoteStatCard(
+                modifier = Modifier.weight(1f),
+                title = "洞天宝钱",
+                value = "${live.currentHomeCoin}/${live.maxHomeCoin}",
+                caption = if (live.currentHomeCoin >= live.maxHomeCoin) "宝钱已满" else "宝钱累计中",
+            )
+        }
+        Spacer(Modifier.height(spacing.sm))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            LiveNoteStatCard(
+                modifier = Modifier.weight(1f),
+                title = "值得铭记的强敌",
+                value = "剩余 ${note.remainResinDiscountNum}/${note.resinDiscountNumLimit}",
+                caption = "周本树脂减半次数",
+            )
+            LiveNoteStatCard(
+                modifier = Modifier.weight(1f),
+                title = "参量质变仪",
+                value = when {
+                    !note.transformerObtained -> "未获取"
+                    note.transformerReached -> "已就绪"
+                    else -> "冷却中"
+                },
+                caption = when {
+                    !note.transformerObtained -> "尚未获得参量质变仪"
+                    note.transformerReached -> "可以转化材料了"
+                    note.transformerRecoveryText.isNotBlank() -> note.transformerRecoveryText
+                    else -> "等待冷却完成"
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveNoteStatCard(
+    title: String,
+    value: String,
+    caption: String,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = GsTheme.spacing
+    Column(
+        modifier = modifier
+            .squircleBackground(MiuixTheme.colorScheme.surfaceContainer, GsTheme.shapes.card)
+            .padding(spacing.md),
+    ) {
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(spacing.xs))
+        Text(
+            text = value,
+            style = GsTheme.typography.numberTitle,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(spacing.xxs))
+        Text(
+            text = caption,
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun LiveNoteExpeditionCard(note: DailyNote) {
+    val spacing = GsTheme.spacing
+    var nowMillis by remember(note) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(note) {
+        while (true) {
+            delay(1_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val elapsedSeconds = ((nowMillis - note.fetchedAtMillis) / 1_000L).coerceAtLeast(0L)
+    GsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "探索派遣",
+                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                color = MiuixTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "${note.currentExpeditionNum}/${note.maxExpeditionNum}",
+                style = GsTheme.typography.numberBody,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+        }
+        Spacer(Modifier.height(spacing.sm))
+        if (note.expeditions.isEmpty()) {
+            Text(
+                text = "暂无探索派遣",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        } else {
+            note.expeditions.forEach { expedition ->
+                LiveNoteExpeditionRow(
+                    expedition = expedition,
+                    elapsedSeconds = elapsedSeconds,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveNoteExpeditionRow(
+    expedition: ExpeditionInfo,
+    elapsedSeconds: Long,
+) {
+    val spacing = GsTheme.spacing
+    val remainingSeconds = (expedition.remainedTimeSeconds - elapsedSeconds).coerceAtLeast(0L)
+    val isFinished = expedition.status.equals("Finished", ignoreCase = true) || remainingSeconds == 0L
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GsAvatar(
+            name = "派",
+            rarity = Rarity.THREE,
+            size = GsAvatarSize.Small,
+            image = {
+                GsNetworkImage(
+                    icon = expedition.avatarSideIcon,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    fallback = {
+                        Text(
+                            text = "派",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = GsTheme.colors.onRarity,
+                            maxLines = 1,
+                        )
+                    },
+                )
+            },
+        )
+        Spacer(Modifier.width(spacing.md))
+        Text(
+            text = if (isFinished) "已完成" else "剩余 ${ResinEstimator.formatDurationClock(remainingSeconds)}",
+            style = GsTheme.typography.numberBody,
+            color = if (isFinished) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -600,6 +997,76 @@ private val previewState = TodayUiState(
         materials = previewMaterials,
     ),
 )
+
+private fun previewDailyNote(nowMillis: Long) = DailyNote(
+    gameUid = "100000001",
+    currentResin = 148,
+    maxResin = 200,
+    resinRecoveryTimeSeconds = 6L * 3600L + 14L * 60L,
+    finishedTaskNum = 4,
+    totalTaskNum = 4,
+    isExtraTaskRewardReceived = false,
+    remainResinDiscountNum = 2,
+    resinDiscountNumLimit = 3,
+    currentExpeditionNum = 2,
+    maxExpeditionNum = 5,
+    expeditions = listOf(
+        ExpeditionInfo(
+            avatarSideIcon = "UI_AvatarIcon_Side_Shougun",
+            status = "Ongoing",
+            remainedTimeSeconds = 2L * 3600L + 18L * 60L,
+        ),
+        ExpeditionInfo(
+            avatarSideIcon = "UI_AvatarIcon_Side_Xingqiu",
+            status = "Ongoing",
+            remainedTimeSeconds = 1L * 3600L + 5L * 60L,
+        ),
+    ),
+    currentHomeCoin = 1680,
+    maxHomeCoin = 2400,
+    homeCoinRecoveryTimeSeconds = 2L * 3600L,
+    transformerObtained = true,
+    transformerReached = false,
+    transformerRecoveryText = "约 3 小时 12 分钟后恢复",
+    fetchedAtMillis = nowMillis - 45_000L,
+)
+
+private val previewAccount = MiyousheAccount(
+    id = "10001",
+    nickname = "旅行者",
+    activeGameUid = "100000001",
+    activeServer = "cn_gf01",
+    activeServerName = "天空岛",
+    activeRoleNickname = "旅行者",
+    activeRoleLevel = 60,
+    roles = listOf(
+        GenshinGameRole(
+            gameUid = "100000001",
+            server = "cn_gf01",
+            serverName = "天空岛",
+            nickname = "旅行者",
+            level = 60,
+            isChosen = true,
+        ),
+    ),
+    isSelected = true,
+)
+
+@Preview(name = "Today Live Note Light", showBackground = true)
+@Composable
+private fun TodayLiveNotePreview() {
+    val now = remember { System.currentTimeMillis() }
+    GsPreviewSurface(dark = false) {
+        TodayScreen(
+            state = previewState.copy(
+                activeAccount = previewAccount,
+                dailyNote = previewDailyNote(now),
+            ),
+            onAction = {},
+            contentPadding = PaddingValues(0.dp),
+        )
+    }
+}
 
 @Preview(name = "Today Light", showBackground = true)
 @Composable

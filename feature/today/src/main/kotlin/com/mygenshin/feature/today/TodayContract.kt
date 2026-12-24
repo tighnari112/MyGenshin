@@ -1,7 +1,9 @@
 package com.mygenshin.feature.today
 
 import androidx.compose.runtime.Immutable
+import com.mygenshin.core.model.DailyNote
 import com.mygenshin.core.model.DayOfWeekKey
+import com.mygenshin.core.model.MiyousheAccount
 
 @Immutable
 data class TodayUiState(
@@ -16,12 +18,19 @@ data class TodayUiState(
     val isSyncing: Boolean = false,
     val syncMessage: String? = null,
     val errorMessage: String? = null,
+    val activeAccount: MiyousheAccount? = null,
+    val dailyNote: DailyNote? = null,
+    val isRefreshingNote: Boolean = false,
+    val noteVerificationRequired: Boolean = false,
+    val noteErrorMessage: String? = null,
 )
 
 sealed interface TodayAction {
     data object Refresh : TodayAction
+    data object RefreshNote : TodayAction
     data object SyncWiki : TodayAction
     data object Login : TodayAction
+    data object OpenAccountManage : TodayAction
     data class SelectDay(val day: DayOfWeekKey) : TodayAction
     data class OpenCharacter(val characterId: String) : TodayAction
     data class OpenWeapon(val weaponId: Int) : TodayAction
