@@ -44,6 +44,8 @@ fun ProfileRoute(
     onOpenBattleChronicle: () -> Unit = {},
     activeAiSummary: String = "未配置",
     onOpenAiSettings: () -> Unit = {},
+    onOpenGacha: () -> Unit = {},
+    onOpenEnka: () -> Unit = {},
 ) {
     val viewModel: ProfileViewModel = viewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -74,6 +76,8 @@ fun ProfileRoute(
         onOpenBattleChronicle = onOpenBattleChronicle,
         activeAiSummary = activeAiSummary,
         onOpenAiSettings = onOpenAiSettings,
+        onOpenGacha = onOpenGacha,
+        onOpenEnka = onOpenEnka,
     )
 }
 
@@ -93,6 +97,8 @@ fun ProfileScreen(
     onOpenBattleChronicle: () -> Unit = {},
     activeAiSummary: String = "未配置",
     onOpenAiSettings: () -> Unit = {},
+    onOpenGacha: () -> Unit = {},
+    onOpenEnka: () -> Unit = {},
 ) {
     GsPage(
         title = "我的",
@@ -152,6 +158,16 @@ fun ProfileScreen(
                         isSyncing = isWikiSyncing,
                     ),
                     onClick = onSyncWiki,
+                )
+                ArrowPreference(
+                    title = "抽卡统计分析",
+                    summary = "导入 / 导出 UIGF v4 记录",
+                    onClick = onOpenGacha,
+                )
+                ArrowPreference(
+                    title = "Enka UID 展柜查询",
+                    summary = "免登录查公开角色面板与圣遗物双暴分",
+                    onClick = onOpenEnka,
                 )
             }
         }
