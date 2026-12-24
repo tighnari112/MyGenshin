@@ -130,6 +130,10 @@ FloatingNavigationBar(
 
 - **`Card`**:
   ```kotlin
+  import top.yukonga.miuix.kmp.basic.Card
+  import top.yukonga.miuix.kmp.basic.CardDefaults
+  import top.yukonga.miuix.kmp.utils.PressFeedbackType
+
   Card(
       modifier = Modifier,
       cornerRadius = CardDefaults.CornerRadius, // Dp
@@ -269,6 +273,8 @@ OverlayDialog(
 
 ## 6. Squircle (`top.yukonga.miuix.kmp.squircle`)
 
+> Note: `squircleClip`, `squircleBackground`, `squircleBorder`, `squircleSurface` are all **`@Composable` Modifier extensions** — only call them inside `@Composable` functions.
+
 ```kotlin
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -298,15 +304,17 @@ Modifier.overScrollVertical()
 > **NEVER call directly in `:feature:*` modules.** Only use via `:core:designsystem` guarded wrapper (`Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU`).
 
 ```kotlin
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 
-val backdrop = rememberLayerBackdrop()
+val backdrop: LayerBackdrop = rememberLayerBackdrop() // LayerBackdrop implements Backdrop
 // Source content: Modifier.layerBackdrop(backdrop)
-// Floating overlay: Modifier.textureBlur(backdrop = backdrop, shape = shape, colors = BlurColors(...))
+// Floating overlay: Modifier.textureBlur(backdrop = backdrop, shape = shape, colors = BlurColors())
 ```
 
 ---
@@ -323,6 +331,7 @@ import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.Profile
 import top.yukonga.miuix.kmp.symbol.Symbol
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.symbol.toImageVector
 

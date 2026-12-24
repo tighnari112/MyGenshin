@@ -45,4 +45,6 @@ dependencies {
     api(libs.miuix.icons.symbol)
     api(libs.miuix.squircle)
     api(libs.miuix.blur)
+
+    testImplementation(libs.junit)
 }
