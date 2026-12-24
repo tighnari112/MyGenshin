@@ -1,15 +1,24 @@
 package com.mygenshin.feature.profile
 
+import com.mygenshin.core.model.AiDiscoveredModel
 import com.mygenshin.core.model.AiProviderPreset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AiSettingsValidationTest {
 
     @Test
-    fun `applyPreset fills name baseUrl model and recommended tool calling`() {
+    fun `presets contain only DeepSeek OpenAI OpenCode Go and OpenAI compatible`() {
+        val names = AiProviderPreset.entries.map { it.displayName }
+        assertEquals(listOf("DeepSeek", "OpenAI", "OpenCode Go", "OpenAI 兼容"), names)
+    }
+
+    @Test
+    fun `applyPreset fills baseUrl model and auto-detected model parameters`() {
         val base = AiProviderForm(
             apiKey = "sk-existing",
             customSystemPrompt = "自定义提示词",
@@ -21,21 +30,48 @@ class AiSettingsValidationTest {
         assertEquals(AiProviderPreset.DEEPSEEK, deepseek.preset)
         assertEquals("https://api.deepseek.com/v1", deepseek.baseUrl)
         assertEquals("deepseek-chat", deepseek.model)
+        assertEquals(128_000, deepseek.parsedContextLength)
+        assertEquals(8_192, deepseek.parsedMaxOutputTokens)
         assertEquals(true, deepseek.enableToolCalling)
+        assertTrue(deepseek.paramsAutoDetected)
         assertEquals("sk-existing", deepseek.apiKey)
         assertEquals("自定义提示词", deepseek.customSystemPrompt)
         assertEquals(true, deepseek.showApiKey)
 
-        val ollama = base.applyPreset(AiProviderPreset.OLLAMA)
-        assertEquals("Ollama (局域网/本地)", ollama.name)
-        assertEquals("http://127.0.0.1:11434/v1", ollama.baseUrl)
-        assertEquals("qwen2.5:14b", ollama.model)
-        assertEquals(false, ollama.enableToolCalling)
+        val opencode = base.applyPreset(AiProviderPreset.OPENCODE_GO)
+        assertEquals("OpenCode Go", opencode.name)
+        assertEquals("https://opencode.ai/zen/go/v1", opencode.baseUrl)
+        assertEquals("deepseek-v4.1-flash", opencode.model)
+        assertEquals(256_000, opencode.parsedContextLength)
+        assertEquals(16_384, opencode.parsedMaxOutputTokens)
 
-        val gemini = base.applyPreset(AiProviderPreset.GEMINI_COMPAT)
-        assertEquals("Gemini (OpenAI 兼容)", gemini.name)
-        assertEquals("gemini-2.5-flash", gemini.model)
-        assertEquals(true, gemini.enableToolCalling)
+        val custom = base.applyPreset(AiProviderPreset.CUSTOM)
+        assertEquals("OpenAI 兼容", custom.name)
+        assertEquals("", custom.baseUrl)
+        assertEquals("", custom.model)
+        assertFalse(custom.paramsAutoDetected)
+    }
+
+    @Test
+    fun `applyDiscoveredModel populates server parameters and capabilities`() {
+        val discovered = AiDiscoveredModel(
+            id = "o3-mini",
+            contextLength = 200_000,
+            maxOutputTokens = 100_000,
+            recommendedTemperature = 1.0f,
+            supportsToolCalling = true,
+            supportsReasoning = true,
+            supportsVision = false,
+            metadataFromServer = true,
+        )
+        val updated = AiProviderForm().applyDiscoveredModel(discovered)
+        assertEquals("o3-mini", updated.model)
+        assertEquals(200_000, updated.parsedContextLength)
+        assertEquals(100_000, updated.parsedMaxOutputTokens)
+        assertEquals(1.0f, updated.temperature)
+        assertTrue(updated.supportsReasoning)
+        assertTrue(updated.paramsFromServer)
+        assertTrue(updated.paramsAutoDetected)
     }
 
     @Test
@@ -75,10 +111,10 @@ class AiSettingsValidationTest {
     }
 
     @Test
-    fun `validate allows ollama without api key`() {
+    fun `validate allows local OpenAI compatible endpoint without api key`() {
         val form = AiProviderForm(
-            name = "Ollama",
-            preset = AiProviderPreset.OLLAMA,
+            name = "本地模型",
+            preset = AiProviderPreset.CUSTOM,
             baseUrl = "http://127.0.0.1:11434/v1",
             model = "qwen2.5:14b",
             apiKey = "",
@@ -87,7 +123,7 @@ class AiSettingsValidationTest {
     }
 
     @Test
-    fun `validate requires api key for non-ollama new config`() {
+    fun `validate requires api key for remote new config`() {
         val form = AiProviderForm(
             name = "DeepSeek",
             preset = AiProviderPreset.DEEPSEEK,

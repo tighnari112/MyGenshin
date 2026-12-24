@@ -118,6 +118,7 @@ class AppContainer(context: Context) {
     val aiConfigRepository: AiConfigRepository = AiConfigRepositoryImpl(
         aiDao = database.aiDao(),
         credentialStore = credentialStore,
+        streamClient = openAiStreamClient,
     )
 
     val aiChatRepository: AiChatRepository = AiChatRepositoryImpl(

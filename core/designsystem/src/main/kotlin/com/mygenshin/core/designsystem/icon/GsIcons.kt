@@ -13,11 +13,13 @@ import top.yukonga.miuix.kmp.icon.symbol.Compass
 import top.yukonga.miuix.kmp.icon.symbol.DailySelection
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.GridView
+import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Profile
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Show
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.icon.symbol.Starred
 import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
@@ -49,4 +51,6 @@ object GsIcons {
     val Expedition: VariableSymbol = MiuixIcons.Symbol.Compass
     val Settings: VariableSymbol = MiuixIcons.Symbol.Settings
     val Appearance: VariableSymbol = MiuixIcons.Symbol.SystemPersonalization
+    val VisibilityOn: VariableSymbol = MiuixIcons.Symbol.Show
+    val VisibilityOff: VariableSymbol = MiuixIcons.Symbol.Hide
 }

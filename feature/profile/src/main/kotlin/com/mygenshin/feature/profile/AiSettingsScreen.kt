@@ -5,6 +5,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,19 +16,24 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -35,6 +42,8 @@ import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.model.AiConfigRepository
+import com.mygenshin.core.model.AiDiscoveredModel
+import com.mygenshin.core.model.AiModelMetadataCatalog
 import com.mygenshin.core.model.AiProviderConfig
 import com.mygenshin.core.model.AiProviderPreset
 import com.mygenshin.core.ui.GsActionIcon
@@ -47,7 +56,11 @@ import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.gsBottomSheetSurface
 import com.mygenshin.core.ui.gsDialogSurface
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -56,7 +69,12 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun AiSettingsRoute(
@@ -105,7 +123,7 @@ fun AiSettingsScreen(
                     GsCard {
                         GsEmptyState(
                             title = "尚未配置 AI 服务商",
-                            description = "支持 DeepSeek、OpenAI、Gemini 兼容、硅基流动、Ollama 等任意 OpenAI 兼容接口",
+                            description = "支持 DeepSeek、OpenAI、OpenCode Go 及任意 OpenAI 兼容接口",
                             icon = GsIcons.TabAssistant,
                             actionText = "添加服务商",
                             onAction = { onAction(AiSettingsAction.OpenCreate) },
@@ -195,6 +213,7 @@ private fun PrivacyNoticeCard() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AiProviderConfigCard(
     config: AiProviderConfig,
@@ -247,10 +266,22 @@ private fun AiProviderConfigCard(
         Spacer(Modifier.height(spacing.xs))
         AiConfigInfoLine(label = "Model", value = config.model)
         Spacer(Modifier.height(spacing.sm))
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            config.contextLength?.let { ctx ->
+                AiConfigStatusTag(text = "上下文 ${AiModelMetadataCatalog.formatTokenCount(ctx)}")
+            }
+            config.maxOutputTokens?.let { maxOut ->
+                AiConfigStatusTag(text = "输出 ${AiModelMetadataCatalog.formatTokenCount(maxOut)}")
+            }
+            if (config.supportsReasoning) {
+                AiConfigStatusTag(text = "深度思考")
+            } else {
+                AiConfigStatusTag(text = "温度 ${String.format(Locale.US, "%.1f", config.temperature)}")
+            }
             AiConfigStatusTag(
                 text = "Tool Calling ${if (config.enableToolCalling) "已开启" else "已关闭"}",
             )
@@ -317,20 +348,23 @@ private fun AiConfigInfoLine(
 private fun AiConfigStatusTag(text: String) {
     val colorScheme = MiuixTheme.colorScheme
     Box(
-        modifier = Modifier.squircleBackground(
-            color = colorScheme.surfaceContainerHigh,
-            cornerRadius = GsTheme.shapes.tag,
-        ).padding(horizontal = 8.dp, vertical = 3.dp),
+        modifier = Modifier
+            .squircleBackground(
+                color = colorScheme.surfaceContainerHigh,
+                cornerRadius = GsTheme.shapes.tag,
+            )
+            .padding(horizontal = 8.dp, vertical = 3.dp),
     ) {
         Text(
             text = text,
-            style = MiuixTheme.textStyles.footnote2,
+            style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
             color = colorScheme.onSurfaceContainer,
             maxLines = 1,
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AiProviderEditorSheet(
     state: AiSettingsUiState,
@@ -340,6 +374,9 @@ private fun AiProviderEditorSheet(
     val colorScheme = MiuixTheme.colorScheme
     val form = state.form
     val editing = state.isEditing
+    val strictReasoning = form.supportsReasoning &&
+        AiModelMetadataCatalog.isStrictOpenAiReasoningModel(form.model)
+
     OverlayBottomSheet(
         show = state.showEditorSheet,
         title = if (editing) "编辑 AI 服务商" else "新增 AI 服务商",
@@ -349,12 +386,12 @@ private fun AiProviderEditorSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp)
+                .heightIn(max = 600.dp)
                 .verticalScroll(rememberScrollState())
                 .imePadding(),
         ) {
             Text(
-                text = "快捷预设",
+                text = "服务商预设",
                 style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
@@ -363,7 +400,7 @@ private fun AiProviderEditorSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 AiProviderPreset.entries.forEach { preset ->
                     GsChip(
@@ -384,24 +421,17 @@ private fun AiProviderEditorSheet(
                 singleLine = true,
             )
             Spacer(Modifier.height(spacing.md))
+
             TextField(
                 value = form.baseUrl,
                 onValueChange = { onAction(AiSettingsAction.UpdateForm(form.copy(baseUrl = it))) },
                 modifier = Modifier.fillMaxWidth(),
-                label = "Base URL（OpenAI 兼容接口）",
+                label = "Base URL（如 https://api.deepseek.com/v1）",
                 useLabelAsPlaceholder = true,
                 singleLine = true,
             )
             Spacer(Modifier.height(spacing.md))
-            TextField(
-                value = form.model,
-                onValueChange = { onAction(AiSettingsAction.UpdateForm(form.copy(model = it))) },
-                modifier = Modifier.fillMaxWidth(),
-                label = "Model 名称",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-            )
-            Spacer(Modifier.height(spacing.md))
+
             TextField(
                 value = form.apiKey,
                 onValueChange = { onAction(AiSettingsAction.UpdateForm(form.copy(apiKey = it))) },
@@ -418,27 +448,104 @@ private fun AiProviderEditorSheet(
                 } else {
                     PasswordVisualTransformation()
                 },
+                trailingIcon = {
+                    IconButton(
+                        onClick = { onAction(AiSettingsAction.ToggleApiKeyVisibility) },
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(
+                                symbol = if (form.showApiKey) {
+                                    GsIcons.VisibilityOff
+                                } else {
+                                    GsIcons.VisibilityOn
+                                },
+                                weight = SymbolWeights.Regular,
+                            ),
+                            contentDescription = if (form.showApiKey) "隐藏 API Key" else "显示 API Key",
+                            modifier = Modifier.size(20.dp),
+                            tint = colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                },
             )
-            Spacer(Modifier.height(spacing.sm))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(
-                    text = if (form.showApiKey) "隐藏 Key" else "显示 Key",
-                    onClick = { onAction(AiSettingsAction.ToggleApiKeyVisibility) },
-                    colors = ButtonDefaults.textButtonColors(),
-                )
-            }
             if (editing && state.editingHasExistingApiKey) {
+                Spacer(Modifier.height(spacing.xs))
                 Text(
-                    text = "留空表示保持现有 Key 不变；填入新值会覆盖已保存的 Key。",
+                    text = "留空保持现有 Key 不变；可直接点击下方「获取模型」复用已保存的 Key。",
                     style = MiuixTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
-                Spacer(Modifier.height(spacing.md))
+            }
+            Spacer(Modifier.height(spacing.md))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextField(
+                    value = form.model,
+                    onValueChange = {
+                        onAction(
+                            AiSettingsAction.UpdateForm(
+                                form.copy(
+                                    model = it,
+                                    paramsAutoDetected = false,
+                                    paramsFromServer = false,
+                                ),
+                            ),
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    label = "Model 名称",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                )
+                TextButton(
+                    text = if (state.isFetchingModels) "获取中…" else "获取模型",
+                    onClick = { onAction(AiSettingsAction.FetchModels) },
+                    enabled = !state.isFetchingModels,
+                    minHeight = 48.dp,
+                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
             }
 
+            if (state.isFetchingModels) {
+                Spacer(Modifier.height(spacing.xs))
+                InfiniteProgressIndicator(Modifier.fillMaxWidth())
+            }
+            if (state.modelsFetchError != null) {
+                Spacer(Modifier.height(spacing.xs))
+                Text(
+                    text = state.modelsFetchError,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.error,
+                )
+            }
+
+            if (state.availableModels.isNotEmpty()) {
+                Spacer(Modifier.height(spacing.sm))
+                DiscoveredModelsPanel(
+                    models = state.availableModels,
+                    selectedModelId = form.model,
+                    searchQuery = state.modelSearchQuery,
+                    expanded = state.showModelList,
+                    onToggleExpanded = { onAction(AiSettingsAction.ToggleModelList) },
+                    onSearchQueryChange = { onAction(AiSettingsAction.UpdateModelSearchQuery(it)) },
+                    onSelectModel = { onAction(AiSettingsAction.SelectDiscoveredModel(it)) },
+                )
+            }
+
+            Spacer(Modifier.height(spacing.md))
+            ModelParametersPanel(
+                form = form,
+                strictReasoning = strictReasoning,
+                onUpdateForm = { onAction(AiSettingsAction.UpdateForm(it)) },
+                onAutoDetect = { onAction(AiSettingsAction.AutoDetectModelParams) },
+            )
+
+            Spacer(Modifier.height(spacing.md))
             SwitchPreference(
                 checked = form.enableToolCalling,
                 onCheckedChange = {
@@ -494,61 +601,373 @@ private fun AiProviderEditorSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AiPresetChip(
-    preset: AiProviderPreset,
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun DiscoveredModelsPanel(
+    models: List<AiDiscoveredModel>,
+    selectedModelId: String,
+    searchQuery: String,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectModel: (AiDiscoveredModel) -> Unit,
 ) {
     val colorScheme = MiuixTheme.colorScheme
-    val background = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh
-    val textColor = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceContainer
-    Box(
+    val spacing = GsTheme.spacing
+    val filtered = remember(models, searchQuery) {
+        val q = searchQuery.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) models else models.filter {
+            it.id.lowercase(Locale.ROOT).contains(q) ||
+                it.ownedBy.lowercase(Locale.ROOT).contains(q)
+        }
+    }
+
+    Column(
         modifier = Modifier
-            .squircleBackground(color = background, cornerRadius = GsTheme.shapes.chip)
-            .then(
-                if (selected) {
-                    Modifier.squircleBorder(
-                        width = 1.dp,
-                        color = colorScheme.primary,
-                        cornerRadius = GsTheme.shapes.chip,
+            .fillMaxWidth()
+            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .padding(spacing.md),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .squircleClip(GsTheme.shapes.tag)
+                .clickable(onClick = onToggleExpanded)
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "已获取 ${models.size} 个可用模型",
+                modifier = Modifier.weight(1f),
+                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                color = colorScheme.onSurface,
+            )
+            Text(
+                text = if (expanded) "收起" else "展开选择",
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.primary,
+            )
+        }
+        if (expanded) {
+            if (models.size > 6) {
+                Spacer(Modifier.height(spacing.sm))
+                TextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = DpSize(12.dp, 9.dp),
+                    cornerRadius = 12.dp,
+                    label = "筛选模型名称…",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                )
+            }
+            Spacer(Modifier.height(spacing.sm))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (filtered.isEmpty()) {
+                    Text(
+                        text = "没有匹配的模型",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(vertical = spacing.sm),
                     )
                 } else {
-                    Modifier
-                },
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    filtered.forEach { item ->
+                        val isSelected = item.id.equals(selectedModelId.trim(), ignoreCase = true)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .squircleClip(GsTheme.shapes.tag)
+                                .squircleBackground(
+                                    color = if (isSelected) {
+                                        colorScheme.primaryContainer
+                                    } else {
+                                        colorScheme.surfaceContainer
+                                    },
+                                    cornerRadius = GsTheme.shapes.tag,
+                                )
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.squircleBorder(
+                                            width = 1.dp,
+                                            color = colorScheme.primary,
+                                            cornerRadius = GsTheme.shapes.tag,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable { onSelectModel(item) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = item.id,
+                                style = GsTheme.emphasized(
+                                    MiuixTheme.textStyles.footnote1,
+                                    if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
+                                color = if (isSelected) {
+                                    colorScheme.onPrimaryContainer
+                                } else {
+                                    colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val badges = buildList {
+                                item.contextLength?.let {
+                                    add("上下文 ${AiModelMetadataCatalog.formatTokenCount(it)}")
+                                }
+                                item.maxOutputTokens?.let {
+                                    add("输出 ${AiModelMetadataCatalog.formatTokenCount(it)}")
+                                }
+                                if (item.supportsReasoning) add("思考")
+                                if (item.supportsVision) add("视觉")
+                                if (item.supportsToolCalling == true) add("工具")
+                            }
+                            if (badges.isNotEmpty()) {
+                                Spacer(Modifier.height(3.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    badges.forEach { badge ->
+                                        Text(
+                                            text = badge,
+                                            style = MiuixTheme.textStyles.footnote2.copy(
+                                                fontFeatureSettings = "tnum",
+                                            ),
+                                            color = if (isSelected) {
+                                                colorScheme.onPrimaryContainer
+                                            } else {
+                                                colorScheme.onSurfaceVariantSummary
+                                            },
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ModelParametersPanel(
+    form: AiProviderForm,
+    strictReasoning: Boolean,
+    onUpdateForm: (AiProviderForm) -> Unit,
+    onAutoDetect: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+    val sourceLabel = when {
+        form.paramsFromServer -> "接口已获取"
+        form.paramsAutoDetected -> "已自动匹配"
+        else -> "默认"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .padding(spacing.md),
     ) {
-        Text(
-            text = preset.displayName,
-            style = MiuixTheme.textStyles.footnote1,
-            color = textColor,
-            maxLines = 1,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "模型参数",
+                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold),
+                color = colorScheme.onSurface,
+            )
+            Box(
+                modifier = Modifier
+                    .squircleBackground(
+                        color = if (form.paramsAutoDetected || form.paramsFromServer) {
+                            colorScheme.primaryContainer
+                        } else {
+                            colorScheme.surfaceContainer
+                        },
+                        cornerRadius = GsTheme.shapes.tag,
+                    )
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = sourceLabel,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = if (form.paramsAutoDetected || form.paramsFromServer) {
+                        colorScheme.onPrimaryContainer
+                    } else {
+                        colorScheme.onSurfaceVariantSummary
+                    },
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "识别参数",
+                modifier = Modifier
+                    .squircleClip(GsTheme.shapes.tag)
+                    .clickable(onClick = onAutoDetect)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
+                color = colorScheme.primary,
+                maxLines = 1,
+            )
+        }
+
+        if (form.supportsReasoning || form.supportsVision) {
+            Spacer(Modifier.height(spacing.xs))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (form.supportsReasoning) {
+                    AiConfigStatusTag(text = "支持深度思考")
+                }
+                if (form.supportsVision) {
+                    AiConfigStatusTag(text = "支持多模态视觉")
+                }
+            }
+        }
+
+        Spacer(Modifier.height(spacing.sm))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                val ctxPreview = form.parsedContextLength?.let {
+                    "上下文 (${AiModelMetadataCatalog.formatTokenCount(it)})"
+                } ?: "上下文窗口"
+                Text(
+                    text = ctxPreview,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(4.dp))
+                TextField(
+                    value = form.contextLengthInput,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(8)
+                        onUpdateForm(form.copy(contextLengthInput = digits))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = DpSize(12.dp, 10.dp),
+                    cornerRadius = 12.dp,
+                    label = "自动",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                val outPreview = form.parsedMaxOutputTokens?.let {
+                    "最大输出 (${AiModelMetadataCatalog.formatTokenCount(it)})"
+                } ?: "最大输出 Token"
+                Text(
+                    text = outPreview,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(4.dp))
+                TextField(
+                    value = form.maxOutputTokensInput,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }.take(7)
+                        onUpdateForm(form.copy(maxOutputTokensInput = digits))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = DpSize(12.dp, 10.dp),
+                    cornerRadius = 12.dp,
+                    label = "自动",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(spacing.md))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "温度 (Temperature)",
+                modifier = Modifier.weight(1f),
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+            Text(
+                text = if (strictReasoning) {
+                    "推理模型自动管理"
+                } else {
+                    String.format(Locale.US, "%.1f", form.temperature)
+                },
+                style = MiuixTheme.textStyles.footnote1.copy(
+                    fontFeatureSettings = "tnum",
+                    fontWeight = FontWeight.Medium,
+                ),
+                color = colorScheme.onSurface,
+            )
+        }
+        if (!strictReasoning) {
+            Spacer(Modifier.height(4.dp))
+            Slider(
+                value = form.temperature.coerceIn(0f, 2f),
+                onValueChange = { raw ->
+                    val snapped = (raw * 10f).roundToInt() / 10f
+                    onUpdateForm(form.copy(temperature = snapped))
+                },
+                valueRange = 0f..2f,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
 private val previewAiConfigs = listOf(
     AiProviderConfig(
         id = "preview-deepseek",
-        name = "DeepSeek 主力",
+        name = "DeepSeek",
         preset = AiProviderPreset.DEEPSEEK,
         baseUrl = "https://api.deepseek.com/v1",
         model = "deepseek-chat",
+        temperature = 0.7f,
+        contextLength = 128_000,
+        maxOutputTokens = 8_192,
         enableToolCalling = true,
         hasApiKey = true,
         isSelected = true,
         updatedAtMillis = 1_766_000_000_000L,
     ),
     AiProviderConfig(
-        id = "preview-ollama",
-        name = "本地 Ollama",
-        preset = AiProviderPreset.OLLAMA,
-        baseUrl = "http://127.0.0.1:11434/v1",
-        model = "qwen2.5:14b",
-        enableToolCalling = false,
-        hasApiKey = false,
+        id = "preview-opencode-go",
+        name = "OpenCode Go",
+        preset = AiProviderPreset.OPENCODE_GO,
+        baseUrl = "https://opencode.ai/zen/go/v1",
+        model = "deepseek-v4.1-flash",
+        temperature = 0.7f,
+        contextLength = 256_000,
+        maxOutputTokens = 16_384,
+        enableToolCalling = true,
+        hasApiKey = true,
         isSelected = false,
         updatedAtMillis = 1_765_000_000_000L,
     ),
@@ -590,13 +1009,25 @@ private fun AiSettingsEditorLightPreview() {
                 showEditorSheet = true,
                 editingConfigId = "preview-deepseek",
                 editingHasExistingApiKey = true,
-                form = AiProviderForm(
-                    name = "DeepSeek 主力",
-                    preset = AiProviderPreset.DEEPSEEK,
-                    baseUrl = "https://api.deepseek.com/v1",
-                    model = "deepseek-chat",
-                    enableToolCalling = true,
+                form = AiProviderForm().applyPreset(AiProviderPreset.OPENCODE_GO),
+                availableModels = listOf(
+                    AiDiscoveredModel(
+                        id = "deepseek-v4.1-flash",
+                        contextLength = 256_000,
+                        maxOutputTokens = 16_384,
+                        recommendedTemperature = 0.7f,
+                        supportsToolCalling = true,
+                    ),
+                    AiDiscoveredModel(
+                        id = "kimi-k2.7-code",
+                        contextLength = 256_000,
+                        maxOutputTokens = 16_384,
+                        recommendedTemperature = 0.6f,
+                        supportsToolCalling = true,
+                        supportsReasoning = true,
+                    ),
                 ),
+                showModelList = true,
             ),
             onAction = {},
         )

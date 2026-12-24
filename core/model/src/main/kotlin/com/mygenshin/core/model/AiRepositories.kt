@@ -10,6 +10,12 @@ interface AiConfigRepository {
     suspend fun selectConfig(configId: String)
     suspend fun deleteConfig(configId: String)
     suspend fun loadApiKey(configId: String): String?
+
+    suspend fun fetchModels(
+        baseUrl: String,
+        apiKey: String?,
+        existingConfigId: String? = null,
+    ): Result<List<AiDiscoveredModel>>
 }
 
 interface AiChatRepository {

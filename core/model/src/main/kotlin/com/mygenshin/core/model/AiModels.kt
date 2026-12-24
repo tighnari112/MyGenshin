@@ -19,33 +19,30 @@ enum class AiProviderPreset(
         defaultBaseUrl = "https://api.openai.com/v1",
         defaultModel = "gpt-4o-mini",
     ),
-    GEMINI_COMPAT(
-        displayName = "Gemini (OpenAI 兼容)",
-        defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
-        defaultModel = "gemini-2.5-flash",
-    ),
-    SILICONFLOW(
-        displayName = "硅基流动",
-        defaultBaseUrl = "https://api.siliconflow.cn/v1",
-        defaultModel = "deepseek-ai/DeepSeek-V3",
-    ),
-    VOLCENGINE(
-        displayName = "火山方舟",
-        defaultBaseUrl = "https://ark.cn-beijing.volces.com/api/v3",
-        defaultModel = "deepseek-v3-250324",
-    ),
-    OLLAMA(
-        displayName = "Ollama (局域网/本地)",
-        defaultBaseUrl = "http://127.0.0.1:11434/v1",
-        defaultModel = "qwen2.5:14b",
-        supportsToolCallingByDefault = false,
+    OPENCODE_GO(
+        displayName = "OpenCode Go",
+        defaultBaseUrl = "https://opencode.ai/zen/go/v1",
+        defaultModel = "deepseek-v4.1-flash",
     ),
     CUSTOM(
-        displayName = "自定义 OpenAI 兼容",
-        defaultBaseUrl = "https://api.openai.com/v1",
-        defaultModel = "gpt-4o-mini",
+        displayName = "OpenAI 兼容",
+        defaultBaseUrl = "",
+        defaultModel = "",
     ),
 }
+
+@Serializable
+data class AiDiscoveredModel(
+    val id: String,
+    val ownedBy: String = "",
+    val contextLength: Int? = null,
+    val maxOutputTokens: Int? = null,
+    val recommendedTemperature: Float? = null,
+    val supportsToolCalling: Boolean? = null,
+    val supportsReasoning: Boolean = false,
+    val supportsVision: Boolean = false,
+    val metadataFromServer: Boolean = false,
+)
 
 @Serializable
 data class AiProviderConfig(
@@ -55,6 +52,9 @@ data class AiProviderConfig(
     val baseUrl: String,
     val model: String,
     val temperature: Float = 0.7f,
+    val contextLength: Int? = null,
+    val maxOutputTokens: Int? = null,
+    val supportsReasoning: Boolean = false,
     val enableToolCalling: Boolean = true,
     val customSystemPrompt: String = "",
     val hasApiKey: Boolean = false,

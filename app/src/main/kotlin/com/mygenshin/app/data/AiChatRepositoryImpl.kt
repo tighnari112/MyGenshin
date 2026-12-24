@@ -9,7 +9,7 @@ import com.mygenshin.core.model.AiChatRepository
 import com.mygenshin.core.model.AiChatSession
 import com.mygenshin.core.model.AiContextChip
 import com.mygenshin.core.model.AiMessageRole
-import com.mygenshin.core.model.AiProviderPreset
+import com.mygenshin.core.model.AiModelMetadataCatalog
 import com.mygenshin.core.model.AiStreamEvent
 import com.mygenshin.core.model.AiTeamSuggestion
 import com.mygenshin.core.model.AiToolCallTrace
@@ -82,7 +82,7 @@ class AiChatRepositoryImpl(
             return@flow
         }
         val apiKey = credentialStore.loadAiApiKey(config.id).orEmpty()
-        if (apiKey.isBlank() && config.preset != AiProviderPreset.OLLAMA) {
+        if (apiKey.isBlank() && !AiModelMetadataCatalog.isLocalEndpoint(config.baseUrl)) {
             emit(AiStreamEvent.Error("当前配置「${config.name}」尚未填写 API Key，请前往 AI 服务商配置补充"))
             return@flow
         }
@@ -157,6 +157,8 @@ class AiChatRepositoryImpl(
                         temperature = config.temperature,
                         messages = apiMessages,
                         tools = if (useTools) toolDefs else emptyList(),
+                        maxOutputTokens = config.maxOutputTokens,
+                        supportsReasoning = config.supportsReasoning,
                         onTextDelta = { delta ->
                             finalTextBuilder.append(delta)
                             emit(AiStreamEvent.TextDelta(delta))
@@ -173,6 +175,8 @@ class AiChatRepositoryImpl(
                             temperature = config.temperature,
                             messages = apiMessages,
                             tools = emptyList(),
+                            maxOutputTokens = config.maxOutputTokens,
+                            supportsReasoning = config.supportsReasoning,
                             onTextDelta = { delta ->
                                 finalTextBuilder.append(delta)
                                 emit(AiStreamEvent.TextDelta(delta))

@@ -1,0 +1,82 @@
+package com.mygenshin.core.network
+
+import com.mygenshin.core.model.AiModelMetadataCatalog
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OpenAiModelsParserTest {
+
+    @Test
+    fun `normalizeModelsEndpoint handles base urls with or without suffixes`() {
+        assertEquals(
+            "https://api.deepseek.com/v1/models",
+            OpenAiStreamClient.normalizeModelsEndpoint("https://api.deepseek.com/v1"),
+        )
+        assertEquals(
+            "https://opencode.ai/zen/go/v1/models",
+            OpenAiStreamClient.normalizeModelsEndpoint("https://opencode.ai/zen/go/v1/"),
+        )
+        assertEquals(
+            "https://api.openai.com/v1/models",
+            OpenAiStreamClient.normalizeModelsEndpoint("https://api.openai.com/v1/chat/completions"),
+        )
+        assertEquals(
+            "https://api.openai.com/v1/models",
+            OpenAiStreamClient.normalizeModelsEndpoint("https://api.openai.com/v1/models"),
+        )
+    }
+
+    @Test
+    fun `parseModelsResponse extracts server metadata and enriches standard OpenAI responses`() {
+        val json = """
+            {
+              "object": "list",
+              "data": [
+                {
+                  "id": "deepseek-chat",
+                  "owned_by": "deepseek"
+                },
+                {
+                  "id": "custom-pro-model",
+                  "owned_by": "gateway",
+                  "context_length": 131072,
+                  "max_output_tokens": 32768,
+                  "default_parameters": { "temperature": 0.5 },
+                  "capabilities": { "tools": true, "reasoning": true, "vision": true }
+                },
+                {
+                  "id": "text-embedding-3-large",
+                  "owned_by": "openai"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val models = OpenAiStreamClient.parseModelsResponse(json)
+        assertEquals(2, models.size)
+
+        val custom = models.first { it.id == "custom-pro-model" }
+        assertEquals(131072, custom.contextLength)
+        assertEquals(32768, custom.maxOutputTokens)
+        assertEquals(0.5f, custom.recommendedTemperature)
+        assertEquals(true, custom.supportsToolCalling)
+        assertTrue(custom.supportsReasoning)
+        assertTrue(custom.supportsVision)
+        assertTrue(custom.metadataFromServer)
+
+        val deepseek = models.first { it.id == "deepseek-chat" }
+        assertEquals(128_000, deepseek.contextLength)
+        assertEquals(8_192, deepseek.maxOutputTokens)
+        assertEquals(true, deepseek.supportsToolCalling)
+        assertFalse(deepseek.metadataFromServer)
+    }
+
+    @Test
+    fun `formatTokenCount formats K and M cleanly`() {
+        assertEquals("8K", AiModelMetadataCatalog.formatTokenCount(8_192))
+        assertEquals("128K", AiModelMetadataCatalog.formatTokenCount(128_000))
+        assertEquals("1M", AiModelMetadataCatalog.formatTokenCount(1_000_000))
+    }
+}

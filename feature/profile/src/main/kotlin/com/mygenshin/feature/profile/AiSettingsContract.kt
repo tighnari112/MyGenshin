@@ -1,6 +1,8 @@
 package com.mygenshin.feature.profile
 
 import androidx.compose.runtime.Immutable
+import com.mygenshin.core.model.AiDiscoveredModel
+import com.mygenshin.core.model.AiModelMetadataCatalog
 import com.mygenshin.core.model.AiProviderConfig
 import com.mygenshin.core.model.AiProviderPreset
 
@@ -12,17 +14,64 @@ data class AiProviderForm(
     val model: String = "",
     val apiKey: String = "",
     val showApiKey: Boolean = false,
+    val temperature: Float = 0.7f,
+    val contextLengthInput: String = "",
+    val maxOutputTokensInput: String = "",
+    val supportsReasoning: Boolean = false,
+    val supportsVision: Boolean = false,
     val enableToolCalling: Boolean = true,
     val customSystemPrompt: String = "",
-)
+    val paramsAutoDetected: Boolean = false,
+    val paramsFromServer: Boolean = false,
+) {
+    val parsedContextLength: Int?
+        get() = contextLengthInput.trim().toIntOrNull()?.takeIf { it > 0 }
 
-/** 点击预设芯片时一键填充名称、Base URL、Model 与推荐 Tool Calling 开关，保留已输入的 Key 与提示词。 */
-fun AiProviderForm.applyPreset(preset: AiProviderPreset): AiProviderForm = copy(
-    name = preset.displayName,
-    preset = preset,
-    baseUrl = preset.defaultBaseUrl,
-    model = preset.defaultModel,
-    enableToolCalling = preset.supportsToolCallingByDefault,
+    val parsedMaxOutputTokens: Int?
+        get() = maxOutputTokensInput.trim().toIntOrNull()?.takeIf { it > 0 }
+}
+
+/** 点击预设芯片时一键填充名称、Base URL、默认 Model 及对应的模型参数，保留已输入的 Key 与提示词。 */
+fun AiProviderForm.applyPreset(preset: AiProviderPreset): AiProviderForm {
+    val base = copy(
+        name = preset.displayName,
+        preset = preset,
+        baseUrl = preset.defaultBaseUrl,
+        model = preset.defaultModel,
+        enableToolCalling = preset.supportsToolCallingByDefault,
+        paramsAutoDetected = false,
+        paramsFromServer = false,
+    )
+    val profile = preset.defaultModel
+        .takeIf { it.isNotBlank() }
+        ?.let { AiModelMetadataCatalog.resolveProfile(it) }
+    return if (profile != null) {
+        base.applyDiscoveredModel(profile)
+    } else {
+        base.copy(
+            temperature = 0.7f,
+            contextLengthInput = "",
+            maxOutputTokensInput = "",
+            supportsReasoning = false,
+            supportsVision = false,
+        )
+    }
+}
+
+/** 选中自动获取的模型（或手动识别参数）后，自动同步模型名称、上下文长度、最大输出、温度与能力标记。 */
+fun AiProviderForm.applyDiscoveredModel(discovered: AiDiscoveredModel): AiProviderForm = copy(
+    model = discovered.id,
+    contextLengthInput = discovered.contextLength?.toString() ?: contextLengthInput,
+    maxOutputTokensInput = discovered.maxOutputTokens?.toString() ?: maxOutputTokensInput,
+    temperature = discovered.recommendedTemperature ?: temperature,
+    enableToolCalling = discovered.supportsToolCalling ?: enableToolCalling,
+    supportsReasoning = discovered.supportsReasoning,
+    supportsVision = discovered.supportsVision,
+    paramsAutoDetected = discovered.contextLength != null ||
+        discovered.maxOutputTokens != null ||
+        discovered.recommendedTemperature != null ||
+        discovered.supportsToolCalling != null,
+    paramsFromServer = discovered.metadataFromServer,
 )
 
 /**
@@ -40,9 +89,16 @@ fun validateAiProviderForm(
     if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
         return "Base URL 需以 http:// 或 https:// 开头"
     }
-    if (form.model.isBlank()) return "请填写 Model 名称"
+    if (form.model.isBlank()) return "请填写或获取 Model 名称"
+    if (form.contextLengthInput.isNotBlank() && form.parsedContextLength == null) {
+        return "上下文窗口需为正整数"
+    }
+    if (form.maxOutputTokensInput.isNotBlank() && form.parsedMaxOutputTokens == null) {
+        return "最大输出 Token 需为正整数"
+    }
     val keyReady = form.apiKey.isNotBlank() || (isEditing && hasExistingApiKey)
-    if (form.preset != AiProviderPreset.OLLAMA && !keyReady) {
+    val localEndpoint = AiModelMetadataCatalog.isLocalEndpoint(baseUrl)
+    if (!localEndpoint && !keyReady) {
         return if (isEditing) {
             "请填写新的 API Key（当前配置尚未保存 Key）"
         } else {
@@ -62,7 +118,10 @@ fun AiProviderForm.toConfig(
     preset = preset,
     baseUrl = baseUrl.trim(),
     model = model.trim(),
-    temperature = existing?.temperature ?: 0.7f,
+    temperature = temperature.coerceIn(0f, 2f),
+    contextLength = parsedContextLength,
+    maxOutputTokens = parsedMaxOutputTokens,
+    supportsReasoning = supportsReasoning,
     enableToolCalling = enableToolCalling,
     customSystemPrompt = customSystemPrompt.trim(),
     hasApiKey = existing?.hasApiKey ?: false,
@@ -77,9 +136,14 @@ data class AiSettingsUiState(
     val showEditorSheet: Boolean = false,
     val editingConfigId: String? = null,
     val editingHasExistingApiKey: Boolean = false,
-    val form: AiProviderForm = AiProviderForm(),
+    val form: AiProviderForm = AiProviderForm().applyPreset(AiProviderPreset.DEEPSEEK),
     val formError: String? = null,
     val isSaving: Boolean = false,
+    val isFetchingModels: Boolean = false,
+    val modelsFetchError: String? = null,
+    val availableModels: List<AiDiscoveredModel> = emptyList(),
+    val modelSearchQuery: String = "",
+    val showModelList: Boolean = false,
     val pendingDelete: AiProviderConfig? = null,
 ) {
     val activeConfig: AiProviderConfig?
@@ -96,6 +160,11 @@ sealed interface AiSettingsAction {
     data class ApplyPreset(val preset: AiProviderPreset) : AiSettingsAction
     data class UpdateForm(val form: AiProviderForm) : AiSettingsAction
     data object ToggleApiKeyVisibility : AiSettingsAction
+    data object FetchModels : AiSettingsAction
+    data class SelectDiscoveredModel(val model: AiDiscoveredModel) : AiSettingsAction
+    data class UpdateModelSearchQuery(val query: String) : AiSettingsAction
+    data object ToggleModelList : AiSettingsAction
+    data object AutoDetectModelParams : AiSettingsAction
     data object Save : AiSettingsAction
     data class SelectConfig(val configId: String) : AiSettingsAction
     data class RequestDelete(val config: AiProviderConfig) : AiSettingsAction

@@ -5,13 +5,16 @@ import com.mygenshin.core.database.mapper.toDomain
 import com.mygenshin.core.database.mapper.toEntity
 import com.mygenshin.core.database.security.SecureCredentialStore
 import com.mygenshin.core.model.AiConfigRepository
+import com.mygenshin.core.model.AiDiscoveredModel
 import com.mygenshin.core.model.AiProviderConfig
+import com.mygenshin.core.network.OpenAiStreamClient
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 class AiConfigRepositoryImpl(
     private val aiDao: AiDao,
     private val credentialStore: SecureCredentialStore,
+    private val streamClient: OpenAiStreamClient,
 ) : AiConfigRepository {
 
     override fun observeConfigs(): Flow<List<AiProviderConfig>> =
@@ -54,4 +57,14 @@ class AiConfigRepositoryImpl(
 
     override suspend fun loadApiKey(configId: String): String? =
         credentialStore.loadAiApiKey(configId)
+
+    override suspend fun fetchModels(
+        baseUrl: String,
+        apiKey: String?,
+        existingConfigId: String?,
+    ): Result<List<AiDiscoveredModel>> = runCatching {
+        val effectiveKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
+            ?: existingConfigId?.let { credentialStore.loadAiApiKey(it) }.orEmpty()
+        streamClient.fetchModels(baseUrl = baseUrl, apiKey = effectiveKey)
+    }
 }

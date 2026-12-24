@@ -1,14 +1,25 @@
 package com.mygenshin.core.network
 
+import com.mygenshin.core.model.AiDiscoveredModel
+import com.mygenshin.core.model.AiModelMetadataCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -45,6 +56,35 @@ class OpenAiStreamClient(
     private val httpClient: OkHttpClient = defaultStreamClient(),
 ) {
 
+    suspend fun fetchModels(
+        baseUrl: String,
+        apiKey: String,
+    ): List<AiDiscoveredModel> = withContext(Dispatchers.IO) {
+        val endpoint = normalizeModelsEndpoint(baseUrl)
+        val reqBuilder = Request.Builder()
+            .url(endpoint)
+            .get()
+            .header("Accept", "application/json")
+        if (apiKey.isNotBlank()) {
+            reqBuilder.header("Authorization", "Bearer $apiKey")
+        }
+
+        val call = httpClient.newCall(reqBuilder.build())
+        call.execute().use { response ->
+            val bodyStr = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw OpenAiHttpException(
+                    statusCode = response.code,
+                    message = "获取模型列表失败 (HTTP ${response.code})${if (bodyStr.isNotBlank()) ": ${bodyStr.take(240)}" else ""}",
+                )
+            }
+            if (bodyStr.isBlank()) {
+                throw IOException("模型列表响应为空")
+            }
+            parseModelsResponse(bodyStr)
+        }
+    }
+
     suspend fun streamChatCompletion(
         baseUrl: String,
         apiKey: String,
@@ -52,13 +92,25 @@ class OpenAiStreamClient(
         temperature: Float,
         messages: List<OpenAiChatRequestMessage>,
         tools: List<OpenAiToolDefinition>,
+        maxOutputTokens: Int? = null,
+        supportsReasoning: Boolean = false,
         onTextDelta: suspend (String) -> Unit,
     ): OpenAiStreamRoundResult = withContext(Dispatchers.IO) {
         val endpoint = normalizeEndpoint(baseUrl)
+        val strictOpenAiReasoning = supportsReasoning && AiModelMetadataCatalog.isStrictOpenAiReasoningModel(model)
         val bodyObj = buildJsonObject {
             put("model", model)
             put("stream", true)
-            put("temperature", temperature.toDouble())
+            if (!strictOpenAiReasoning) {
+                put("temperature", temperature.toDouble())
+            }
+            if (maxOutputTokens != null && maxOutputTokens > 0) {
+                if (strictOpenAiReasoning) {
+                    put("max_completion_tokens", maxOutputTokens)
+                } else {
+                    put("max_tokens", maxOutputTokens)
+                }
+            }
             put("messages", buildMessagesArray(messages))
             if (tools.isNotEmpty()) {
                 put("tools", buildToolsArray(tools))
@@ -183,6 +235,7 @@ class OpenAiStreamClient(
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
         fun normalizeEndpoint(baseUrl: String): String {
             val trimmed = baseUrl.trim().trimEnd('/')
@@ -192,6 +245,140 @@ class OpenAiStreamClient(
                 "$trimmed/chat/completions"
             }
         }
+
+        fun normalizeModelsEndpoint(baseUrl: String): String {
+            val trimmed = baseUrl.trim().trimEnd('/')
+            return when {
+                trimmed.endsWith("/models") -> trimmed
+                trimmed.endsWith("/chat/completions") ->
+                    trimmed.removeSuffix("/chat/completions") + "/models"
+                else -> "$trimmed/models"
+            }
+        }
+
+        fun parseModelsResponse(rawJson: String): List<AiDiscoveredModel> {
+            val root = lenientJson.parseToJsonElement(rawJson)
+            val array: JsonArray = when (root) {
+                is JsonArray -> root
+                is JsonObject -> {
+                    (root["data"] as? JsonArray)
+                        ?: (root["models"] as? JsonArray)
+                        ?: throw IOException("未在接口返回中找到 models/data 数组")
+                }
+                else -> throw IOException("模型列表响应格式不受支持")
+            }
+
+            val parsed = array.mapNotNull { element -> parseSingleModel(element) }
+                .distinctBy { it.id }
+
+            val chatOnly = parsed.filter { AiModelMetadataCatalog.isLikelyChatModel(it.id) }
+            val result = if (chatOnly.isNotEmpty()) chatOnly else parsed
+            return result.sortedBy { it.id.lowercase() }
+        }
+
+        private fun parseSingleModel(element: JsonElement): AiDiscoveredModel? {
+            if (element is JsonPrimitive && element.isString) {
+                val id = element.content.trim()
+                if (id.isEmpty()) return null
+                return AiModelMetadataCatalog.enrich(AiDiscoveredModel(id = id))
+            }
+            val obj = element as? JsonObject ?: return null
+            val id = obj.stringField("id", "name", "model")?.trim().orEmpty()
+            if (id.isEmpty()) return null
+            val ownedBy = obj.stringField("owned_by", "provider", "owner").orEmpty()
+
+            val limitsObj = obj["limits"] as? JsonObject ?: obj["limit"] as? JsonObject
+            val topProviderObj = obj["top_provider"] as? JsonObject
+            val defaultParamsObj = obj["default_parameters"] as? JsonObject
+                ?: obj["defaults"] as? JsonObject
+            val capabilitiesObj = obj["capabilities"] as? JsonObject
+            val architectureObj = obj["architecture"] as? JsonObject
+
+            val contextLength = obj.intField(
+                "context_length",
+                "context_window",
+                "max_context_length",
+                "max_model_len",
+                "input_token_limit",
+            ) ?: limitsObj?.intField("context", "input", "context_length")
+                ?: topProviderObj?.intField("context_length")
+
+            val maxOutputTokens = obj.intField(
+                "max_output_tokens",
+                "max_completion_tokens",
+                "max_tokens",
+                "output_token_limit",
+            ) ?: limitsObj?.intField("output", "max_output_tokens", "max_tokens")
+                ?: topProviderObj?.intField("max_completion_tokens", "max_output_tokens")
+
+            val recommendedTemp = defaultParamsObj?.floatField("temperature")
+                ?: obj.floatField("temperature")
+
+            val supportedParams = (obj["supported_parameters"] as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase() }
+                ?.toSet()
+                .orEmpty()
+
+            val supportsToolCalling: Boolean? = obj.boolField(
+                "tool_call",
+                "supports_tools",
+                "supports_function_calling",
+                "function_calling",
+            ) ?: capabilitiesObj?.boolField(
+                "tools",
+                "tool_call",
+                "function_calling",
+            ) ?: if (supportedParams.isNotEmpty()) {
+                "tools" in supportedParams || "tool_choice" in supportedParams
+            } else {
+                null
+            }
+
+            val supportsReasoning = obj.boolField("reasoning", "supports_reasoning")
+                ?: capabilitiesObj?.boolField("reasoning", "thinking")
+                ?: ("reasoning" in supportedParams || "include_reasoning" in supportedParams)
+
+            val inputModalities = (architectureObj?.get("input_modalities") as? JsonArray)
+                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.lowercase() }
+                ?.toSet()
+                .orEmpty()
+            val supportsVision = obj.boolField("vision", "supports_vision")
+                ?: capabilitiesObj?.boolField("vision", "image", "images")
+                ?: ("image" in inputModalities)
+
+            val hasServerMeta = contextLength != null ||
+                maxOutputTokens != null ||
+                recommendedTemp != null ||
+                supportsToolCalling != null
+
+            return AiModelMetadataCatalog.enrich(
+                AiDiscoveredModel(
+                    id = id,
+                    ownedBy = ownedBy,
+                    contextLength = contextLength,
+                    maxOutputTokens = maxOutputTokens,
+                    recommendedTemperature = recommendedTemp,
+                    supportsToolCalling = supportsToolCalling,
+                    supportsReasoning = supportsReasoning,
+                    supportsVision = supportsVision,
+                    metadataFromServer = hasServerMeta,
+                ),
+            )
+        }
+
+        private fun JsonObject.stringField(vararg keys: String): String? =
+            keys.firstNotNullOfOrNull { key -> (this[key] as? JsonPrimitive)?.contentOrNull }
+
+        private fun JsonObject.intField(vararg keys: String): Int? =
+            keys.firstNotNullOfOrNull { key ->
+                (this[key] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+            }
+
+        private fun JsonObject.floatField(vararg keys: String): Float? =
+            keys.firstNotNullOfOrNull { key -> (this[key] as? JsonPrimitive)?.floatOrNull }
+
+        private fun JsonObject.boolField(vararg keys: String): Boolean? =
+            keys.firstNotNullOfOrNull { key -> (this[key] as? JsonPrimitive)?.booleanOrNull }
 
         fun defaultStreamClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
