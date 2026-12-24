@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.myGenshinPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -57,11 +58,38 @@ class AppPreferencesStore(context: Context) {
         }
     }
 
+    suspend fun getOrCreateDeviceId(generator: () -> String): String {
+        val existing = dataStore.data.map { it[KEY_DEVICE_ID] }.first()
+        if (!existing.isNullOrBlank()) return existing
+        val created = generator()
+        dataStore.edit { mutable ->
+            mutable[KEY_DEVICE_ID] = created
+        }
+        return created
+    }
+
+    suspend fun getCachedDeviceFp(): Pair<String, Long> {
+        val prefs = dataStore.data.first()
+        val fp = prefs[KEY_DEVICE_FP].orEmpty()
+        val updatedAt = prefs[KEY_DEVICE_FP_UPDATED_AT] ?: 0L
+        return fp to updatedAt
+    }
+
+    suspend fun saveDeviceFp(fp: String, updatedAtMillis: Long) {
+        dataStore.edit { mutable ->
+            mutable[KEY_DEVICE_FP] = fp
+            mutable[KEY_DEVICE_FP_UPDATED_AT] = updatedAtMillis
+        }
+    }
+
     companion object {
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_THEME_MONET = booleanPreferencesKey("theme_monet")
         private val KEY_THEME_ACCENT = stringPreferencesKey("theme_accent")
         private val KEY_REDUCE_EFFECTS = booleanPreferencesKey("reduce_effects")
         private val KEY_WIKI_SYNC_MILLIS = longPreferencesKey("wiki_sync_millis")
+        private val KEY_DEVICE_ID = stringPreferencesKey("miyoushe_device_id")
+        private val KEY_DEVICE_FP = stringPreferencesKey("miyoushe_device_fp")
+        private val KEY_DEVICE_FP_UPDATED_AT = longPreferencesKey("miyoushe_device_fp_updated_at")
     }
 }

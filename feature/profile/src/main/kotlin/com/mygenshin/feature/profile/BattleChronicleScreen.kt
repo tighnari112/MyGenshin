@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -35,6 +38,7 @@ import com.mygenshin.core.model.WorldExplorationSummary
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsGeetestVerifySheet
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
@@ -59,6 +63,8 @@ fun BattleChronicleRoute(
         factory = BattleChronicleViewModel.factory(accountRepository, playerDataRepository),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var showVerifySheet by remember { mutableStateOf(false) }
+
     BattleChronicleScreen(
         state = state,
         onAction = { action ->
@@ -68,6 +74,17 @@ fun BattleChronicleRoute(
                 else -> viewModel.onAction(action)
             }
         },
+        onStartVerification = { showVerifySheet = true },
+    )
+
+    GsGeetestVerifySheet(
+        show = showVerifySheet,
+        onDismiss = { showVerifySheet = false },
+        onCreateChallenge = { playerDataRepository.createVerification() },
+        onSubmitValidation = { validation, useBbs ->
+            playerDataRepository.verifyVerification(validation, useBbs)
+        },
+        onVerified = { viewModel.onAction(BattleChronicleAction.Refresh) },
     )
 }
 
@@ -75,6 +92,7 @@ fun BattleChronicleRoute(
 fun BattleChronicleScreen(
     state: BattleChronicleUiState,
     onAction: (BattleChronicleAction) -> Unit,
+    onStartVerification: () -> Unit = {},
 ) {
     val spacing = GsTheme.spacing
     val activeAccount = state.activeAccount
@@ -117,9 +135,9 @@ fun BattleChronicleScreen(
                     item(key = "chronicle_verification") {
                         ChronicleNoticeCard(
                             title = "米游社安全验证",
-                            message = "米游社检测到当前请求需要完成安全验证。请打开米游社 App 或访问米游社网页手动完成验证后返回重试，本应用不会尝试绕过验证。",
-                            actionText = if (state.isRefreshing) "正在重试…" else "重新尝试",
-                            onAction = { onAction(BattleChronicleAction.Refresh) },
+                            message = "米游社要求完成一次极验安全验证后才能刷新战绩。点击下方按钮在应用内手动完成验证，通过后将自动重试。",
+                            actionText = "完成安全验证",
+                            onAction = onStartVerification,
                         )
                     }
                 }

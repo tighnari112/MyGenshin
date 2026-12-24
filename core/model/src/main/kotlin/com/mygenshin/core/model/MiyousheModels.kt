@@ -207,6 +207,21 @@ data class BattleChronicle(
     val fetchedAtMillis: Long = 0L,
 )
 
+@Serializable
+data class GeetestChallenge(
+    val gt: String,
+    val challenge: String,
+    val newCaptcha: Boolean = true,
+    val useBbsEndpoint: Boolean = false,
+)
+
+@Serializable
+data class GeetestValidation(
+    val challenge: String,
+    val validate: String,
+    val seccode: String,
+)
+
 class MiyousheApiException(
     val kind: Kind,
     val retcode: Int = 0,

@@ -20,7 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +50,7 @@ import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsGeetestVerifySheet
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
@@ -76,6 +79,8 @@ fun BoxRoute(
         ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var showVerifySheet by remember { mutableStateOf(false) }
+
     BoxScreen(
         state = state,
         onAction = { action ->
@@ -87,6 +92,17 @@ fun BoxRoute(
         },
         contentPadding = contentPadding,
         onOpenEnka = onOpenEnka,
+        onStartVerification = { showVerifySheet = true },
+    )
+
+    GsGeetestVerifySheet(
+        show = showVerifySheet,
+        onDismiss = { showVerifySheet = false },
+        onCreateChallenge = { playerDataRepository.createVerification() },
+        onSubmitValidation = { validation, useBbs ->
+            playerDataRepository.verifyVerification(validation, useBbs)
+        },
+        onVerified = { viewModel.onAction(BoxAction.RetrySync) },
     )
 }
 
@@ -96,6 +112,7 @@ fun BoxScreen(
     onAction: (BoxAction) -> Unit,
     contentPadding: PaddingValues,
     onOpenEnka: () -> Unit = {},
+    onStartVerification: () -> Unit = {},
 ) {
     val account = state.account
     val subtitle = if (state.isLoggedIn && account != null) {
@@ -163,6 +180,7 @@ fun BoxScreen(
                         verificationRequired = state.verificationRequired,
                         message = state.errorMessage,
                         hasCachedCharacters = state.characters.isNotEmpty(),
+                        onStartVerification = onStartVerification,
                         onRetry = { onAction(BoxAction.RetrySync) },
                     )
                 }
@@ -267,45 +285,59 @@ private fun BoxSyncNoticeCard(
     verificationRequired: Boolean,
     message: String?,
     hasCachedCharacters: Boolean,
+    onStartVerification: () -> Unit,
     onRetry: () -> Unit,
 ) {
     val colorScheme = MiuixTheme.colorScheme
     GsCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (verificationRequired) "需要完成米游社安全验证" else "同步角色时遇到问题",
-                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
-                    color = colorScheme.onSurface,
-                )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = if (verificationRequired) "需要完成米游社安全验证" else "同步角色时遇到问题",
+                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                color = colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = message ?: if (verificationRequired) {
+                    "点击下方按钮在应用内手动完成极验安全验证，通过后将自动同步角色"
+                } else {
+                    "请稍后重试"
+                },
+                style = MiuixTheme.textStyles.body2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+            if (hasCachedCharacters) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = message ?: if (verificationRequired) {
-                        "请前往米游社 App 或网页完成验证后重试"
-                    } else {
-                        "请稍后重试"
-                    },
-                    style = MiuixTheme.textStyles.body2,
+                    text = "已保留上次同步的角色列表",
+                    style = MiuixTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
-                if (hasCachedCharacters) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "已保留上次同步的角色列表",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = colorScheme.onSurfaceVariantSummary,
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (verificationRequired) {
+                    TextButton(
+                        text = "完成安全验证",
+                        onClick = onStartVerification,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                    TextButton(
+                        text = "直接重试",
+                        onClick = onRetry,
+                        colors = ButtonDefaults.textButtonColors(),
+                    )
+                } else {
+                    TextButton(
+                        text = "重试",
+                        onClick = onRetry,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
                     )
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            TextButton(
-                text = "重试",
-                onClick = onRetry,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
         }
     }
 }

@@ -5,6 +5,8 @@ import com.mygenshin.core.model.BattleChronicle
 import com.mygenshin.core.model.DailyNote
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.ExpeditionInfo
+import com.mygenshin.core.model.GeetestChallenge
+import com.mygenshin.core.model.GeetestValidation
 import com.mygenshin.core.model.GenshinGameRole
 import com.mygenshin.core.model.MiyousheApiException
 import com.mygenshin.core.model.MiyousheCredentials
@@ -39,13 +41,340 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.random.Random
+
+data class MiyousheDeviceProfile(
+    val model: String = "Pixel 8",
+    val brand: String = "google",
+    val manufacturer: String = "Google",
+    val productName: String = "shiba",
+    val hardware: String = "shiba",
+    val board: String = "shiba",
+    val osVersion: String = "15",
+    val sdkVersion: String = "35",
+    val display: String = "AP3A.240905.015",
+)
+
+interface MiyousheDeviceIdentityStore {
+    suspend fun getOrCreateDeviceId(): String
+    suspend fun getCachedDeviceFp(): Pair<String, Long>
+    suspend fun saveDeviceFp(fp: String, updatedAtMillis: Long)
+    fun deviceProfile(): MiyousheDeviceProfile = MiyousheDeviceProfile()
+}
+
+class InMemoryDeviceIdentityStore : MiyousheDeviceIdentityStore {
+    private var id: String = UUID.randomUUID().toString().lowercase()
+    private var fp: String = ""
+    private var updatedAt: Long = 0L
+
+    override suspend fun getOrCreateDeviceId(): String = id
+    override suspend fun getCachedDeviceFp(): Pair<String, Long> = fp to updatedAt
+    override suspend fun saveDeviceFp(fp: String, updatedAtMillis: Long) {
+        this.fp = fp
+        this.updatedAt = updatedAtMillis
+    }
+}
 
 class MiyousheApiClient(
     private val httpClient: OkHttpClient = YattaApiClient.defaultOkHttpClient(),
     private val json: Json = YattaApiClient.defaultJson(),
+    private val deviceIdentityStore: MiyousheDeviceIdentityStore = InMemoryDeviceIdentityStore(),
 ) {
+    private val fpMutex = Mutex()
+    private val pendingChallenge = AtomicReference<Pair<String, Long>?>(null)
+
+    suspend fun ensureDeviceIdentity(forceRefreshFp: Boolean = false): Pair<String, String> =
+        withContext(Dispatchers.IO) {
+            fpMutex.withLock {
+                val deviceId = deviceIdentityStore.getOrCreateDeviceId()
+                val (cachedFp, updatedAt) = deviceIdentityStore.getCachedDeviceFp()
+                val now = System.currentTimeMillis()
+                if (!forceRefreshFp && cachedFp.isNotBlank() && now - updatedAt < DEVICE_FP_TTL_MS) {
+                    return@withContext deviceId to cachedFp
+                }
+                val freshFp = runCatching {
+                    fetchDeviceFp(
+                        deviceId = deviceId,
+                        seedFp = cachedFp.ifBlank { DEFAULT_SEED_FP },
+                        profile = deviceIdentityStore.deviceProfile(),
+                    )
+                }.getOrDefault("")
+                if (freshFp.isNotBlank()) {
+                    deviceIdentityStore.saveDeviceFp(freshFp, now)
+                    deviceId to freshFp
+                } else {
+                    deviceId to cachedFp.ifBlank { DEFAULT_SEED_FP }
+                }
+            }
+        }
+
+    internal fun fetchDeviceFp(
+        deviceId: String,
+        seedFp: String,
+        profile: MiyousheDeviceProfile,
+    ): String {
+        val hexChars = "0123456789abcdef"
+        val seedId = buildString(16) {
+            repeat(16) { append(hexChars[Random.nextInt(hexChars.length)]) }
+        }
+        val nowMs = System.currentTimeMillis().toString()
+        val extFields = buildJsonObject {
+            put("proxyStatus", 0)
+            put("isRoot", 0)
+            put("romCapacity", "512")
+            put("deviceName", profile.model)
+            put("productName", profile.productName)
+            put("romRemain", "256")
+            put("hostname", "android")
+            put("screenSize", "1080x2400")
+            put("isTablet", 0)
+            put("aaid", "")
+            put("model", profile.model)
+            put("brand", profile.brand)
+            put("hardware", profile.hardware)
+            put("deviceType", profile.productName)
+            put("devId", "REL")
+            put("serialNumber", "unknown")
+            put("sdCapacity", "125943")
+            put("buildTime", nowMs)
+            put("buildUser", "android-build")
+            put("simState", 5)
+            put("ramRemain", "4096")
+            put("appUpdateTimeDiff", nowMs.toLong())
+            put(
+                "deviceInfo",
+                "${profile.brand}/${profile.productName}/${profile.productName}:${profile.osVersion}/${profile.display}/1:user/release-keys",
+            )
+            put("vaid", "")
+            put("buildType", "user")
+            put("sdkVersion", profile.sdkVersion)
+            put("ui_mode", "UI_MODE_TYPE_NORMAL")
+            put("isMockLocation", 0)
+            put("cpuType", "arm64-v8a")
+            put("isAirMode", 0)
+            put("ringMode", 2)
+            put("chargeStatus", 1)
+            put("manufacturer", profile.manufacturer)
+            put("emulatorStatus", 0)
+            put("appMemory", "512")
+            put("osVersion", profile.osVersion)
+            put("vendor", "unknown")
+            put("accelerometer", "0.0x9.8x0.0")
+            put("sdRemain", "100000")
+            put("buildTags", "release-keys")
+            put("packageName", "com.mihoyo.hyperion")
+            put("networkType", "WiFi")
+            put("oaid", "")
+            put("debugStatus", 0)
+            put("ramCapacity", "12288")
+            put("magnetometer", "0.0x0.0x0.0")
+            put("display", profile.display)
+            put("appInstallTimeDiff", nowMs.toLong())
+            put("packageVersion", "2.20.2")
+            put("gyroscope", "0.0x0.0x0.0")
+            put("batteryStatus", 80)
+            put("hasKeyboard", 0)
+            put("board", profile.board)
+        }.toString()
+
+        val payload = buildJsonObject {
+            put("device_id", deviceId)
+            put("seed_id", seedId)
+            put("seed_time", nowMs)
+            put("platform", "2")
+            put("device_fp", seedFp)
+            put("app_name", "bbs_cn")
+            put("ext_fields", extFields)
+            put("bbs_device_id", deviceId)
+        }.toString()
+
+        val req = Request.Builder()
+            .url(URL_GET_FP)
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .header("User-Agent", USER_AGENT)
+            .build()
+        val data = executeAndUnwrap(req)
+        return parseDeviceFpFromData(data)
+    }
+
+    // ======================== Interactive Geetest Verification ========================
+
+    suspend fun createVerification(credentials: MiyousheCredentials): GeetestChallenge =
+        withContext(Dispatchers.IO) {
+            val (deviceId, deviceFp) = ensureDeviceIdentity()
+            val primaryAttempt = runCatching {
+                val params = mapOf("is_high" to "true")
+                val ds = MiyousheDsSigner.createDs2(
+                    body = "",
+                    queryParams = params,
+                    salt = MiyousheDsSigner.SALT_4X,
+                )
+                val url = URL_CARD_CREATE_VERIFICATION.toHttpUrl().newBuilder()
+                    .addQueryParameter("is_high", "true")
+                    .build()
+                val req = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header("Cookie", MiyousheCookieParser.buildRecordCookieHeader(credentials))
+                    .header("DS", ds)
+                    .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
+                    .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
+                    .header("x-rpc-device_id", deviceId)
+                    .header("x-rpc-device_fp", deviceFp)
+                    .header("x-rpc-tool_verison", TOOL_VERSION)
+                    .header("x-rpc-page", PAGE_YS)
+                    .header("Referer", REFERER_RECORD)
+                    .header("Origin", ORIGIN_RECORD)
+                    .header("User-Agent", USER_AGENT)
+                    .build()
+                val data = executeAndUnwrap(req)
+                parseGeetestChallenge(data, useBbsEndpoint = false)
+            }
+            if (primaryAttempt.isSuccess) return@withContext primaryAttempt.getOrThrow()
+
+            if (credentials.stoken.isNotBlank()) {
+                val params = mapOf("is_high" to "true")
+                val ds = MiyousheDsSigner.createDs2(
+                    body = "",
+                    queryParams = params,
+                    salt = MiyousheDsSigner.SALT_6X,
+                )
+                val url = URL_BBS_CREATE_VERIFICATION.toHttpUrl().newBuilder()
+                    .addQueryParameter("is_high", "true")
+                    .build()
+                val req = Request.Builder()
+                    .url(url)
+                    .get()
+                    .header(
+                        "Cookie",
+                        MiyousheCookieParser.buildSTokenCookieHeader(
+                            stoken = credentials.stoken,
+                            mid = credentials.mid,
+                            uid = credentials.accountId,
+                        ),
+                    )
+                    .header("DS", ds)
+                    .header("x-rpc-app_id", MiyousheDsSigner.BBS_APP_ID)
+                    .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
+                    .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_ANDROID)
+                    .header("x-rpc-device_id", deviceId)
+                    .header("x-rpc-device_fp", deviceFp)
+                    .header("User-Agent", USER_AGENT)
+                    .build()
+                val data = executeAndUnwrap(req)
+                return@withContext parseGeetestChallenge(data, useBbsEndpoint = true)
+            }
+
+            throw primaryAttempt.exceptionOrNull()
+                ?: MiyousheApiException(
+                    kind = MiyousheApiException.Kind.NETWORK_OR_API_ERROR,
+                    message = "初始化安全验证失败",
+                )
+        }
+
+    suspend fun verifyVerification(
+        credentials: MiyousheCredentials,
+        validation: GeetestValidation,
+        useBbsEndpoint: Boolean = false,
+    ): String = withContext(Dispatchers.IO) {
+        val (deviceId, deviceFp) = ensureDeviceIdentity()
+        val bodyJson = buildJsonObject {
+            put("geetest_challenge", validation.challenge)
+            put("geetest_validate", validation.validate)
+            put("geetest_seccode", validation.seccode)
+        }.toString()
+
+        val req = if (useBbsEndpoint && credentials.stoken.isNotBlank()) {
+            val ds = MiyousheDsSigner.createDs2(
+                body = bodyJson,
+                queryParams = emptyMap(),
+                salt = MiyousheDsSigner.SALT_6X,
+            )
+            Request.Builder()
+                .url(URL_BBS_VERIFY_VERIFICATION)
+                .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+                .header(
+                    "Cookie",
+                    MiyousheCookieParser.buildSTokenCookieHeader(
+                        stoken = credentials.stoken,
+                        mid = credentials.mid,
+                        uid = credentials.accountId,
+                    ),
+                )
+                .header("DS", ds)
+                .header("x-rpc-app_id", MiyousheDsSigner.BBS_APP_ID)
+                .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
+                .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_ANDROID)
+                .header("x-rpc-device_id", deviceId)
+                .header("x-rpc-device_fp", deviceFp)
+                .header("User-Agent", USER_AGENT)
+                .build()
+        } else {
+            val ds = MiyousheDsSigner.createDs2(
+                body = bodyJson,
+                queryParams = emptyMap(),
+                salt = MiyousheDsSigner.SALT_4X,
+            )
+            Request.Builder()
+                .url(URL_CARD_VERIFY_VERIFICATION)
+                .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+                .header("Cookie", MiyousheCookieParser.buildRecordCookieHeader(credentials))
+                .header("DS", ds)
+                .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
+                .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
+                .header("x-rpc-device_id", deviceId)
+                .header("x-rpc-device_fp", deviceFp)
+                .header("x-rpc-tool_verison", TOOL_VERSION)
+                .header("x-rpc-page", PAGE_YS)
+                .header("Referer", REFERER_RECORD)
+                .header("Origin", ORIGIN_RECORD)
+                .header("User-Agent", USER_AGENT)
+                .build()
+        }
+
+        val data = executeAndUnwrap(req)
+        val verifiedChallenge = data.str("challenge").ifBlank { validation.challenge }
+        pendingChallenge.set(verifiedChallenge to System.currentTimeMillis())
+        verifiedChallenge
+    }
+
+    private fun consumePendingChallenge(): String? {
+        val current = pendingChallenge.getAndSet(null) ?: return null
+        return if (System.currentTimeMillis() - current.second <= CHALLENGE_TTL_MS) {
+            current.first
+        } else {
+            null
+        }
+    }
+
+    internal fun parseDeviceFpFromData(data: JsonObject): String {
+        val code = data.int("code", 200)
+        if (code != 200) return ""
+        return data.str("device_fp")
+    }
+
+    internal fun parseGeetestChallenge(data: JsonObject, useBbsEndpoint: Boolean): GeetestChallenge {
+        val gt = data.str("gt")
+        val challenge = data.str("challenge")
+        if (gt.isBlank() || challenge.isBlank()) {
+            throw MiyousheApiException(
+                kind = MiyousheApiException.Kind.NETWORK_OR_API_ERROR,
+                message = "米游社未返回有效的极验验证参数",
+            )
+        }
+        val newCaptcha = data.int("new_captcha", 1) != 0
+        return GeetestChallenge(
+            gt = gt,
+            challenge = challenge,
+            newCaptcha = newCaptcha,
+            useBbsEndpoint = useBbsEndpoint,
+        )
+    }
 
     // ======================== QR Login Flow (CN) ========================
 
@@ -406,48 +735,62 @@ class MiyousheApiClient(
 
     // ======================== Internal HTTP Helpers ========================
 
-    private fun executeRecordGet(
+    private suspend fun executeRecordGet(
         baseUrl: String,
         params: Map<String, String>,
         credentials: MiyousheCredentials,
     ): JsonObject {
+        val (deviceId, deviceFp) = ensureDeviceIdentity()
         val urlBuilder = baseUrl.toHttpUrl().newBuilder()
         params.entries.sortedBy { it.key }.forEach { (k, v) ->
             urlBuilder.addQueryParameter(k, v)
         }
         val ds = MiyousheDsSigner.createDs2(body = "", queryParams = params)
-        val req = Request.Builder()
+        val builder = Request.Builder()
             .url(urlBuilder.build())
             .get()
             .header("Cookie", MiyousheCookieParser.buildRecordCookieHeader(credentials))
             .header("DS", ds)
             .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
             .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
+            .header("x-rpc-device_id", deviceId)
+            .header("x-rpc-device_fp", deviceFp)
+            .header("x-rpc-tool_verison", TOOL_VERSION)
+            .header("x-rpc-page", PAGE_YS)
             .header("Referer", REFERER_RECORD)
             .header("Origin", ORIGIN_RECORD)
             .header("User-Agent", USER_AGENT)
-            .build()
-        return executeAndUnwrap(req)
+        consumePendingChallenge()?.let { challenge ->
+            builder.header("x-rpc-challenge", challenge)
+        }
+        return executeAndUnwrap(builder.build())
     }
 
-    private fun executeRecordPost(
+    private suspend fun executeRecordPost(
         url: String,
         bodyJson: String,
         credentials: MiyousheCredentials,
     ): JsonObject {
+        val (deviceId, deviceFp) = ensureDeviceIdentity()
         val ds = MiyousheDsSigner.createDs2(body = bodyJson, queryParams = emptyMap())
-        val req = Request.Builder()
+        val builder = Request.Builder()
             .url(url)
             .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
             .header("Cookie", MiyousheCookieParser.buildRecordCookieHeader(credentials))
             .header("DS", ds)
             .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
             .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
+            .header("x-rpc-device_id", deviceId)
+            .header("x-rpc-device_fp", deviceFp)
+            .header("x-rpc-tool_verison", TOOL_VERSION)
+            .header("x-rpc-page", PAGE_YS)
             .header("Referer", REFERER_RECORD)
             .header("Origin", ORIGIN_RECORD)
             .header("User-Agent", USER_AGENT)
-            .build()
-        return executeAndUnwrap(req)
+        consumePendingChallenge()?.let { challenge ->
+            builder.header("x-rpc-challenge", challenge)
+        }
+        return executeAndUnwrap(builder.build())
     }
 
     private fun executeRawJson(request: Request): JsonObject {
@@ -478,7 +821,7 @@ class MiyousheApiClient(
             }
             val friendlyMsg = when (kind) {
                 MiyousheApiException.Kind.COOKIE_EXPIRED -> "登录凭证已失效，请重新登录米游社"
-                MiyousheApiException.Kind.VERIFICATION_REQUIRED -> "米游社触发安全验证（$retcode），请在米游社 App 或内置网页完成一次验证后重试"
+                MiyousheApiException.Kind.VERIFICATION_REQUIRED -> "米游社触发安全验证（$retcode），点击「完成安全验证」进行验证后将自动重试"
                 MiyousheApiException.Kind.RATE_LIMITED -> "请求过于频繁，请稍后再试"
                 else -> "$msg ($retcode)"
             }
@@ -653,8 +996,23 @@ class MiyousheApiClient(
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) miHoYoBBS/${MiyousheDsSigner.APP_VERSION}"
         private const val REFERER_BBS = "https://app.mihoyo.com"
-        private const val REFERER_RECORD = "https://webstatic.mihoyo.com/"
-        private const val ORIGIN_RECORD = "https://webstatic.mihoyo.com"
+        private const val REFERER_RECORD = "https://act.mihoyo.com/"
+        private const val ORIGIN_RECORD = "https://act.mihoyo.com"
+        private const val TOOL_VERSION = "v5.0.1-ys"
+        private const val PAGE_YS = "v5.0.1-ys_#/ys"
+        private const val DEFAULT_SEED_FP = "38d7ee834d1e9"
+        private const val DEVICE_FP_TTL_MS = 24 * 60 * 60 * 1000L
+        private const val CHALLENGE_TTL_MS = 120_000L
+
+        private const val URL_GET_FP = "https://public-data-api.mihoyo.com/device-fp/api/getFp"
+        private const val URL_CARD_CREATE_VERIFICATION =
+            "https://api-takumi-record.mihoyo.com/game_record/app/card/wapi/createVerification"
+        private const val URL_CARD_VERIFY_VERIFICATION =
+            "https://api-takumi-record.mihoyo.com/game_record/app/card/wapi/verifyVerification"
+        private const val URL_BBS_CREATE_VERIFICATION =
+            "https://bbs-api.miyoushe.com/misc/api/createVerification"
+        private const val URL_BBS_VERIFY_VERIFICATION =
+            "https://bbs-api.miyoushe.com/misc/api/verifyVerification"
 
         private const val URL_QR_FETCH = "https://hk4e-sdk.mihoyo.com/hk4e_cn/combo/panda/qrcode/fetch"
         private const val URL_QR_QUERY = "https://hk4e-sdk.mihoyo.com/hk4e_cn/combo/panda/qrcode/query"

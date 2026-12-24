@@ -58,6 +58,7 @@ import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsGeetestVerifySheet
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
@@ -96,6 +97,8 @@ fun TodayRoute(
         ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var showVerifySheet by remember { mutableStateOf(false) }
+
     TodayScreen(
         state = state,
         onAction = { action ->
@@ -110,6 +113,17 @@ fun TodayRoute(
             }
         },
         contentPadding = contentPadding,
+        onStartVerification = { showVerifySheet = true },
+    )
+
+    GsGeetestVerifySheet(
+        show = showVerifySheet,
+        onDismiss = { showVerifySheet = false },
+        onCreateChallenge = { playerDataRepository.createVerification() },
+        onSubmitValidation = { validation, useBbs ->
+            playerDataRepository.verifyVerification(validation, useBbs)
+        },
+        onVerified = { viewModel.onAction(TodayAction.RefreshNote) },
     )
 }
 
@@ -118,6 +132,7 @@ fun TodayScreen(
     state: TodayUiState,
     onAction: (TodayAction) -> Unit,
     contentPadding: PaddingValues,
+    onStartVerification: () -> Unit = {},
 ) {
     val activeAccount = state.activeAccount
     GsPage(
@@ -160,6 +175,7 @@ fun TodayScreen(
                 item(key = "resin_verification") {
                     LiveNoteVerificationCard(
                         isRefreshing = state.isRefreshingNote,
+                        onStartVerification = onStartVerification,
                         onRetry = { onAction(TodayAction.RefreshNote) },
                     )
                 }
@@ -250,6 +266,7 @@ fun TodayScreen(
 @Composable
 private fun LiveNoteVerificationCard(
     isRefreshing: Boolean,
+    onStartVerification: () -> Unit,
     onRetry: () -> Unit,
 ) {
     val spacing = GsTheme.spacing
@@ -269,16 +286,26 @@ private fun LiveNoteVerificationCard(
         )
         Spacer(Modifier.height(spacing.xs))
         Text(
-            text = "米游社要求先完成安全验证才能继续刷新实时便笺。请打开米游社 App 或网页手动完成验证后重试，本应用不会尝试绕过验证。",
+            text = "米游社要求完成一次极验安全验证后才能刷新实时便笺。点击下方按钮在应用内手动完成验证，通过后将自动刷新。",
             style = MiuixTheme.textStyles.body2,
             color = colorScheme.onErrorContainer,
         )
-        Spacer(Modifier.height(spacing.xs))
-        TextButton(
-            text = if (isRefreshing) "正在重试…" else "重新验证",
-            onClick = onRetry,
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-        )
+        Spacer(Modifier.height(spacing.sm))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                text = "完成安全验证",
+                onClick = onStartVerification,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+            TextButton(
+                text = if (isRefreshing) "刷新中…" else "直接重试",
+                onClick = onRetry,
+                colors = ButtonDefaults.textButtonColors(),
+            )
+        }
     }
 }
 

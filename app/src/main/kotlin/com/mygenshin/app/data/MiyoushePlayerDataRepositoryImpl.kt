@@ -8,6 +8,8 @@ import com.mygenshin.core.database.mapper.toEntity
 import com.mygenshin.core.database.security.SecureCredentialStore
 import com.mygenshin.core.model.BattleChronicle
 import com.mygenshin.core.model.DailyNote
+import com.mygenshin.core.model.GeetestChallenge
+import com.mygenshin.core.model.GeetestValidation
 import com.mygenshin.core.model.MiyousheAccount
 import com.mygenshin.core.model.MiyousheApiException
 import com.mygenshin.core.model.MiyousheCredentials
@@ -109,6 +111,23 @@ class MiyoushePlayerDataRepositoryImpl(
         val fresh = apiClient.getBattleChronicle(creds, account.activeGameUid, account.activeServer)
         playerCacheDao.upsertBattleChronicle(fresh.toCacheEntity())
         fresh
+    }
+
+    override suspend fun createVerification(): Result<GeetestChallenge> = runCatching {
+        val (_, creds) = requireActiveAccountAndCreds()
+        apiClient.createVerification(creds)
+    }
+
+    override suspend fun verifyVerification(
+        validation: GeetestValidation,
+        useBbsEndpoint: Boolean,
+    ): Result<String> = runCatching {
+        val (_, creds) = requireActiveAccountAndCreds()
+        apiClient.verifyVerification(
+            credentials = creds,
+            validation = validation,
+            useBbsEndpoint = useBbsEndpoint,
+        )
     }
 
     private suspend fun requireActiveAccountAndCreds(): Pair<MiyousheAccount, MiyousheCredentials> {

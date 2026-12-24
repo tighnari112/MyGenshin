@@ -1,6 +1,9 @@
 package com.mygenshin.core.network
 
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -53,5 +56,32 @@ class MiyousheProtocolTest {
     fun `cookie parser rejects invalid or empty cookie strings`() {
         assertNull(MiyousheCookieParser.parseCredentials(""))
         assertNull(MiyousheCookieParser.parseCredentials("foo=bar; hello=world"))
+    }
+
+    @Test
+    fun `device fp and geetest challenge parsers extract expected fields`() {
+        val client = MiyousheApiClient()
+        val fpData = buildJsonObject {
+            put("code", 200)
+            put("device_fp", "38d81ede0ecc5")
+        }
+        assertEquals("38d81ede0ecc5", client.parseDeviceFpFromData(fpData))
+
+        val fpErr = buildJsonObject {
+            put("code", 403)
+            put("device_fp", "invalid")
+        }
+        assertEquals("", client.parseDeviceFpFromData(fpErr))
+
+        val gtData = buildJsonObject {
+            put("gt", "a1b2c3d4e5f6")
+            put("challenge", "9876543210abcdef")
+            put("new_captcha", 1)
+        }
+        val challenge = client.parseGeetestChallenge(gtData, useBbsEndpoint = false)
+        assertEquals("a1b2c3d4e5f6", challenge.gt)
+        assertEquals("9876543210abcdef", challenge.challenge)
+        assertTrue(challenge.newCaptcha)
+        assertFalse(challenge.useBbsEndpoint)
     }
 }

@@ -26,4 +26,10 @@ interface PlayerDataRepository {
     suspend fun refreshOwnedCharacters(force: Boolean = false): Result<List<OwnedCharacter>>
     suspend fun refreshOwnedCharacterDetail(characterId: Int): Result<OwnedCharacter>
     suspend fun refreshBattleChronicle(force: Boolean = false): Result<BattleChronicle>
+
+    suspend fun createVerification(): Result<GeetestChallenge>
+    suspend fun verifyVerification(
+        validation: GeetestValidation,
+        useBbsEndpoint: Boolean = false,
+    ): Result<String>
 }

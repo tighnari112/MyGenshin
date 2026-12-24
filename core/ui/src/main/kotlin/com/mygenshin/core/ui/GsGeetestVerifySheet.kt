@@ -1,0 +1,473 @@
+package com.mygenshin.core.ui
+
+import android.annotation.SuppressLint
+import android.os.Handler
+import android.os.Looper
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.model.GeetestChallenge
+import com.mygenshin.core.model.GeetestValidation
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/**
+ * Interactive user-driven Geetest v3 verification sheet for Miyoushe retcode 1034.
+ *
+ * The user completes the official Geetest challenge directly inside a visible WebView;
+ * no automated solving or bypassing is performed.
+ */
+@Composable
+fun GsGeetestVerifySheet(
+    show: Boolean,
+    onDismiss: () -> Unit,
+    onCreateChallenge: suspend () -> Result<GeetestChallenge>,
+    onSubmitValidation: suspend (GeetestValidation, Boolean) -> Result<String>,
+    onVerified: () -> Unit,
+) {
+    val spacing = GsTheme.spacing
+    val colorScheme = MiuixTheme.colorScheme
+    val scope = rememberCoroutineScope()
+
+    var reloadNonce by remember { mutableIntStateOf(0) }
+    var isCreating by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var challenge by remember { mutableStateOf<GeetestChallenge?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(show, reloadNonce) {
+        if (!show) {
+            challenge = null
+            errorMessage = null
+            isCreating = false
+            isSubmitting = false
+            return@LaunchedEffect
+        }
+        isCreating = true
+        isSubmitting = false
+        errorMessage = null
+        challenge = null
+        onCreateChallenge()
+            .onSuccess { created ->
+                challenge = created
+                isCreating = false
+            }
+            .onFailure { err ->
+                errorMessage = err.message ?: "无法获取安全验证参数，请稍后重试"
+                isCreating = false
+            }
+    }
+
+    OverlayBottomSheet(
+        show = show,
+        title = "米游社安全验证",
+        onDismissRequest = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+        ) {
+            Text(
+                text = "请在下方手动完成米游社极验安全验证，通过后将自动继续刷新数据。",
+                style = MiuixTheme.textStyles.body2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(spacing.md))
+
+            when {
+                isCreating -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        InfiniteProgressIndicator(Modifier.fillMaxWidth(0.6f))
+                        Spacer(Modifier.height(spacing.md))
+                        Text(
+                            text = "正在请求米游社安全验证…",
+                            style = MiuixTheme.textStyles.body2,
+                            color = colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+
+                isSubmitting -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        InfiniteProgressIndicator(Modifier.fillMaxWidth(0.6f))
+                        Spacer(Modifier.height(spacing.md))
+                        Text(
+                            text = "正在提交验证结果…",
+                            style = MiuixTheme.textStyles.body2,
+                            color = colorScheme.primary,
+                        )
+                    }
+                }
+
+                errorMessage != null -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                    ) {
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            style = MiuixTheme.textStyles.body2,
+                            color = colorScheme.error,
+                        )
+                    }
+                }
+
+                challenge != null -> {
+                    val activeChallenge = challenge!!
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(420.dp)
+                            .squircleClip(GsTheme.shapes.cardInner),
+                    ) {
+                        if (LocalInspectionMode.current) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "极验安全验证区域（预览）",
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        } else {
+                            GeetestInteractiveWebView(
+                                challenge = activeChallenge,
+                                onSuccess = { validation ->
+                                    if (!isSubmitting) {
+                                        isSubmitting = true
+                                        errorMessage = null
+                                        scope.launch {
+                                            onSubmitValidation(validation, activeChallenge.useBbsEndpoint)
+                                                .onSuccess {
+                                                    isSubmitting = false
+                                                    onDismiss()
+                                                    onVerified()
+                                                }
+                                                .onFailure { err ->
+                                                    isSubmitting = false
+                                                    errorMessage = err.message ?: "验证提交失败，请重试"
+                                                }
+                                        }
+                                    }
+                                },
+                                onError = { msg ->
+                                    errorMessage = msg
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(spacing.md))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    text = "关闭",
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.textButtonColors(),
+                )
+                TextButton(
+                    text = "重新获取验证",
+                    onClick = { reloadNonce += 1 },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+            Spacer(Modifier.height(spacing.md))
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+@Composable
+private fun GeetestInteractiveWebView(
+    challenge: GeetestChallenge,
+    onSuccess: (GeetestValidation) -> Unit,
+    onError: (String) -> Unit,
+) {
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val webViewHolder = remember { arrayOfNulls<WebView>(1) }
+
+    val html = remember(challenge.gt, challenge.challenge, challenge.newCaptcha) {
+        buildGeetestHtml(
+            gt = challenge.gt,
+            challenge = challenge.challenge,
+            newCaptcha = challenge.newCaptcha,
+        )
+    }
+
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { context ->
+            WebView(context).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                settings.userAgentString = settings.userAgentString
+                    .replace("; wv", "")
+                    .ifBlank { MOBILE_CHROME_UA }
+
+                val cookieManager = CookieManager.getInstance()
+                cookieManager.setAcceptCookie(true)
+                cookieManager.setAcceptThirdPartyCookies(this, true)
+
+                // Prevent parent sheet/scroll container from stealing Geetest slider drag events
+                setOnTouchListener { v, _ ->
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    false
+                }
+
+                webChromeClient = WebChromeClient()
+                webViewClient = WebViewClient()
+                addJavascriptInterface(
+                    GeetestJsBridge(
+                        mainHandler = mainHandler,
+                        onSuccess = onSuccess,
+                        onError = onError,
+                    ),
+                    "GeetestBridge",
+                )
+                loadDataWithBaseURL(
+                    "https://act.mihoyo.com/",
+                    html,
+                    "text/html",
+                    "UTF-8",
+                    null,
+                )
+                webViewHolder[0] = this
+            }
+        },
+        update = { webView ->
+            if (webView.tag != challenge.challenge) {
+                webView.tag = challenge.challenge
+                webView.loadDataWithBaseURL(
+                    "https://act.mihoyo.com/",
+                    html,
+                    "text/html",
+                    "UTF-8",
+                    null,
+                )
+            }
+        },
+    )
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewHolder[0]?.apply {
+                removeJavascriptInterface("GeetestBridge")
+                stopLoading()
+                destroy()
+            }
+            webViewHolder[0] = null
+        }
+    }
+}
+
+private class GeetestJsBridge(
+    private val mainHandler: Handler,
+    private val onSuccess: (GeetestValidation) -> Unit,
+    private val onError: (String) -> Unit,
+) {
+    @JavascriptInterface
+    fun onGeetestSuccess(challenge: String, validate: String, seccode: String) {
+        mainHandler.post {
+            onSuccess(
+                GeetestValidation(
+                    challenge = challenge,
+                    validate = validate,
+                    seccode = seccode,
+                ),
+            )
+        }
+    }
+
+    @JavascriptInterface
+    fun onGeetestError(message: String) {
+        mainHandler.post {
+            onError(message.ifBlank { "极验组件加载失败，请点击重新获取验证" })
+        }
+    }
+}
+
+private fun buildGeetestHtml(
+    gt: String,
+    challenge: String,
+    newCaptcha: Boolean,
+): String {
+    val safeGt = gt.replace("\"", "").replace("'", "")
+    val safeChallenge = challenge.replace("\"", "").replace("'", "")
+    return """
+        <!DOCTYPE html>
+        <html lang="zh-CN">
+        <head>
+          <meta charset="UTF-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+          <style>
+            html, body {
+              margin: 0;
+              padding: 0;
+              width: 100%;
+              min-height: 100%;
+              background: transparent;
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              justify-content: flex-start;
+              box-sizing: border-box;
+            }
+            #status {
+              margin: 18px 16px 12px 16px;
+              font-size: 14px;
+              color: #666;
+              text-align: center;
+            }
+            #captcha {
+              width: calc(100% - 24px);
+              max-width: 340px;
+              min-height: 52px;
+              margin: 0 auto;
+            }
+          </style>
+        </head>
+        <body>
+          <div id="status">正在加载极验安全验证…</div>
+          <div id="captcha"></div>
+          <script>
+            (function() {
+              var scripts = [
+                "https://static.geetest.com/static/js/gt.0.4.9.js",
+                "https://static.geevisit.com/static/js/gt.0.4.9.js",
+                "https://static.geetest.com/static/tools/gt.js",
+                "https://static.geevisit.com/static/tools/gt.js"
+              ];
+              var idx = 0;
+
+              function setStatus(text) {
+                var el = document.getElementById("status");
+                if (el) el.textContent = text;
+              }
+
+              function startGeetest() {
+                if (typeof window.initGeetest !== "function") {
+                  loadNextScript();
+                  return;
+                }
+                setStatus("请点击下方按钮完成验证");
+                window.initGeetest({
+                  gt: "$safeGt",
+                  challenge: "$safeChallenge",
+                  new_captcha: ${if (newCaptcha) "true" else "false"},
+                  offline: false,
+                  product: "popup",
+                  width: "100%",
+                  https: true,
+                  lang: "zh-cn"
+                }, function(captchaObj) {
+                  captchaObj.appendTo("#captcha");
+                  captchaObj.onReady(function() {
+                    setStatus("请点击下方按钮并手动完成安全验证");
+                  });
+                  captchaObj.onSuccess(function() {
+                    var result = captchaObj.getValidate();
+                    if (result && result.geetest_validate) {
+                      setStatus("验证通过，正在提交…");
+                      if (window.GeetestBridge) {
+                        window.GeetestBridge.onGeetestSuccess(
+                          result.geetest_challenge || "$safeChallenge",
+                          result.geetest_validate,
+                          result.geetest_seccode || (result.geetest_validate + "|jordan")
+                        );
+                      }
+                    }
+                  });
+                  captchaObj.onError(function(err) {
+                    var msg = (err && err.msg) ? ("极验验证出错：" + err.msg) : "极验验证出错，请重试";
+                    setStatus(msg);
+                    if (window.GeetestBridge) {
+                      window.GeetestBridge.onGeetestError(msg);
+                    }
+                  });
+                });
+              }
+
+              function loadNextScript() {
+                if (idx >= scripts.length) {
+                  setStatus("无法加载极验验证脚本，请检查网络后重试");
+                  if (window.GeetestBridge) {
+                    window.GeetestBridge.onGeetestError("无法加载极验验证脚本，请检查网络后重试");
+                  }
+                  return;
+                }
+                var s = document.createElement("script");
+                s.src = scripts[idx++];
+                s.async = true;
+                s.onload = startGeetest;
+                s.onerror = loadNextScript;
+                document.head.appendChild(s);
+              }
+
+              loadNextScript();
+            })();
+          </script>
+        </body>
+        </html>
+    """.trimIndent()
+}
+
+private const val MOBILE_CHROME_UA =
+    "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"

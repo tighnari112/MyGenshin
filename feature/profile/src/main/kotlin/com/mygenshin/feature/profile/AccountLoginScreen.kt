@@ -1,6 +1,9 @@
 package com.mygenshin.feature.profile
 
+import android.annotation.SuppressLint
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -173,7 +176,7 @@ fun AccountLoginScreen(
                                 .padding(horizontal = spacing.pageHorizontal)
                                 .padding(bottom = spacing.cardGap)
                                 .fillMaxWidth()
-                                .height(460.dp)
+                                .height(540.dp)
                                 .squircleClip(cornerRadius = GsTheme.shapes.card)
                                 .background(MiuixTheme.colorScheme.surfaceContainer),
                         ) {
@@ -385,6 +388,7 @@ private fun QrLoginCard(
     }
 }
 
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 private fun MiuixWebLoginView() {
     val webViewHolder = remember { arrayOfNulls<WebView>(1) }
@@ -394,9 +398,18 @@ private fun MiuixWebLoginView() {
             WebView(context).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                CookieManager.getInstance().setAcceptCookie(true)
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                settings.userAgentString = settings.userAgentString.replace("; wv", "")
+                val cookieManager = CookieManager.getInstance()
+                cookieManager.setAcceptCookie(true)
+                cookieManager.setAcceptThirdPartyCookies(this, true)
+                setOnTouchListener { v, _ ->
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    false
+                }
+                webChromeClient = WebChromeClient()
                 webViewClient = WebViewClient()
-                loadUrl("https://user.mihoyo.com/")
+                loadUrl("https://m.miyoushe.com/ys/")
                 webViewHolder[0] = this
             }
         },
@@ -414,7 +427,12 @@ private fun readMiyousheCookies(): String {
     val cookieManager = CookieManager.getInstance()
     val userCookie = cookieManager.getCookie("https://user.mihoyo.com").orEmpty()
     val miyousheCookie = cookieManager.getCookie("https://m.miyoushe.com").orEmpty()
-    return mergeCookieStrings(userCookie, miyousheCookie)
+    val bbsCookie = cookieManager.getCookie("https://bbs.miyoushe.com").orEmpty()
+    val takumiCookie = cookieManager.getCookie("https://api-takumi.mihoyo.com").orEmpty()
+    return mergeCookieStrings(
+        mergeCookieStrings(userCookie, miyousheCookie),
+        mergeCookieStrings(bbsCookie, takumiCookie),
+    )
 }
 
 private val previewQrState = AccountLoginUiState(
