@@ -87,6 +87,11 @@ class OpenAiStreamClient(
         }
     }
 
+    /**
+     * Streams a chat completion over SSE in the caller's coroutine context (caller MUST run on
+     * an I/O dispatcher, e.g. via `flow { ... }.flowOn(Dispatchers.IO)`), so [onTextDelta] can
+     * safely `emit()` into a Kotlin `Flow` without violating Flow context preservation.
+     */
     suspend fun streamChatCompletion(
         baseUrl: String,
         apiKey: String,
@@ -98,7 +103,7 @@ class OpenAiStreamClient(
         supportsReasoning: Boolean = false,
         sessionId: String? = null,
         onTextDelta: suspend (String) -> Unit,
-    ): OpenAiStreamRoundResult = withContext(Dispatchers.IO) {
+    ): OpenAiStreamRoundResult {
         val endpoint = normalizeEndpoint(baseUrl)
         val strictOpenAiReasoning = supportsReasoning && AiModelMetadataCatalog.isStrictOpenAiReasoningModel(model)
         val bodyObj = buildJsonObject {
@@ -171,7 +176,7 @@ class OpenAiStreamClient(
             throw e
         }
 
-        OpenAiStreamRoundResult(
+        return OpenAiStreamRoundResult(
             content = contentBuilder.toString(),
             toolCalls = toolAccumulator.buildAll(),
             finishReason = lastFinishReason,

@@ -18,9 +18,14 @@ import com.mygenshin.core.network.OpenAiChatRequestMessage
 import com.mygenshin.core.network.OpenAiHttpException
 import com.mygenshin.core.network.OpenAiStreamClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 class AiChatRepositoryImpl(
@@ -261,13 +266,15 @@ class AiChatRepositoryImpl(
                     toolTraces = allTraces.toList(),
                     createdAtMillis = System.currentTimeMillis(),
                 )
-                aiDao.upsertMessage(partialMsg.toEntity())
+                withContext(NonCancellable) {
+                    aiDao.upsertMessage(partialMsg.toEntity())
+                }
             }
             throw cancel
-        } catch (e: Exception) {
-            emit(AiStreamEvent.Error(e.message ?: "AI 请求失败，请检查网络与服务商配置"))
         }
-    }
+    }.catch { e ->
+        emit(AiStreamEvent.Error(e.message ?: "AI 请求失败，请检查网络与服务商配置"))
+    }.flowOn(Dispatchers.IO)
 
     private fun friendlyToolName(name: String): String = when (name) {
         "get_user_box" -> "查询我的角色 Box"
