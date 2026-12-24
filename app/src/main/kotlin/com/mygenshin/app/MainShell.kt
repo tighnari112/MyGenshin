@@ -50,7 +50,10 @@ fun MainShell(
     onThemeConfigChange: (GsThemeConfig) -> Unit,
     onOpenCatalog: () -> Unit,
     onOpenBuildPlans: () -> Unit,
-    onOpenCharacter: (String) -> Unit,
+    onOpenLogin: () -> Unit,
+    onOpenAccountManage: () -> Unit,
+    onOpenBattleChronicle: () -> Unit,
+    onOpenCharacter: (characterId: String, initialTab: Int) -> Unit,
     onOpenWeapon: (Int) -> Unit,
 ) {
     var current by rememberSaveable { mutableStateOf(GsTab.Today) }
@@ -70,6 +73,8 @@ fun MainShell(
     val lastWikiSyncMillis by container.wikiRepository.observeLastSyncTimeMillis()
         .collectAsStateWithLifecycle(initialValue = 0L)
     val syncStatus by container.wikiRepository.syncStatus.collectAsStateWithLifecycle()
+    val activeAccount by container.accountRepository.observeActiveAccount()
+        .collectAsStateWithLifecycle(initialValue = null)
 
     Scaffold(
         bottomBar = {
@@ -100,17 +105,27 @@ fun MainShell(
                     GsTab.Today -> TodayRoute(
                         wikiRepository = container.wikiRepository,
                         buildPlanRepository = container.buildPlanRepository,
+                        accountRepository = container.accountRepository,
+                        playerDataRepository = container.playerDataRepository,
                         contentPadding = innerPadding,
+                        onOpenLogin = onOpenLogin,
+                        onOpenAccountManage = onOpenAccountManage,
                         onOpenWiki = { current = GsTab.Wiki },
                         onOpenBuildPlans = onOpenBuildPlans,
-                        onOpenCharacter = onOpenCharacter,
+                        onOpenCharacter = { id -> onOpenCharacter(id, 0) },
                         onOpenWeapon = onOpenWeapon,
                     )
-                    GsTab.Box -> BoxRoute(contentPadding = innerPadding)
+                    GsTab.Box -> BoxRoute(
+                        accountRepository = container.accountRepository,
+                        playerDataRepository = container.playerDataRepository,
+                        contentPadding = innerPadding,
+                        onOpenLogin = onOpenLogin,
+                        onOpenCharacterDetail = { id -> onOpenCharacter(id, 4) },
+                    )
                     GsTab.Wiki -> WikiRoute(
                         wikiRepository = container.wikiRepository,
                         contentPadding = innerPadding,
-                        onOpenCharacter = onOpenCharacter,
+                        onOpenCharacter = { id -> onOpenCharacter(id, 0) },
                         onOpenWeapon = onOpenWeapon,
                     )
                     GsTab.Assistant -> AssistantRoute(contentPadding = innerPadding)
@@ -128,6 +143,10 @@ fun MainShell(
                                 container.wikiRepository.forceSyncMetadata()
                             }
                         },
+                        activeAccount = activeAccount,
+                        onOpenAccountManage = onOpenAccountManage,
+                        onOpenLogin = onOpenLogin,
+                        onOpenBattleChronicle = onOpenBattleChronicle,
                     )
                 }
             }

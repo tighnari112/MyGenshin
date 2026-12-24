@@ -6,6 +6,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
+import com.mygenshin.feature.profile.AccountLoginRoute
+import com.mygenshin.feature.profile.AccountManageRoute
+import com.mygenshin.feature.profile.BattleChronicleRoute
 import com.mygenshin.feature.profile.BuildPlanRoute
 import com.mygenshin.feature.profile.CatalogRoute
 import com.mygenshin.feature.wiki.CharacterDetailRoute
@@ -20,6 +23,15 @@ data object CatalogDestination
 
 @Serializable
 data object BuildPlansDestination
+
+@Serializable
+data object AccountLoginDestination
+
+@Serializable
+data object AccountManageDestination
+
+@Serializable
+data object BattleChronicleDestination
 
 @Serializable
 data class CharacterDetailDestination(
@@ -50,8 +62,16 @@ fun AppNavHost(
                 onThemeConfigChange = onThemeConfigChange,
                 onOpenCatalog = { navController.navigate(CatalogDestination) },
                 onOpenBuildPlans = { navController.navigate(BuildPlansDestination) },
-                onOpenCharacter = { characterId ->
-                    navController.navigate(CharacterDetailDestination(characterId = characterId))
+                onOpenLogin = { navController.navigate(AccountLoginDestination) },
+                onOpenAccountManage = { navController.navigate(AccountManageDestination) },
+                onOpenBattleChronicle = { navController.navigate(BattleChronicleDestination) },
+                onOpenCharacter = { characterId, initialTab ->
+                    navController.navigate(
+                        CharacterDetailDestination(
+                            characterId = characterId,
+                            initialTab = initialTab,
+                        ),
+                    )
                 },
                 onOpenWeapon = { weaponId ->
                     navController.navigate(WeaponDetailDestination(weaponId = weaponId))
@@ -77,6 +97,28 @@ fun AppNavHost(
                 },
             )
         }
+        composable<AccountLoginDestination> {
+            AccountLoginRoute(
+                accountRepository = container.accountRepository,
+                onBack = { navController.popBackStack() },
+                onLoginSuccess = { navController.popBackStack() },
+            )
+        }
+        composable<AccountManageDestination> {
+            AccountManageRoute(
+                accountRepository = container.accountRepository,
+                onBack = { navController.popBackStack() },
+                onAddAccount = { navController.navigate(AccountLoginDestination) },
+            )
+        }
+        composable<BattleChronicleDestination> {
+            BattleChronicleRoute(
+                accountRepository = container.accountRepository,
+                playerDataRepository = container.playerDataRepository,
+                onBack = { navController.popBackStack() },
+                onOpenLogin = { navController.navigate(AccountLoginDestination) },
+            )
+        }
         composable<CharacterDetailDestination> { backStackEntry ->
             val route = backStackEntry.toRoute<CharacterDetailDestination>()
             CharacterDetailRoute(
@@ -86,6 +128,8 @@ fun AppNavHost(
                 themeConfig = config,
                 onBack = { navController.popBackStack() },
                 initialTab = route.initialTab,
+                accountRepository = container.accountRepository,
+                playerDataRepository = container.playerDataRepository,
             )
         }
         composable<WeaponDetailDestination> { backStackEntry ->
