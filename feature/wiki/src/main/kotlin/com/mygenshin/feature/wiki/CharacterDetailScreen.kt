@@ -1,0 +1,1004 @@
+package com.mygenshin.feature.wiki
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mygenshin.core.designsystem.icon.GsIcons
+import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.GsThemeConfig
+import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.model.BuildPlanCalculator
+import com.mygenshin.core.model.BuildPlanRepository
+import com.mygenshin.core.model.CharacterConstellation
+import com.mygenshin.core.model.CharacterTalent
+import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.GenshinStatCalculator
+import com.mygenshin.core.model.GenshinTextFormatter
+import com.mygenshin.core.model.PromoteTier
+import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.model.TalentLevelData
+import com.mygenshin.core.model.UpgradeProp
+import com.mygenshin.core.model.WeaponType
+import com.mygenshin.core.model.WikiCharacter
+import com.mygenshin.core.model.WikiCharacterDetail
+import com.mygenshin.core.model.WikiMaterial
+import com.mygenshin.core.model.WikiRepository
+import com.mygenshin.core.ui.GsActionIcon
+import com.mygenshin.core.ui.GsAvatar
+import com.mygenshin.core.ui.GsAvatarSize
+import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsElementChip
+import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsNetworkImage
+import com.mygenshin.core.ui.GsPage
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private val CharacterDetailTabs = listOf("概览", "天赋", "命座", "材料")
+
+@Composable
+fun CharacterDetailRoute(
+    characterId: String,
+    wikiRepository: WikiRepository,
+    buildPlanRepository: BuildPlanRepository,
+    themeConfig: GsThemeConfig,
+    onBack: () -> Unit,
+    initialTab: Int = 0,
+) {
+    val viewModel: CharacterDetailViewModel = viewModel(
+        key = "character-detail-$characterId-$initialTab",
+        factory = CharacterDetailViewModel.factory(
+            characterId = characterId,
+            wikiRepository = wikiRepository,
+            buildPlanRepository = buildPlanRepository,
+            initialTab = initialTab,
+        ),
+    )
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val accentElement = state.detail?.summary?.element ?: themeConfig.accentElement
+    GsTheme(config = themeConfig.copy(accentElement = accentElement)) {
+        CharacterDetailScreen(
+            state = state,
+            onAction = { action ->
+                if (action is CharacterDetailAction.Back) {
+                    onBack()
+                } else {
+                    viewModel.onAction(action)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun CharacterDetailScreen(
+    state: CharacterDetailUiState,
+    onAction: (CharacterDetailAction) -> Unit,
+) {
+    val detail = state.detail
+    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
+        GsPage(
+            title = detail?.summary?.name ?: "角色详情",
+            subtitle = detail?.title.orEmpty(),
+            navigationIcon = {
+                GsActionIcon(
+                    symbol = GsIcons.Back,
+                    contentDescription = "返回",
+                    onClick = { onAction(CharacterDetailAction.Back) },
+                )
+            },
+            actions = {
+                GsActionIcon(
+                    symbol = GsIcons.Add,
+                    contentDescription = "加入养成计划",
+                    onClick = { onAction(CharacterDetailAction.OpenPlanSheet) },
+                )
+                GsActionIcon(
+                    symbol = GsIcons.Refresh,
+                    contentDescription = "刷新",
+                    onClick = { onAction(CharacterDetailAction.Refresh) },
+                )
+            },
+            contentPadding = innerPadding,
+        ) {
+            when {
+                detail == null && state.isLoading -> {
+                    item(key = "character_detail_loading") {
+                        LoadingCard(message = "正在加载角色详情…")
+                    }
+                }
+
+                detail == null && state.error != null -> {
+                    item(key = "character_detail_error") {
+                        GsCard {
+                            GsEmptyState(
+                                title = "角色详情加载失败",
+                                description = state.error,
+                                icon = GsIcons.TabWiki,
+                                actionText = "重试",
+                                onAction = { onAction(CharacterDetailAction.Retry) },
+                            )
+                        }
+                    }
+                }
+
+                detail != null -> {
+                    item(key = "character_header") {
+                        CharacterHeaderCard(detail = detail)
+                    }
+                    item(key = "character_tabs") {
+                        Box(modifier = Modifier.padding(horizontal = 12.dp)) {
+                            TabRow(
+                                tabs = CharacterDetailTabs,
+                                selectedTabIndex = state.selectedTab,
+                                onTabSelected = { index ->
+                                    onAction(CharacterDetailAction.SelectTab(index))
+                                },
+                            )
+                        }
+                    }
+                    when (state.selectedTab) {
+                        0 -> characterOverviewItems(detail, state, onAction)
+                        1 -> characterTalentItems(detail, state, onAction)
+                        2 -> characterConstellationItems(detail)
+                        else -> characterMaterialItems(detail, state, onAction)
+                    }
+                }
+
+                else -> {
+                    item(key = "character_detail_empty") {
+                        GsCard {
+                            GsEmptyState(
+                                title = "暂无角色详情",
+                                icon = GsIcons.TabWiki,
+                                actionText = "重试",
+                                onAction = { onAction(CharacterDetailAction.Retry) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        CharacterPlanSheet(state = state, onAction = onAction)
+    }
+}
+
+@Composable
+private fun CharacterHeaderCard(detail: WikiCharacterDetail) {
+    val summary = detail.summary
+    val colorScheme = MiuixTheme.colorScheme
+    val colors = GsTheme.colors
+    GsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GsAvatar(
+                name = summary.name,
+                rarity = summary.rarity,
+                element = summary.element,
+                size = GsAvatarSize.Large,
+                image = {
+                    GsNetworkImage(
+                        icon = summary.icon,
+                        contentDescription = summary.name,
+                        modifier = Modifier.matchParentSize(),
+                        fallback = {
+                            Text(
+                                text = summary.name.take(1),
+                                style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.onRarity,
+                            )
+                        },
+                    )
+                },
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+            ) {
+                Text(
+                    text = summary.name,
+                    style = MiuixTheme.textStyles.title3,
+                    color = colorScheme.onSurface,
+                )
+                if (detail.title.isNotBlank()) {
+                    Text(
+                        text = detail.title,
+                        style = MiuixTheme.textStyles.body2,
+                        color = colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                StarsText(rarity = summary.rarity)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val element = summary.element
+                    if (element != null) {
+                        GsElementChip(element = element)
+                    }
+                    WikiTag(text = summary.weaponType.displayName)
+                    if (summary.regionDisplayName.isNotBlank()) {
+                        WikiTag(text = summary.regionDisplayName)
+                    }
+                }
+            }
+        }
+        if (detail.detail.isNotBlank()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = GenshinTextFormatter.cleanDescription(detail.detail),
+                style = MiuixTheme.textStyles.body2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        val infoLines = buildList {
+            if (detail.constellationName.isNotBlank()) add("命之座：${detail.constellationName}")
+            if (detail.affiliation.isNotBlank()) add("所属：${detail.affiliation}")
+            if (detail.birthdayMonth > 0 && detail.birthdayDay > 0) {
+                add("生日：${detail.birthdayMonth}月${detail.birthdayDay}日")
+            }
+            val cvParts = buildList {
+                if (detail.cvChinese.isNotBlank()) add("中 ${detail.cvChinese}")
+                if (detail.cvJapanese.isNotBlank()) add("日 ${detail.cvJapanese}")
+            }
+            if (cvParts.isNotEmpty()) add("CV：${cvParts.joinToString(" / ")}")
+        }
+        infoLines.forEach { line ->
+            Text(
+                text = line,
+                style = MiuixTheme.textStyles.footnote1,
+                color = colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(vertical = 1.dp),
+            )
+        }
+    }
+}
+
+private fun LazyListScope.characterOverviewItems(
+    detail: WikiCharacterDetail,
+    state: CharacterDetailUiState,
+    onAction: (CharacterDetailAction) -> Unit,
+) {
+    item(key = "character_level") {
+        GsCard {
+            CardSubtitle("等级与突破")
+            Spacer(modifier = Modifier.height(8.dp))
+            LevelNodeRow(
+                levels = CharacterLevelNodes,
+                selectedLevel = state.selectedLevel,
+                onSelectLevel = { onAction(CharacterDetailAction.SelectLevel(it)) },
+            )
+            if (state.selectedLevel in CharacterAscensionBoundaryLevels) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "突破后",
+                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "Lv.${state.selectedLevel} 突破后的面板数值",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    Switch(
+                        state.ascended,
+                        { onAction(CharacterDetailAction.SetAscended(it)) },
+                    )
+                }
+            }
+        }
+    }
+    item(key = "character_stats") {
+        val stats = GenshinStatCalculator.calculateCharacterStats(
+            detail = detail,
+            level = state.selectedLevel,
+            ascended = state.ascended,
+            curveTable = state.curveTable,
+        )
+        GsCard {
+            CardSubtitle("实时属性")
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Lv.${stats.level}${if (stats.ascended) " · 突破后" else ""}",
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                StatTile(
+                    label = "生命值",
+                    value = GenshinStatCalculator.formatPropValue("FIGHT_PROP_BASE_HP", stats.maxHp),
+                    modifier = Modifier.weight(1f),
+                )
+                StatTile(
+                    label = "攻击力",
+                    value = GenshinStatCalculator.formatPropValue("FIGHT_PROP_BASE_ATTACK", stats.atk),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                StatTile(
+                    label = "防御力",
+                    value = GenshinStatCalculator.formatPropValue("FIGHT_PROP_BASE_DEFENSE", stats.def),
+                    modifier = Modifier.weight(1f),
+                )
+                StatTile(
+                    label = stats.specialPropName.ifBlank { "突破属性" },
+                    value = GenshinStatCalculator.formatPropValue(stats.specialPropType, stats.specialPropValue),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+private fun LazyListScope.characterTalentItems(
+    detail: WikiCharacterDetail,
+    state: CharacterDetailUiState,
+    onAction: (CharacterDetailAction) -> Unit,
+) {
+    if (detail.talents.isEmpty()) {
+        item(key = "character_talents_empty") {
+            GsCard {
+                GsEmptyState(title = "暂无天赋数据", icon = GsIcons.TabWiki)
+            }
+        }
+    } else {
+        items(
+            items = detail.talents,
+            key = { talent -> "talent_${talent.key}" },
+        ) { talent ->
+            CharacterTalentCard(talent = talent, state = state, onAction = onAction)
+        }
+    }
+}
+
+@Composable
+private fun CharacterTalentCard(
+    talent: CharacterTalent,
+    state: CharacterDetailUiState,
+    onAction: (CharacterDetailAction) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val combat = talent.type != 2 && talent.levels.size >= 2
+    val expanded = talent.key in state.expandedTalentKeys
+    val previewLevel = state.talentLevels[talent.key] ?: 1
+    GsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FlatIconBox(
+                icon = talent.icon,
+                contentDescription = talent.name,
+                size = 40.dp,
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 10.dp),
+            ) {
+                Text(
+                    text = talent.name,
+                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (combat) "战斗天赋" else "固有天赋",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            if (combat) {
+                TextButton(
+                    text = if (expanded) "收起倍率" else "展开倍率",
+                    onClick = { onAction(CharacterDetailAction.ToggleTalentExpanded(talent.key)) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
+        if (talent.description.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = GenshinTextFormatter.cleanDescription(talent.description),
+                style = MiuixTheme.textStyles.body2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        if (combat && expanded) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "倍率详情 · Lv.$previewLevel",
+                style = MiuixTheme.textStyles.footnote1,
+                color = colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            LevelNodeRow(
+                levels = listOf(1, 6, 8, 9, 10),
+                selectedLevel = previewLevel,
+                onSelectLevel = { onAction(CharacterDetailAction.SetTalentLevel(talent.key, it)) },
+                label = { "Lv.$it" },
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                StepButton(
+                    label = "−",
+                    onClick = { onAction(CharacterDetailAction.AdjustTalentLevel(talent.key, -1)) },
+                )
+                Text(
+                    text = "Lv.$previewLevel",
+                    style = GsTheme.typography.numberTitle,
+                    color = colorScheme.onSurface,
+                )
+                StepButton(
+                    label = "+",
+                    onClick = { onAction(CharacterDetailAction.AdjustTalentLevel(talent.key, 1)) },
+                )
+            }
+            val levelData = talent.levels.firstOrNull { it.level == previewLevel }
+                ?: talent.levels.lastOrNull { it.level <= previewLevel }
+                ?: talent.levels.firstOrNull()
+            if (levelData != null) {
+                val rows = levelData.descriptions.mapNotNull { template ->
+                    GenshinTextFormatter.formatTalentRow(template, levelData.params)
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                if (rows.isEmpty()) {
+                    val fallback = levelData.descriptions
+                        .map { GenshinTextFormatter.cleanDescription(it) }
+                        .filter { it.isNotBlank() }
+                        .joinToString("\n")
+                    if (fallback.isNotBlank()) {
+                        Text(
+                            text = fallback,
+                            style = MiuixTheme.textStyles.body2,
+                            color = colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                } else {
+                    rows.forEach { (label, value) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = label,
+                                modifier = Modifier.weight(1f),
+                                style = MiuixTheme.textStyles.body2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = value,
+                                style = GsTheme.typography.numberBody,
+                                color = colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.characterConstellationItems(detail: WikiCharacterDetail) {
+    if (detail.constellations.isEmpty()) {
+        item(key = "character_constellations_empty") {
+            GsCard {
+                GsEmptyState(title = "暂无命之座数据", icon = GsIcons.TabWiki)
+            }
+        }
+    } else {
+        items(
+            items = detail.constellations.sortedBy { it.index },
+            key = { constellation -> "constellation_${constellation.index}" },
+        ) { constellation ->
+            GsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .squircleBackground(
+                                color = MiuixTheme.colorScheme.primaryContainer,
+                                cornerRadius = GsTheme.shapes.chip,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "C${constellation.index}",
+                            style = GsTheme.typography.badge,
+                            color = MiuixTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 10.dp),
+                    ) {
+                        Text(
+                            text = constellation.name,
+                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = GenshinTextFormatter.cleanDescription(constellation.description),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.characterMaterialItems(
+    detail: WikiCharacterDetail,
+    state: CharacterDetailUiState,
+    onAction: (CharacterDetailAction) -> Unit,
+) {
+    item(key = "character_ascension_materials") {
+        val materials = detail.ascensionMaterialIds
+            .distinct()
+            .mapNotNull { id -> state.materials[id] }
+        GsCard {
+            CardSubtitle("突破材料")
+            Spacer(modifier = Modifier.height(8.dp))
+            if (materials.isEmpty()) {
+                Text(
+                    text = "暂无突破材料信息",
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    materials.forEach { material ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MaterialIconBox(
+                                icon = material.icon,
+                                contentDescription = material.name,
+                                rarity = material.rarity,
+                                size = 44.dp,
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = 12.dp),
+                            ) {
+                                Text(
+                                    text = material.name,
+                                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${material.rarity.stars}★ · ${material.typeDisplayName}",
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    item(key = "character_plan_action") {
+        GsCard {
+            if (state.saveFeedback != null) {
+                Text(
+                    text = state.saveFeedback,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                TextButton(
+                    text = "加入养成计划",
+                    onClick = { onAction(CharacterDetailAction.OpenPlanSheet) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+            Text(
+                text = "选择当前与目标等级、天赋等级，预览所需材料并保存到养成计划。",
+                modifier = Modifier.fillMaxWidth(),
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CharacterPlanSheet(
+    state: CharacterDetailUiState,
+    onAction: (CharacterDetailAction) -> Unit,
+) {
+    val detail = state.detail
+    OverlayBottomSheet(
+        show = state.showPlanSheet,
+        title = "加入养成计划",
+        onDismissRequest = { onAction(CharacterDetailAction.DismissPlanSheet) },
+    ) {
+        if (detail != null) {
+            val requirements = remember(
+                detail,
+                state.planFromLevel,
+                state.planToLevel,
+                state.planFromNormal,
+                state.planToNormal,
+                state.planFromSkill,
+                state.planToSkill,
+                state.planFromBurst,
+                state.planToBurst,
+                state.materials,
+            ) {
+                BuildPlanCalculator.calculateCharacterRequirements(
+                    detail = detail,
+                    fromLevel = state.planFromLevel,
+                    toLevel = state.planToLevel,
+                    fromNormal = state.planFromNormal,
+                    toNormal = state.planToNormal,
+                    fromSkill = state.planFromSkill,
+                    toSkill = state.planToSkill,
+                    fromBurst = state.planFromBurst,
+                    toBurst = state.planToBurst,
+                    materials = state.materials,
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                CardSubtitle("角色等级")
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "当前 Lv.${state.planFromLevel}",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                LevelNodeRow(
+                    levels = CharacterLevelNodes,
+                    selectedLevel = state.planFromLevel,
+                    onSelectLevel = { onAction(CharacterDetailAction.SetPlanLevel(target = false, level = it)) },
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "目标 Lv.${state.planToLevel}",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                LevelNodeRow(
+                    levels = CharacterLevelNodes,
+                    selectedLevel = state.planToLevel,
+                    onSelectLevel = { onAction(CharacterDetailAction.SetPlanLevel(target = true, level = it)) },
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+                CardSubtitle("天赋等级（当前 → 目标）")
+                Spacer(modifier = Modifier.height(8.dp))
+                PlanTalentRow(
+                    label = "普通攻击",
+                    fromLevel = state.planFromNormal,
+                    toLevel = state.planToNormal,
+                    onAdjustFrom = { onAction(CharacterDetailAction.AdjustPlanTalent(PlanTalentSlot.NORMAL, false, it)) },
+                    onAdjustTo = { onAction(CharacterDetailAction.AdjustPlanTalent(PlanTalentSlot.NORMAL, true, it)) },
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                PlanTalentRow(
+                    label = "元素战技",
+                    fromLevel = state.planFromSkill,
+                    toLevel = state.planToSkill,
+                    onAdjustFrom = { onAction(CharacterDetailAction.AdjustPlanTalent(PlanTalentSlot.SKILL, false, it)) },
+                    onAdjustTo = { onAction(CharacterDetailAction.AdjustPlanTalent(PlanTalentSlot.SKILL, true, it)) },
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                PlanTalentRow(
+                    label = "元素爆发",
+                    fromLevel = state.planFromBurst,
+                    toLevel = state.planToBurst,
+                    onAdjustFrom = { onAction(CharacterDetailAction.AdjustPlanTalent(PlanTalentSlot.BURST, false, it)) },
+                    onAdjustTo = { onAction(CharacterDetailAction.AdjustPlanTalent(PlanTalentSlot.BURST, true, it)) },
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+                CardSubtitle("需求预览")
+                Spacer(modifier = Modifier.height(8.dp))
+                if (requirements.isEmpty()) {
+                    Text(
+                        text = "当前配置无需额外材料",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        requirements.forEach { requirement ->
+                            MaterialRequirementRow(requirement = requirement)
+                        }
+                    }
+                }
+                if (state.planError != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = state.planError,
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.error,
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        text = "取消",
+                        onClick = { onAction(CharacterDetailAction.DismissPlanSheet) },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                    TextButton(
+                        text = if (state.planSaving) "保存中…" else "保存到养成计划",
+                        onClick = { onAction(CharacterDetailAction.SavePlan) },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanTalentRow(
+    label: String,
+    fromLevel: Int,
+    toLevel: Int,
+    onAdjustFrom: (Int) -> Unit,
+    onAdjustTo: (Int) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MiuixTheme.textStyles.body2,
+            color = colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        StepButton(label = "−", onClick = { onAdjustFrom(-1) })
+        Text(
+            text = fromLevel.toString(),
+            modifier = Modifier
+                .widthIn(min = 24.dp)
+                .padding(horizontal = 2.dp),
+            style = GsTheme.typography.numberBody,
+            color = colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+        StepButton(label = "+", onClick = { onAdjustFrom(1) })
+        Text(
+            text = "→",
+            modifier = Modifier.padding(horizontal = 4.dp),
+            style = MiuixTheme.textStyles.body2,
+            color = colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+        )
+        StepButton(label = "−", onClick = { onAdjustTo(-1) })
+        Text(
+            text = toLevel.toString(),
+            modifier = Modifier
+                .widthIn(min = 24.dp)
+                .padding(horizontal = 2.dp),
+            style = GsTheme.typography.numberBody,
+            color = colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+        StepButton(label = "+", onClick = { onAdjustTo(1) })
+    }
+}
+
+private val PreviewCharacterSummary = WikiCharacter(
+    id = "10000052",
+    name = "雷电将军",
+    element = ElementType.ELECTRO,
+    weaponType = WeaponType.POLEARM,
+    rarity = Rarity.FIVE,
+    region = "INAZUMA",
+    regionDisplayName = "稻妻",
+    specialProp = "FIGHT_PROP_CHARGE_EFFICIENCY",
+    specialPropName = "元素充能效率",
+    icon = "UI_AvatarIcon_Shougun",
+    route = "Raiden Shogun",
+)
+
+private val PreviewCharacterDetail = WikiCharacterDetail(
+    summary = PreviewCharacterSummary,
+    title = "一心净土",
+    detail = "其身为御建鸣神主尊大御所大人，许稻妻人民以亘古不变之「永恒」。",
+    constellationName = "天下人",
+    affiliation = "鸣神大社",
+    cvChinese = "菊花花",
+    cvJapanese = "泽城美雪",
+    birthdayMonth = 6,
+    birthdayDay = 26,
+    baseProps = listOf(
+        UpgradeProp("FIGHT_PROP_BASE_HP", 1004.8, "GROW_CURVE_HP_S5"),
+        UpgradeProp("FIGHT_PROP_BASE_ATTACK", 26.25, "GROW_CURVE_ATTACK_S5"),
+        UpgradeProp("FIGHT_PROP_BASE_DEFENSE", 61.45, "GROW_CURVE_HP_S5"),
+    ),
+    promotes = listOf(
+        PromoteTier(
+            promoteLevel = 6,
+            unlockMaxLevel = 90,
+            addProps = mapOf(
+                "FIGHT_PROP_BASE_HP" to 4126.13,
+                "FIGHT_PROP_BASE_ATTACK" to 107.8,
+                "FIGHT_PROP_BASE_DEFENSE" to 252.31,
+                "FIGHT_PROP_CHARGE_EFFICIENCY" to 0.32,
+            ),
+        ),
+    ),
+    talents = listOf(
+        CharacterTalent(
+            key = "0",
+            skillId = 1,
+            type = 0,
+            name = "普通攻击·源流",
+            description = "进行至多五段的连续枪击。",
+            icon = "UI_Talent_S_Shougun_01",
+            levels = (1..10).map { level ->
+                TalentLevelData(
+                    level = level,
+                    descriptions = listOf("一段伤害|{param1:F1P}"),
+                    params = listOf(0.396 + level * 0.02),
+                )
+            },
+        ),
+        CharacterTalent(
+            key = "2",
+            skillId = 2,
+            type = 2,
+            name = "诸愿百眼之轮",
+            description = "附近角色获得元素微粒或元素晶球时，为雷电将军积攒愿力。",
+            icon = "UI_Talent_S_Shougun_02",
+        ),
+    ),
+    constellations = (1..6).map { index ->
+        CharacterConstellation(
+            index = index,
+            name = "命座 $index",
+            description = "命之座效果描述 $index。",
+            icon = "UI_Talent_S_Shougun_0$index",
+        )
+    },
+    ascensionMaterialIds = listOf(104141),
+)
+
+private val PreviewCharacterMaterial = WikiMaterial(
+    id = 104141,
+    name = "混沌机关",
+    type = "weaponAscensionMaterial",
+    typeDisplayName = "武器突破素材",
+    rarity = Rarity.TWO,
+    icon = "UI_ItemIcon_104141",
+    route = "Chaos Device",
+)
+
+@Preview(name = "CharacterDetail Light", showBackground = true)
+@Composable
+private fun CharacterDetailLightPreview() {
+    GsTheme(GsThemeConfig(mode = GsThemeMode.Light, accentElement = ElementType.ELECTRO)) {
+        CharacterDetailScreen(
+            state = CharacterDetailUiState(
+                characterId = PreviewCharacterSummary.id,
+                detail = PreviewCharacterDetail,
+                materials = mapOf(PreviewCharacterMaterial.id to PreviewCharacterMaterial),
+                isLoading = false,
+                selectedTab = 0,
+            ),
+            onAction = {},
+        )
+    }
+}
+
+@Preview(name = "CharacterDetail Dark", showBackground = true)
+@Composable
+private fun CharacterDetailDarkPreview() {
+    GsTheme(GsThemeConfig(mode = GsThemeMode.Dark, accentElement = ElementType.ELECTRO)) {
+        CharacterDetailScreen(
+            state = CharacterDetailUiState(
+                characterId = PreviewCharacterSummary.id,
+                detail = PreviewCharacterDetail,
+                materials = mapOf(PreviewCharacterMaterial.id to PreviewCharacterMaterial),
+                isLoading = false,
+                selectedTab = 1,
+                expandedTalentKeys = setOf("0"),
+            ),
+            onAction = {},
+        )
+    }
+}
