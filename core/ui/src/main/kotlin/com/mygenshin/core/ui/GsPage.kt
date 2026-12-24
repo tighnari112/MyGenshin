@@ -7,10 +7,10 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
@@ -58,13 +58,13 @@ fun GsPage(
     val topBackdrop = rememberGsBackdrop()
     val density = LocalDensity.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    // Trim excess whitespace between status bar and TopAppBar while never overlapping system icons
-    val compactTopInset = (statusBarTop - 6.dp).coerceAtLeast(0.dp)
+    // TopAppBar unconditionally applies systemBars.top internally; trim ~25% (up to 12.dp) to tighten excess gap
+    val trimTopInset = (statusBarTop * 0.28f).coerceIn(0.dp, 12.dp)
     var expandedTopBarHeightPx by remember { mutableIntStateOf(0) }
     val topContentPadding = if (expandedTopBarHeightPx > 0) {
         with(density) { expandedTopBarHeightPx.toDp() }
     } else {
-        compactTopInset + 104.dp
+        (statusBarTop - trimTopInset).coerceAtLeast(0.dp) + 96.dp
     }
 
     Box(modifier = Modifier.fillMaxSize().then(modifier)) {
@@ -93,7 +93,7 @@ fun GsPage(
                         expandedTopBarHeightPx = size.height
                     }
                 }
-                .padding(top = compactTopInset),
+                .consumeWindowInsets(PaddingValues(top = trimTopInset)),
         ) {
             TopAppBar(
                 title = title,
@@ -103,7 +103,7 @@ fun GsPage(
                 navigationIcon = navigationIcon,
                 actions = actions,
                 scrollBehavior = scrollBehavior,
-                defaultWindowInsetsPadding = false,
+                defaultWindowInsetsPadding = true,
             )
         }
     }
