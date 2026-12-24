@@ -52,9 +52,14 @@ fun Modifier.gsFrostedSurface(backdrop: GsBackdrop, shape: Shape): Modifier {
     val effects = GsTheme.effects
     val layer = backdrop.layer
     val surfaceColor = MiuixTheme.colorScheme.surface
+    val tintAlpha = if (GsTheme.isDark) {
+        (effects.frostedTintAlpha - 0.06f).coerceAtLeast(0.35f)
+    } else {
+        effects.frostedTintAlpha
+    }
     return if (effects.blurEnabled && layer != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         this.then(Api33Blur.frosted(Modifier, layer, shape))
-            .background(surfaceColor.copy(alpha = effects.frostedTintAlpha), shape)
+            .background(surfaceColor.copy(alpha = tintAlpha), shape)
     } else {
         this.background(surfaceColor.copy(alpha = effects.fallbackAlpha), shape)
     }
@@ -93,7 +98,7 @@ internal object Api33Blur {
         m.textureBlur(
             backdrop = l as LayerBackdrop,
             shape = shape,
-            blurRadius = 28f,
+            blurRadius = 26f,
             noiseCoefficient = 0f,
             colors = BlurColors(),
         )

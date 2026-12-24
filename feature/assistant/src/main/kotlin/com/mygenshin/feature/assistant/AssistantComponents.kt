@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -679,6 +680,8 @@ internal fun AssistantInputBar(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
+    val hasInput = state.input.isNotBlank()
+    val actionCorner = 18.dp
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -698,21 +701,55 @@ internal fun AssistantInputBar(
                 value = state.input,
                 onValueChange = { onAction(AssistantAction.UpdateInput(it)) },
                 modifier = Modifier.weight(1f),
+                cornerRadius = actionCorner,
                 label = "问问配队、养成或机制…",
                 useLabelAsPlaceholder = true,
                 singleLine = false,
                 maxLines = 4,
             )
-            Button(
-                onClick = {
-                    if (state.isStreaming) {
-                        onAction(AssistantAction.Stop)
-                    } else {
-                        onAction(AssistantAction.Send)
+            val buttonBg = when {
+                state.isStreaming -> colorScheme.errorContainer
+                hasInput -> colorScheme.primary
+                else -> colorScheme.surfaceContainerHigh
+            }
+            val buttonFg = when {
+                state.isStreaming -> colorScheme.onErrorContainer
+                hasInput -> colorScheme.onPrimary
+                else -> colorScheme.onSurfaceVariantSummary
+            }
+            Box(
+                modifier = Modifier
+                    .height(50.dp)
+                    .widthIn(min = 72.dp)
+                    .squircleBackground(buttonBg, actionCorner)
+                    .then(
+                        if (!state.isStreaming && !hasInput) {
+                            Modifier.squircleBorder(
+                                width = 1.dp,
+                                color = colorScheme.outline.copy(alpha = 0.5f),
+                                cornerRadius = actionCorner,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clickable(enabled = state.isStreaming || hasInput) {
+                        if (state.isStreaming) {
+                            onAction(AssistantAction.Stop)
+                        } else {
+                            onAction(AssistantAction.Send)
+                        }
                     }
-                },
+                    .padding(horizontal = 18.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(text = if (state.isStreaming) "停止" else "发送")
+                Text(
+                    text = if (state.isStreaming) "停止" else "发送",
+                    style = MiuixTheme.textStyles.button.copy(fontWeight = FontWeight.SemiBold),
+                    color = buttonFg,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }
@@ -762,25 +799,34 @@ private fun ContextChipPill(
     val shapes = GsTheme.shapes
     Box(
         modifier = Modifier
-            .height(28.dp)
+            .height(32.dp)
             .squircleBackground(
-                color = if (selected) colorScheme.primary else colorScheme.surfaceContainer,
+                color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
                 cornerRadius = shapes.chip,
             )
-            .squircleBorder(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) colorScheme.primary else colorScheme.outline,
-                cornerRadius = shapes.chip,
+            .then(
+                if (selected) {
+                    Modifier
+                } else {
+                    Modifier.squircleBorder(
+                        width = 1.dp,
+                        color = colorScheme.outline.copy(alpha = 0.55f),
+                        cornerRadius = shapes.chip,
+                    )
+                },
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceContainer,
+            style = MiuixTheme.textStyles.footnote1.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }

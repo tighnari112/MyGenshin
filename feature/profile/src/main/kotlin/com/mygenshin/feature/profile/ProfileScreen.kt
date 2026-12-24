@@ -1,31 +1,54 @@
 package com.mygenshin.feature.profile
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mygenshin.core.designsystem.icon.GsIcons
+import com.mygenshin.core.designsystem.theme.GsFontDownloadState
+import com.mygenshin.core.designsystem.theme.GsFontManager
+import com.mygenshin.core.designsystem.theme.GsFontPreset
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.designsystem.theme.gsClampFontWeight
+import com.mygenshin.core.designsystem.theme.gsFontWeightLabel
 import com.mygenshin.core.model.MiyousheAccount
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val ThemeModeOptions = listOf("跟随系统", "浅色", "深色")
+private val FontPresetOptions = GsFontPreset.entries.map { it.displayName }
 
 @Composable
 fun ProfileRoute(
@@ -57,6 +80,10 @@ fun ProfileRoute(
                     onThemeConfigChange(themeConfig.copy(mode = action.mode))
                 is ProfileAction.SetReduceEffects ->
                     onThemeConfigChange(themeConfig.copy(reduceEffects = action.on))
+                is ProfileAction.SetFontPreset ->
+                    onThemeConfigChange(themeConfig.copy(fontPreset = action.preset))
+                is ProfileAction.SetFontWeight ->
+                    onThemeConfigChange(themeConfig.copy(fontWeight = gsClampFontWeight(action.weight)))
                 ProfileAction.OpenCatalog -> onOpenCatalog()
                 ProfileAction.Account -> {
                     if (activeAccount == null) onOpenLogin() else onOpenAccountManage()
@@ -175,6 +202,23 @@ fun ProfileScreen(
             GsSectionHeader(title = "外观")
         }
         item(key = "appearance_card") {
+            val isPreview = LocalInspectionMode.current
+            val context = if (isPreview) null else LocalContext.current
+            val downloadState by GsFontManager.downloadState.collectAsState()
+            val fontRevision by GsFontManager.loadedRevision.collectAsState()
+            val currentPreset = state.themeConfig.fontPreset
+            val currentWeight = gsClampFontWeight(state.themeConfig.fontWeight)
+            val fontSummary = when (val ds = downloadState) {
+                is GsFontDownloadState.Downloading if ds.preset == currentPreset -> ds.detail
+                is GsFontDownloadState.Error if ds.preset == currentPreset -> "下载失败：${ds.message}"
+                else -> {
+                    val ready = fontRevision >= 0 && (
+                        currentPreset == GsFontPreset.SystemDefault ||
+                            (context != null && GsFontManager.isPresetDownloaded(context, currentPreset))
+                        )
+                    if (ready) currentPreset.summary else "首次切换自动下载并离线缓存"
+                }
+            }
             GsCard(insideMargin = PaddingValues(0.dp)) {
                 OverlayDropdownPreference(
                     items = ThemeModeOptions,
@@ -184,6 +228,70 @@ fun ProfileScreen(
                         onAction(ProfileAction.SetThemeMode(GsThemeMode.entries[index]))
                     },
                 )
+                OverlayDropdownPreference(
+                    items = FontPresetOptions,
+                    selectedIndex = currentPreset.ordinal,
+                    title = "字体",
+                    summary = fontSummary,
+                    onSelectedIndexChange = { index ->
+                        onAction(ProfileAction.SetFontPreset(GsFontPreset.entries[index]))
+                    },
+                )
+                val activeDownload = downloadState as? GsFontDownloadState.Downloading
+                if (activeDownload != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        LinearProgressIndicator(
+                            progress = activeDownload.progress.coerceIn(0f, 1f),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = activeDownload.detail,
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "自定义字重",
+                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = gsFontWeightLabel(currentWeight),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Slider(
+                        value = currentWeight.toFloat(),
+                        onValueChange = { raw ->
+                            val snapped = gsClampFontWeight(raw.toInt())
+                            if (snapped != currentWeight) {
+                                onAction(ProfileAction.SetFontWeight(snapped))
+                            }
+                        },
+                        valueRange = 300f..700f,
+                        steps = 7,
+                        showKeyPoints = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 SwitchPreference(
                     checked = state.themeConfig.reduceEffects,
                     onCheckedChange = { onAction(ProfileAction.SetReduceEffects(it)) },

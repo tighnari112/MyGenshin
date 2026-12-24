@@ -3,22 +3,74 @@ package com.mygenshin.core.model
 import java.util.Locale
 import kotlin.math.roundToInt
 
+sealed interface LinkedTextSegment {
+    data class Plain(val text: String) : LinkedTextSegment
+    data class Link(val key: String, val label: String) : LinkedTextSegment
+}
+
 object GenshinTextFormatter {
 
     private val HTML_TAG_REGEX = Regex("</?(?:color|i|b|size)[^>]*>", RegexOption.IGNORE_CASE)
     private val LAYOUT_MARKER_REGEX = Regex("\\{LAYOUT_[^}]+\\}")
+    private val LINK_BLOCK_REGEX = Regex("\\{LINK#([^}]+)\\}(.*?)\\{/LINK\\}", setOf(RegexOption.DOT_MATCHES_ALL))
+    private val STRAY_LINK_TAG_REGEX = Regex("\\{/?LINK(?:#[^}]*)?\\}")
     private val PARAM_REGEX = Regex("\\{param(\\d+):([^}]+)\\}")
 
     /**
-     * Strips Unity rich-text tags (<color=#...>, <i>, etc.) and normalizes literal `\n`.
+     * Strips Unity rich-text tags (<color=#...>, <i>, etc.) and `{LINK#...}` tags to plain text.
      */
     fun cleanDescription(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        return cleanDescriptionKeepingLinks(raw)
+            .replace(LINK_BLOCK_REGEX) { it.groupValues[2] }
+            .replace(STRAY_LINK_TAG_REGEX, "")
+            .trim()
+    }
+
+    /**
+     * Strips HTML/layout tags while keeping `{LINK#key}label{/LINK}` markers intact for rich link rendering.
+     */
+    fun cleanDescriptionKeepingLinks(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
         return raw
             .replace("\\n", "\n")
             .replace(HTML_TAG_REGEX, "")
             .replace(LAYOUT_MARKER_REGEX, "")
             .trim()
+    }
+
+    fun hasRawLinkMarkup(raw: String?): Boolean =
+        !raw.isNullOrEmpty() && raw.contains("{LINK#")
+
+    /**
+     * Parses `{LINK#key}label{/LINK}` spans into alternating [LinkedTextSegment.Plain] and
+     * [LinkedTextSegment.Link] segments after stripping Unity rich-text color/italic tags.
+     */
+    fun parseLinkedText(raw: String?): List<LinkedTextSegment> {
+        val cleaned = cleanDescriptionKeepingLinks(raw)
+        if (cleaned.isEmpty()) return emptyList()
+        val out = mutableListOf<LinkedTextSegment>()
+        var cursor = 0
+        for (match in LINK_BLOCK_REGEX.findAll(cleaned)) {
+            if (match.range.first > cursor) {
+                val plain = cleaned.substring(cursor, match.range.first)
+                    .replace(STRAY_LINK_TAG_REGEX, "")
+                if (plain.isNotEmpty()) out += LinkedTextSegment.Plain(plain)
+            }
+            val key = match.groupValues[1].trim()
+            val label = match.groupValues[2].replace(STRAY_LINK_TAG_REGEX, "").trim()
+            if (key.isNotEmpty() && label.isNotEmpty()) {
+                out += LinkedTextSegment.Link(key = key, label = label)
+            } else if (label.isNotEmpty()) {
+                out += LinkedTextSegment.Plain(label)
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < cleaned.length) {
+            val tail = cleaned.substring(cursor).replace(STRAY_LINK_TAG_REGEX, "")
+            if (tail.isNotEmpty()) out += LinkedTextSegment.Plain(tail)
+        }
+        return out
     }
 
     /**

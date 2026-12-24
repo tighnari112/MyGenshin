@@ -18,7 +18,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val container = (application as MyGenshinApplication).container
             val appViewModel: AppViewModel = viewModel(
-                factory = AppViewModel.factory(container.preferencesStore),
+                factory = AppViewModel.factory(applicationContext, container.preferencesStore),
             )
             val config by appViewModel.themeConfig.collectAsStateWithLifecycle()
             GsTheme(config = config) {

@@ -676,12 +676,13 @@ class MiyousheApiClient(
                 .orEmpty()
             val skills = (item["skills"] as? JsonArray)?.mapNotNull { skEl ->
                 val sk = skEl as? JsonObject ?: return@mapNotNull null
+                val maxLevel = sk.int("max_level", 10)
                 OwnedSkillLevel(
                     skillId = sk.int("skill_id"),
                     name = sk.str("name"),
                     icon = sk.str("icon"),
                     level = sk.int("level"),
-                    isActive = sk.int("skill_type", 1) == 1,
+                    isActive = sk.int("skill_type", 1) == 1 && maxLevel > 1,
                 )
             }.orEmpty()
             summary.copy(

@@ -41,8 +41,7 @@ import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCollapsingTopBar
 import com.mygenshin.core.ui.GsPreviewSurface
-import com.mygenshin.core.ui.gsTopBarExpandedHeight
-import com.mygenshin.core.ui.rememberGsTopBarCollapseFraction
+import com.mygenshin.core.ui.gsTopBarCollapsedHeight
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
@@ -112,10 +111,8 @@ fun AssistantScreen(
     }
 
     val topBackdrop = rememberGsBackdrop()
-    val subtitleText = state.activeConfig?.let { "${it.name} · ${it.model}" } ?: "未配置模型"
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val collapseFraction = rememberGsTopBarCollapseFraction(listState)
-    val topContentPadding = statusBarTop + gsTopBarExpandedHeight(subtitleText.isNotBlank())
+    val topContentPadding = statusBarTop + gsTopBarCollapsedHeight()
 
     Column(
         modifier = Modifier
@@ -189,9 +186,9 @@ fun AssistantScreen(
             }
             GsCollapsingTopBar(
                 title = "助手",
-                subtitle = subtitleText,
-                collapseFraction = collapseFraction,
+                collapseFraction = 1f,
                 topBackdrop = topBackdrop,
+                alwaysCollapsed = true,
                 actions = {
                     GsActionIcon(
                         symbol = GsIcons.Add,

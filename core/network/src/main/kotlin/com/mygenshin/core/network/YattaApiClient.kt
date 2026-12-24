@@ -20,6 +20,7 @@ import com.mygenshin.core.model.WikiArtifact
 import com.mygenshin.core.model.WikiArtifactDetail
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiCharacterDetail
+import com.mygenshin.core.model.WikiLinkDefinition
 import com.mygenshin.core.model.WikiMaterial
 import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.model.WikiWeaponDetail
@@ -105,7 +106,7 @@ class YattaApiClient(
                     skillId = tObj.intOrDefault("skillId", 0),
                     type = tObj.intOrDefault("type", 0),
                     name = tObj.stringOrEmpty("name"),
-                    description = GenshinTextFormatter.cleanDescription(tObj.stringOrEmpty("description")),
+                    description = GenshinTextFormatter.cleanDescriptionKeepingLinks(tObj.stringOrEmpty("description")),
                     icon = tObj.stringOrEmpty("icon"),
                     levels = levels,
                 )
@@ -119,10 +120,38 @@ class YattaApiClient(
                 CharacterConstellation(
                     index = idx + 1,
                     name = cObj.stringOrEmpty("name"),
-                    description = GenshinTextFormatter.cleanDescription(cObj.stringOrEmpty("description")),
+                    description = GenshinTextFormatter.cleanDescriptionKeepingLinks(cObj.stringOrEmpty("description")),
                     icon = cObj.stringOrEmpty("icon"),
                 )
             }.orEmpty()
+
+        val linkDefinitions = LinkedHashMap<String, WikiLinkDefinition>()
+        val effectsInfo = (obj["dictionary"] as? JsonObject)?.get("effectsInfo") as? JsonObject
+        effectsInfo?.entries?.forEach { (linkKey, el) ->
+            val infoObj = el as? JsonObject ?: return@forEach
+            val name = infoObj.stringOrEmpty("name")
+            val desc = GenshinTextFormatter.cleanDescription(infoObj.stringOrEmpty("description"))
+            if (name.isNotBlank() || desc.isNotBlank()) {
+                linkDefinitions[linkKey] = WikiLinkDefinition(
+                    key = linkKey,
+                    name = name.ifBlank { linkKey },
+                    description = desc,
+                )
+            }
+        }
+        talents.forEach { talent ->
+            if (talent.skillId > 0) {
+                val sKey = "S${talent.skillId}"
+                linkDefinitions.putIfAbsent(
+                    sKey,
+                    WikiLinkDefinition(
+                        key = sKey,
+                        name = talent.name,
+                        description = GenshinTextFormatter.cleanDescription(talent.description),
+                    ),
+                )
+            }
+        }
 
         val ascensionIds = (obj["ascension"] as? JsonObject)
             ?.keys
@@ -144,6 +173,7 @@ class YattaApiClient(
             talents = talents,
             constellations = constellations,
             ascensionMaterialIds = ascensionIds,
+            linkDefinitions = linkDefinitions,
         )
     }
 

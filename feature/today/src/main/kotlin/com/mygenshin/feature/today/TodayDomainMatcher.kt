@@ -10,8 +10,10 @@ import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.model.WikiMaterial
 import java.time.DayOfWeek
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 enum class TodayDomainCategory(val displayName: String) {
@@ -107,7 +109,14 @@ fun dayOfWeekKeyOf(date: LocalDate): DayOfWeekKey {
     }
 }
 
-fun todayDayOfWeek(): DayOfWeekKey = dayOfWeekKeyOf(LocalDate.now())
+private val GENSHIN_CN_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
+private const val GENSHIN_DAILY_RESET_HOUR: Long = 4L
+
+fun genshinServerDate(now: Instant = Instant.now()): LocalDate =
+    now.atZone(GENSHIN_CN_ZONE).minusHours(GENSHIN_DAILY_RESET_HOUR).toLocalDate()
+
+fun todayDayOfWeek(now: Instant = Instant.now()): DayOfWeekKey =
+    dayOfWeekKeyOf(genshinServerDate(now))
 
 /**
  * Pure matcher combining the selected weekday's open domains, the user's build plans

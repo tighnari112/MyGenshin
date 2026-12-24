@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -21,6 +22,8 @@ data class StoredThemePrefs(
     val monet: Boolean = false,
     val accentElementName: String? = null,
     val reduceEffects: Boolean = false,
+    val fontPresetName: String = "SystemDefault",
+    val fontWeight: Int = 400,
 )
 
 class AppPreferencesStore(context: Context) {
@@ -32,6 +35,8 @@ class AppPreferencesStore(context: Context) {
             monet = prefs[KEY_THEME_MONET] ?: false,
             accentElementName = prefs[KEY_THEME_ACCENT]?.takeIf { it.isNotBlank() },
             reduceEffects = prefs[KEY_REDUCE_EFFECTS] ?: false,
+            fontPresetName = prefs[KEY_FONT_PRESET] ?: "SystemDefault",
+            fontWeight = (prefs[KEY_FONT_WEIGHT] ?: 400).coerceIn(300, 700),
         )
     }
 
@@ -49,6 +54,8 @@ class AppPreferencesStore(context: Context) {
                 mutable[KEY_THEME_ACCENT] = prefs.accentElementName
             }
             mutable[KEY_REDUCE_EFFECTS] = prefs.reduceEffects
+            mutable[KEY_FONT_PRESET] = prefs.fontPresetName
+            mutable[KEY_FONT_WEIGHT] = prefs.fontWeight.coerceIn(300, 700)
         }
     }
 
@@ -87,6 +94,8 @@ class AppPreferencesStore(context: Context) {
         private val KEY_THEME_MONET = booleanPreferencesKey("theme_monet")
         private val KEY_THEME_ACCENT = stringPreferencesKey("theme_accent")
         private val KEY_REDUCE_EFFECTS = booleanPreferencesKey("reduce_effects")
+        private val KEY_FONT_PRESET = stringPreferencesKey("theme_font_preset")
+        private val KEY_FONT_WEIGHT = intPreferencesKey("theme_font_weight")
         private val KEY_WIKI_SYNC_MILLIS = longPreferencesKey("wiki_sync_millis")
         private val KEY_DEVICE_ID = stringPreferencesKey("miyoushe_device_id")
         private val KEY_DEVICE_FP = stringPreferencesKey("miyoushe_device_fp")

@@ -59,6 +59,9 @@ object TravelerIdResolver {
         if (isTravelerId(summary.id) && summary.element == null) return true
         if (detail.cvJapanese.isNotEmpty() && detail.cvJapanese.all { it.isDigit() }) return true
         if (detail.cvChinese.isNotEmpty() && detail.cvChinese.all { it.isDigit() }) return true
+        val hasLinks = detail.talents.any { GenshinTextFormatter.hasRawLinkMarkup(it.description) } ||
+            detail.constellations.any { GenshinTextFormatter.hasRawLinkMarkup(it.description) }
+        if (hasLinks && detail.linkDefinitions.isEmpty()) return true
         return false
     }
 }

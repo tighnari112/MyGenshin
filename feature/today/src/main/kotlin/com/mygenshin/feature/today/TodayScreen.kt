@@ -2,7 +2,6 @@ package com.mygenshin.feature.today
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -381,28 +382,38 @@ private fun LiveNoteResinCard(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         text = "原粹树脂",
-                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
                         color = MiuixTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
-                    Text(
-                        text = if (live.isResinFull) {
-                            "已回满"
-                        } else {
-                            ResinEstimator.formatDurationHourMinute(live.remainingResinSeconds)
-                        },
-                        style = GsTheme.typography.numberTitle,
-                        color = if (live.isResinFull) {
-                            MiuixTheme.colorScheme.primary
-                        } else {
-                            MiuixTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .squircleBackground(
+                                color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                                cornerRadius = GsTheme.shapes.tag,
+                            )
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (live.isResinFull) {
+                                "已回满"
+                            } else {
+                                ResinEstimator.formatDurationHourMinute(live.remainingResinSeconds)
+                            },
+                            style = MiuixTheme.textStyles.footnote1.copy(
+                                fontFeatureSettings = "tnum",
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(spacing.xs))
                 Text(
@@ -675,21 +686,16 @@ private fun LiveNoteExpeditionCompactRow(
                 )
             },
         )
-        Spacer(Modifier.width(spacing.sm))
+        Spacer(Modifier.width(spacing.xs))
         Text(
             text = statusText,
-            style = if (highlighted) {
-                MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium)
-            } else {
-                GsTheme.typography.numberBody
-            },
-            color = if (highlighted) {
-                MiuixTheme.colorScheme.primary
-            } else {
-                MiuixTheme.colorScheme.onSurface
-            },
+            style = MiuixTheme.textStyles.footnote2.copy(
+                fontFeatureSettings = "tnum",
+                fontWeight = if (highlighted) FontWeight.Medium else FontWeight.Normal,
+            ),
+            color = MiuixTheme.colorScheme.onSurface,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
             modifier = Modifier.weight(1f),
         )
     }
@@ -1026,13 +1032,28 @@ private fun DaySwitcherRow(
     today: DayOfWeekKey,
     onSelectDay: (DayOfWeekKey) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+    val days = DayOfWeekKey.entries
+    val selectedIndex = remember(selectedDay) { days.indexOf(selectedDay).coerceAtLeast(0) }
+    val rowState = rememberLazyListState(
+        initialFirstVisibleItemIndex = (selectedIndex - 2).coerceAtLeast(0),
+    )
+    LaunchedEffect(selectedIndex) {
+        val visible = rowState.layoutInfo.visibleItemsInfo
+        val itemInfo = visible.firstOrNull { it.index == selectedIndex }
+        val viewportEnd = rowState.layoutInfo.viewportEndOffset
+        val fullyVisible = itemInfo != null &&
+            itemInfo.offset >= 0 &&
+            (itemInfo.offset + itemInfo.size) <= viewportEnd
+        if (!fullyVisible) {
+            rowState.animateScrollToItem((selectedIndex - 1).coerceAtLeast(0))
+        }
+    }
+    LazyRow(
+        state = rowState,
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        DayOfWeekKey.entries.forEach { day ->
+        itemsIndexed(days, key = { _, d -> d.name }) { _, day ->
             val selected = day == selectedDay
             val isToday = day == today
             Column(
@@ -1063,6 +1084,7 @@ private fun DaySwitcherRow(
                         MiuixTheme.colorScheme.onSurface
                     },
                     maxLines = 1,
+                    softWrap = false,
                 )
                 Spacer(Modifier.height(4.dp))
                 Box(

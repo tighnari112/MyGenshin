@@ -89,6 +89,13 @@ data class CharacterConstellation(
 )
 
 @Serializable
+data class WikiLinkDefinition(
+    val key: String,
+    val name: String,
+    val description: String,
+)
+
+@Serializable
 data class WikiCharacterDetail(
     val summary: WikiCharacter,
     val title: String = "",
@@ -104,6 +111,7 @@ data class WikiCharacterDetail(
     val talents: List<CharacterTalent> = emptyList(),
     val constellations: List<CharacterConstellation> = emptyList(),
     val ascensionMaterialIds: List<Int> = emptyList(),
+    val linkDefinitions: Map<String, WikiLinkDefinition> = emptyMap(),
 )
 
 @Serializable

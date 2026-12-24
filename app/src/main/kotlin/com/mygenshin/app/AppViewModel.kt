@@ -1,12 +1,16 @@
 package com.mygenshin.app
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.mygenshin.core.database.AppPreferencesStore
 import com.mygenshin.core.database.StoredThemePrefs
+import com.mygenshin.core.designsystem.theme.GsFontManager
+import com.mygenshin.core.designsystem.theme.GsFontPreset
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.designsystem.theme.gsClampFontWeight
 import com.mygenshin.core.model.ElementType
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +19,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class AppViewModel(
+    private val appContext: Context,
     private val preferencesStore: AppPreferencesStore,
 ) : ViewModel() {
 
@@ -27,6 +32,9 @@ class AppViewModel(
                     runCatching { ElementType.valueOf(name) }.getOrNull()
                 },
                 reduceEffects = prefs.reduceEffects,
+                fontPreset = runCatching { GsFontPreset.valueOf(prefs.fontPresetName) }
+                    .getOrDefault(GsFontPreset.SystemDefault),
+                fontWeight = gsClampFontWeight(prefs.fontWeight),
             )
         }
         .stateIn(
@@ -35,7 +43,20 @@ class AppViewModel(
             initialValue = GsThemeConfig(),
         )
 
+    init {
+        viewModelScope.launch {
+            themeConfig.collect { cfg ->
+                if (cfg.fontPreset != GsFontPreset.SystemDefault &&
+                    !GsFontManager.isPresetDownloaded(appContext, cfg.fontPreset)
+                ) {
+                    GsFontManager.ensurePresetDownloaded(appContext, cfg.fontPreset)
+                }
+            }
+        }
+    }
+
     fun updateThemeConfig(config: GsThemeConfig) {
+        val normalizedWeight = gsClampFontWeight(config.fontWeight)
         viewModelScope.launch {
             preferencesStore.saveThemePrefs(
                 StoredThemePrefs(
@@ -43,17 +64,25 @@ class AppViewModel(
                     monet = config.monet,
                     accentElementName = config.accentElement?.name,
                     reduceEffects = config.reduceEffects,
+                    fontPresetName = config.fontPreset.name,
+                    fontWeight = normalizedWeight,
                 ),
             )
+            if (config.fontPreset != GsFontPreset.SystemDefault) {
+                GsFontManager.ensurePresetDownloaded(appContext, config.fontPreset)
+            }
         }
     }
 
     companion object {
-        fun factory(preferencesStore: AppPreferencesStore): ViewModelProvider.Factory =
+        fun factory(
+            context: Context,
+            preferencesStore: AppPreferencesStore,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    AppViewModel(preferencesStore) as T
+                    AppViewModel(context.applicationContext, preferencesStore) as T
             }
     }
 }

@@ -36,9 +36,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,6 +62,7 @@ import com.mygenshin.core.model.CharacterTalent
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.GenshinStatCalculator
 import com.mygenshin.core.model.GenshinTextFormatter
+import com.mygenshin.core.model.LinkedTextSegment
 import com.mygenshin.core.model.OwnedArtifact
 import com.mygenshin.core.model.OwnedCharacter
 import com.mygenshin.core.model.OwnedWeapon
@@ -69,6 +76,7 @@ import com.mygenshin.core.model.UpgradeProp
 import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiCharacterDetail
+import com.mygenshin.core.model.WikiLinkDefinition
 import com.mygenshin.core.model.WikiMaterial
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.ui.CharacterCardExporter
@@ -157,6 +165,7 @@ fun CharacterDetailScreen(
     }
     val selectedTab = state.selectedTab.coerceIn(0, tabs.lastIndex)
     var showShareSheet by remember { mutableStateOf(false) }
+    var activeLinkDefinition by remember { mutableStateOf<WikiLinkDefinition?>(null) }
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = displayName,
@@ -225,8 +234,18 @@ fun CharacterDetailScreen(
                     }
                     when (selectedTab) {
                         0 -> characterOverviewItems(detail, state, onAction)
-                        1 -> characterTalentItems(detail, displayElement, state, onAction)
-                        2 -> characterConstellationItems(detail, displayElement)
+                        1 -> characterTalentItems(
+                            detail = detail,
+                            element = displayElement,
+                            state = state,
+                            onAction = onAction,
+                            onOpenLink = { activeLinkDefinition = it },
+                        )
+                        2 -> characterConstellationItems(
+                            detail = detail,
+                            element = displayElement,
+                            onOpenLink = { activeLinkDefinition = it },
+                        )
                         3 -> characterMaterialItems(detail, state, onAction)
                         else -> characterOwnedProgressionItems(
                             state = state,
@@ -261,6 +280,28 @@ fun CharacterDetailScreen(
                 onDismiss = { showShareSheet = false },
             )
         }
+        OverlayBottomSheet(
+            show = activeLinkDefinition != null,
+            title = activeLinkDefinition?.name ?: "术语说明",
+            onDismissRequest = { activeLinkDefinition = null },
+        ) {
+            val def = activeLinkDefinition
+            if (def != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 12.dp),
+                ) {
+                    Text(
+                        text = def.description.ifBlank { "暂无该词条的详细说明" },
+                        style = MiuixTheme.textStyles.body1,
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -282,7 +323,7 @@ private fun CharacterDetailTabBar(
         state = rowState,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(bottom = GsTheme.spacing.cardGap),
         contentPadding = PaddingValues(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -518,6 +559,7 @@ private fun LazyListScope.characterTalentItems(
     element: ElementType?,
     state: CharacterDetailUiState,
     onAction: (CharacterDetailAction) -> Unit,
+    onOpenLink: (WikiLinkDefinition) -> Unit,
 ) {
     if (detail.talents.isEmpty()) {
         item(key = "character_talents_empty") {
@@ -533,19 +575,79 @@ private fun LazyListScope.characterTalentItems(
             CharacterTalentCard(
                 talent = talent,
                 element = element,
+                linkDefinitions = detail.linkDefinitions,
                 state = state,
                 onAction = onAction,
+                onOpenLink = onOpenLink,
             )
         }
     }
 }
 
 @Composable
+private fun LinkedDescriptionText(
+    rawText: String,
+    linkDefinitions: Map<String, WikiLinkDefinition>,
+    onOpenLink: (WikiLinkDefinition) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val segments = remember(rawText) { GenshinTextFormatter.parseLinkedText(rawText) }
+    val hasAnyLink = remember(segments) { segments.any { it is LinkedTextSegment.Link } }
+    if (!hasAnyLink) {
+        Text(
+            text = GenshinTextFormatter.cleanDescription(rawText),
+            style = MiuixTheme.textStyles.body2,
+            color = colorScheme.onSurfaceVariantSummary,
+        )
+        return
+    }
+    val linkStyle = TextLinkStyles(
+        style = SpanStyle(
+            color = colorScheme.primary,
+            fontWeight = FontWeight.Medium,
+            textDecoration = TextDecoration.Underline,
+        ),
+    )
+    val annotated = remember(segments, linkDefinitions, colorScheme.primary) {
+        buildAnnotatedString {
+            segments.forEach { segment ->
+                when (segment) {
+                    is LinkedTextSegment.Plain -> append(segment.text)
+                    is LinkedTextSegment.Link -> {
+                        val def = linkDefinitions[segment.key] ?: WikiLinkDefinition(
+                            key = segment.key,
+                            name = segment.label,
+                            description = "该机制词条暂无额外展开释义。",
+                        )
+                        withLink(
+                            LinkAnnotation.Clickable(
+                                tag = segment.key,
+                                styles = linkStyle,
+                                linkInteractionListener = { onOpenLink(def) },
+                            ),
+                        ) {
+                            append(segment.label)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Text(
+        text = annotated,
+        style = MiuixTheme.textStyles.body2,
+        color = colorScheme.onSurfaceVariantSummary,
+    )
+}
+
+@Composable
 private fun CharacterTalentCard(
     talent: CharacterTalent,
     element: ElementType?,
+    linkDefinitions: Map<String, WikiLinkDefinition>,
     state: CharacterDetailUiState,
     onAction: (CharacterDetailAction) -> Unit,
+    onOpenLink: (WikiLinkDefinition) -> Unit,
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val combat = talent.type != 2 && talent.levels.size >= 2
@@ -592,11 +694,11 @@ private fun CharacterTalentCard(
             }
         }
         if (talent.description.isNotBlank()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = GenshinTextFormatter.cleanDescription(talent.description),
-                style = MiuixTheme.textStyles.body2,
-                color = colorScheme.onSurfaceVariantSummary,
+            Spacer(modifier = Modifier.height(10.dp))
+            LinkedDescriptionText(
+                rawText = talent.description,
+                linkDefinitions = linkDefinitions,
+                onOpenLink = onOpenLink,
             )
         }
         if (combat && expanded) {
@@ -686,6 +788,7 @@ private fun CharacterTalentCard(
 private fun LazyListScope.characterConstellationItems(
     detail: WikiCharacterDetail,
     element: ElementType?,
+    onOpenLink: (WikiLinkDefinition) -> Unit,
 ) {
     if (detail.constellations.isEmpty()) {
         item(key = "character_constellations_empty") {
@@ -761,10 +864,10 @@ private fun LazyListScope.characterConstellationItems(
                             )
                         }
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = GenshinTextFormatter.cleanDescription(constellation.description),
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        LinkedDescriptionText(
+                            rawText = constellation.description,
+                            linkDefinitions = detail.linkDefinitions,
+                            onOpenLink = onOpenLink,
                         )
                     }
                 }
@@ -999,15 +1102,27 @@ private fun OwnedOverviewCard(
             )
         }
         if (owned.skills.isNotEmpty()) {
+            val passiveSkillIds = remember(state.detail) {
+                state.detail?.talents.orEmpty()
+                    .filter { it.type == 2 || it.levels.size < 2 }
+                    .map { it.skillId }
+                    .toSet()
+            }
             Spacer(modifier = Modifier.height(12.dp))
             CardSubtitle("技能等级")
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 owned.skills.forEach { skill ->
-                    OwnedValueTag(text = "${skill.name} Lv.${skill.level}")
+                    val isCombatSkill = skill.isActive && skill.skillId !in passiveSkillIds
+                    val label = if (isCombatSkill && skill.level > 0) {
+                        "${skill.name} Lv.${skill.level}"
+                    } else {
+                        skill.name
+                    }
+                    OwnedValueTag(text = label)
                 }
             }
         } else {

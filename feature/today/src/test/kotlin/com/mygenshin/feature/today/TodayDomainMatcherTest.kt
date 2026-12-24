@@ -13,6 +13,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 
 class TodayDomainMatcherTest {
 
@@ -226,6 +228,15 @@ class TodayDomainMatcherTest {
     fun `dayOfWeekKeyOf maps java time day of week to domain enum`() {
         assertEquals(DayOfWeekKey.MONDAY, dayOfWeekKeyOf(LocalDate.of(2026, 12, 21)))
         assertEquals(DayOfWeekKey.SUNDAY, dayOfWeekKeyOf(LocalDate.of(2026, 12, 27)))
+    }
+
+    @Test
+    fun `todayDayOfWeek switches at 04_00 UTC+8 Genshin server reset`() {
+        val beforeReset = ZonedDateTime.of(2026, 12, 25, 3, 59, 59, 0, ZoneOffset.ofHours(8)).toInstant()
+        val atReset = ZonedDateTime.of(2026, 12, 25, 4, 0, 0, 0, ZoneOffset.ofHours(8)).toInstant()
+        // 2026-12-25 is Friday; before 04:00 UTC+8 is still Thursday in Genshin CN
+        assertEquals(DayOfWeekKey.THURSDAY, todayDayOfWeek(beforeReset))
+        assertEquals(DayOfWeekKey.FRIDAY, todayDayOfWeek(atReset))
     }
 
     @Test

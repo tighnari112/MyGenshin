@@ -1,8 +1,10 @@
 package com.mygenshin.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,7 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mygenshin.core.designsystem.effect.gsBackdropSource
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
@@ -29,9 +31,8 @@ import com.mygenshin.feature.today.TodayRoute
 import com.mygenshin.feature.wiki.WikiRoute
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
-import top.yukonga.miuix.kmp.basic.NavigationBarItem
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
+import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
@@ -96,16 +97,23 @@ fun MainShell(
         .collectAsStateWithLifecycle(initialValue = null)
     val activeAiSummary = activeAiConfig?.let { "${it.name} · ${it.model}" } ?: "未配置"
 
+    val floatingBarShape = RoundedCornerShape(32.dp)
     Scaffold(
         bottomBar = {
-            NavigationBar(
-                modifier = Modifier.gsFrostedSurface(backdrop, RectangleShape),
+            FloatingNavigationBar(
+                modifier = Modifier
+                    .gsFrostedSurface(backdrop, floatingBarShape)
+                    .border(
+                        width = 0.75.dp,
+                        color = MiuixTheme.colorScheme.outline.copy(alpha = 0.45f),
+                        shape = floatingBarShape,
+                    ),
                 color = Color.Transparent,
-                showDivider = true,
-                mode = NavigationBarDisplayMode.IconAndText,
+                cornerRadius = 32.dp,
+                showDivider = false,
             ) {
                 GsTab.entries.forEach { tab ->
-                    NavigationBarItem(
+                    FloatingNavigationBarItem(
                         selected = tab == current,
                         onClick = { current = tab },
                         icon = vectors.getValue(tab),

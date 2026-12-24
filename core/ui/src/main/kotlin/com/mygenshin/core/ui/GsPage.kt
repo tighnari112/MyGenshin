@@ -52,9 +52,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 private val GsTopBarCollapsedHeight = 52.dp
-private val GsTopBarExpandedNoSubtitleHeight = 92.dp
-private val GsTopBarExpandedWithSubtitleHeight = 108.dp
-private val GsTopBarCollapseScrollRange = 44.dp
+private val GsTopBarExpandedNoSubtitleHeight = 96.dp
+private val GsTopBarExpandedWithSubtitleHeight = 114.dp
+private val GsTopBarCollapseScrollRange = 46.dp
 
 /**
  * Computes a continuous `0f..1f` collapse fraction from a [LazyListState] so the top bar title
@@ -79,13 +79,17 @@ fun rememberGsTopBarCollapseFraction(listState: LazyListState): Float {
 fun gsTopBarExpandedHeight(hasSubtitle: Boolean): Dp =
     if (hasSubtitle) GsTopBarExpandedWithSubtitleHeight else GsTopBarExpandedNoSubtitleHeight
 
+fun gsTopBarCollapsedHeight(): Dp = GsTopBarCollapsedHeight
+
 /**
  * Continuous left-aligned collapsing top bar backed by progressive blur.
  *
- * - Single `Text` title smoothly interpolates font size (`30.sp -> 20.sp`) and position as scroll
+ * - Single `Text` title smoothly interpolates font size (`34.sp -> 22.sp`) and position as scroll
  *   progresses: zero cross-fade discontinuity, zero center-vs-left teleport.
  * - Collapsed title is ALWAYS anchored at top-left (at `20.dp` on root tabs, or cleanly beside
  *   the navigation icon on secondary screens).
+ * - Set [alwaysCollapsed] to `true` for non-collapsing screens (like chat) so the title rests
+ *   cleanly in the top-left collapsed position with zero excess vertical space.
  */
 @Composable
 fun GsCollapsingTopBar(
@@ -94,16 +98,21 @@ fun GsCollapsingTopBar(
     topBackdrop: GsBackdrop,
     modifier: Modifier = Modifier,
     subtitle: String = "",
+    alwaysCollapsed: Boolean = false,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val density = LocalDensity.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val fraction = collapseFraction.coerceIn(0f, 1f)
-    val hasSubtitle = subtitle.isNotBlank()
+    val fraction = if (alwaysCollapsed) 1f else collapseFraction.coerceIn(0f, 1f)
+    val hasSubtitle = !alwaysCollapsed && subtitle.isNotBlank()
     val expandedHeight = gsTopBarExpandedHeight(hasSubtitle)
-    val currentHeight = lerp(expandedHeight, GsTopBarCollapsedHeight, fraction)
+    val currentHeight = if (alwaysCollapsed) {
+        GsTopBarCollapsedHeight
+    } else {
+        lerp(expandedHeight, GsTopBarCollapsedHeight, fraction)
+    }
 
     var navIconWidthPx by remember { mutableIntStateOf(0) }
     var actionsWidthPx by remember { mutableIntStateOf(0) }
@@ -120,10 +129,10 @@ fun GsCollapsingTopBar(
     val titleEndPadding = lerp(20.dp, maxOf(20.dp, actionsWidthDp + 16.dp), fraction)
 
     val expandedTitleTop = 44.dp
-    val collapsedTitleTop = 13.dp
+    val collapsedTitleTop = 12.dp
     val titleTopPadding = lerp(expandedTitleTop, collapsedTitleTop, fraction)
-    val titleFontSize = lerp(30.sp, 20.sp, fraction)
-    val titleLineHeight = lerp(36.sp, 26.sp, fraction)
+    val titleFontSize = lerp(34.sp, 22.sp, fraction)
+    val titleLineHeight = lerp(42.sp, 28.sp, fraction)
     val subtitleAlpha = (1f - fraction * 1.9f).coerceIn(0f, 1f)
 
     Box(
@@ -188,7 +197,7 @@ fun GsCollapsingTopBar(
                     .fillMaxWidth()
                     .padding(
                         start = expandedStart,
-                        top = lerp(84.dp, 62.dp, fraction),
+                        top = lerp(88.dp, 64.dp, fraction),
                         end = 20.dp,
                     )
                     .alpha(subtitleAlpha),
