@@ -1,0 +1,149 @@
+package com.mygenshin.feature.profile
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mygenshin.core.designsystem.icon.GsIcons
+import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.GsThemeConfig
+import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.ui.GsActionIcon
+import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsPage
+import com.mygenshin.core.ui.GsPreviewSurface
+import com.mygenshin.core.ui.GsSectionHeader
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+
+private val ThemeModeOptions = listOf("跟随系统", "浅色", "深色")
+
+@Composable
+fun ProfileRoute(
+    contentPadding: PaddingValues,
+    themeConfig: GsThemeConfig,
+    onThemeConfigChange: (GsThemeConfig) -> Unit,
+    onOpenCatalog: () -> Unit,
+) {
+    val viewModel: ProfileViewModel = viewModel()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    ProfileScreen(
+        state = state.copy(themeConfig = themeConfig),
+        onAction = { action ->
+            when (action) {
+                is ProfileAction.SetThemeMode ->
+                    onThemeConfigChange(themeConfig.copy(mode = action.mode))
+                is ProfileAction.SetReduceEffects ->
+                    onThemeConfigChange(themeConfig.copy(reduceEffects = action.on))
+                ProfileAction.OpenCatalog -> onOpenCatalog()
+                else -> viewModel.onAction(action)
+            }
+        },
+        contentPadding = contentPadding,
+    )
+}
+
+@Composable
+fun ProfileScreen(
+    state: ProfileUiState,
+    onAction: (ProfileAction) -> Unit,
+    contentPadding: PaddingValues,
+) {
+    GsPage(
+        title = "我的",
+        actions = {
+            GsActionIcon(
+                symbol = GsIcons.Settings,
+                contentDescription = "设置",
+                onClick = { onAction(ProfileAction.Settings) },
+            )
+        },
+        contentPadding = contentPadding,
+    ) {
+        item(key = "account_header") {
+            GsSectionHeader(title = "账号")
+        }
+        item(key = "account_card") {
+            GsCard(insideMargin = PaddingValues(0.dp)) {
+                ArrowPreference(
+                    title = "账号管理",
+                    summary = "未登录",
+                    onClick = { onAction(ProfileAction.Account) },
+                )
+            }
+        }
+        item(key = "appearance_header") {
+            GsSectionHeader(title = "外观")
+        }
+        item(key = "appearance_card") {
+            GsCard(insideMargin = PaddingValues(0.dp)) {
+                OverlayDropdownPreference(
+                    items = ThemeModeOptions,
+                    selectedIndex = state.themeConfig.mode.ordinal,
+                    title = "主题模式",
+                    onSelectedIndexChange = { index ->
+                        onAction(ProfileAction.SetThemeMode(GsThemeMode.entries[index]))
+                    },
+                )
+                SwitchPreference(
+                    checked = state.themeConfig.reduceEffects,
+                    onCheckedChange = { onAction(ProfileAction.SetReduceEffects(it)) },
+                    title = "降低视觉特效",
+                    summary = "关闭实时模糊与动画",
+                )
+            }
+        }
+        item(key = "dev_header") {
+            GsSectionHeader(title = "开发者")
+        }
+        item(key = "dev_card") {
+            GsCard(insideMargin = PaddingValues(0.dp)) {
+                ArrowPreference(
+                    title = "设计系统预览",
+                    summary = "Catalog",
+                    onClick = { onAction(ProfileAction.OpenCatalog) },
+                )
+            }
+        }
+        item(key = "about_header") {
+            GsSectionHeader(title = "关于")
+        }
+        item(key = "about_card") {
+            GsCard(insideMargin = PaddingValues(0.dp)) {
+                ArrowPreference(
+                    title = "关于",
+                    summary = "0.1.0-alpha01",
+                    onClick = { onAction(ProfileAction.About) },
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Profile Light", showBackground = true)
+@Composable
+private fun ProfileLightPreview() {
+    GsPreviewSurface(dark = false) {
+        ProfileScreen(
+            state = ProfileUiState(),
+            onAction = {},
+            contentPadding = PaddingValues(0.dp),
+        )
+    }
+}
+
+@Preview(name = "Profile Dark", showBackground = true)
+@Composable
+private fun ProfileDarkPreview() {
+    GsTheme(GsThemeConfig(mode = GsThemeMode.Dark)) {
+        ProfileScreen(
+            state = ProfileUiState(),
+            onAction = {},
+            contentPadding = PaddingValues(0.dp),
+        )
+    }
+}
