@@ -2,6 +2,7 @@ package com.mygenshin.core.ui
 
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -22,6 +23,7 @@ fun GsCard(
 ) {
     val spacing = GsTheme.spacing
     val outerModifier = Modifier
+        .fillMaxWidth()
         .padding(horizontal = spacing.pageHorizontal)
         .padding(bottom = spacing.cardGap)
         .then(modifier)

@@ -25,7 +25,8 @@ class GsBackdrop internal constructor(
 fun rememberGsBackdrop(): GsBackdrop {
     val effects = GsTheme.effects
     return if (effects.blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        GsBackdrop(Api33Blur.rememberLayer())
+        val layer = Api33Blur.rememberLayer()
+        remember(layer) { GsBackdrop(layer) }
     } else {
         remember { GsBackdrop(null) }
     }
