@@ -7,6 +7,7 @@ import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.BuildPlanRepository
 import com.mygenshin.core.model.DailyNote
 import com.mygenshin.core.model.DayOfWeekKey
+import com.mygenshin.core.model.GameEvent
 import com.mygenshin.core.model.MiyousheApiException
 import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.WikiRepository
@@ -39,6 +40,12 @@ private data class NoteUiState(
     val errorMessage: String? = null,
 )
 
+private data class EventsUiState(
+    val items: List<GameEvent> = emptyList(),
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModel(
     private val wikiRepository: WikiRepository,
@@ -65,6 +72,7 @@ class TodayViewModel(
     }
 
     private val noteUiState = MutableStateFlow(NoteUiState())
+    private val eventsUiState = MutableStateFlow(EventsUiState())
     private val autoRefreshAttempted = mutableSetOf<String>()
 
     private val wikiSnapshotFlow: Flow<WikiTodaySnapshot> = combine(
@@ -95,7 +103,8 @@ class TodayViewModel(
         activeAccountFlow,
         dailyNoteFlow,
         noteUiState,
-    ) { wiki, account, note, noteUi ->
+        eventsUiState,
+    ) { wiki, account, note, noteUi, eventsUi ->
         TodayUiState(
             today = todayDayOfWeek(),
             selectedDay = wiki.day,
@@ -110,6 +119,9 @@ class TodayViewModel(
             isRefreshingNote = noteUi.isRefreshing,
             noteVerificationRequired = noteUi.verificationRequired,
             noteErrorMessage = noteUi.errorMessage,
+            events = eventsUi.items,
+            isLoadingEvents = eventsUi.isLoading,
+            eventsErrorMessage = eventsUi.errorMessage,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -118,6 +130,7 @@ class TodayViewModel(
     )
 
     init {
+        refreshEvents(force = false)
         viewModelScope.launch {
             var lastUid: String? = null
             combine(activeAccountFlow, dailyNoteFlow) { account, note -> account to note }
@@ -140,8 +153,10 @@ class TodayViewModel(
             TodayAction.Refresh -> {
                 refreshWiki()
                 refreshDailyNote(force = true)
+                refreshEvents(force = true)
             }
             TodayAction.RefreshNote -> refreshDailyNote(force = true)
+            TodayAction.RefreshEvents -> refreshEvents(force = true)
             TodayAction.SyncWiki -> refreshWiki()
             TodayAction.Login,
             TodayAction.OpenAccountManage,
@@ -157,6 +172,27 @@ class TodayViewModel(
         if (wikiRepository.syncStatus.value is WikiSyncStatus.Syncing) return
         viewModelScope.launch {
             wikiRepository.forceSyncMetadata()
+        }
+    }
+
+    private fun refreshEvents(force: Boolean) {
+        if (eventsUiState.value.isLoading) return
+        viewModelScope.launch {
+            eventsUiState.update { it.copy(isLoading = true, errorMessage = null) }
+            wikiRepository.fetchGameEvents(forceRefresh = force)
+                .onSuccess { list ->
+                    eventsUiState.update {
+                        it.copy(items = list, isLoading = false, errorMessage = null)
+                    }
+                }
+                .onFailure { err ->
+                    eventsUiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = err.message ?: "获取活动日历失败",
+                        )
+                    }
+                }
         }
     }
 

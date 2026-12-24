@@ -61,7 +61,7 @@ fun GsEmptyState(
             )
         }
         if (actionText != null && onAction != null) {
-            Spacer(Modifier.height(spacing.lg))
+            Spacer(Modifier.height(20.dp))
             TextButton(
                 text = actionText,
                 onClick = onAction,

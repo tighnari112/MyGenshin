@@ -9,12 +9,54 @@ import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.model.WikiMaterial
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 enum class TodayDomainCategory(val displayName: String) {
-    TALENT("精通秘境（天赋）"),
-    WEAPON("炼武秘境（武器）"),
+    TALENT("天赋秘境"),
+    WEAPON("武器秘境"),
     OTHER("其他秘境"),
+}
+
+fun cleanDomainDisplayName(rawName: String): String {
+    val trimmed = rawName.trim()
+    val prefixes = listOf(
+        "精通秘境：",
+        "精通秘境:",
+        "炼武秘境：",
+        "炼武秘境:",
+        "祝圣秘境：",
+        "祝圣秘境:",
+    )
+    for (prefix in prefixes) {
+        if (trimmed.startsWith(prefix)) {
+            return trimmed.removePrefix(prefix).trim()
+        }
+    }
+    return trimmed
+}
+
+private val EVENT_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
+fun formatEventCountdown(
+    endTimeRaw: String,
+    now: LocalDateTime = LocalDateTime.now(),
+): String {
+    if (endTimeRaw.isBlank()) return "进行中"
+    val end = runCatching { LocalDateTime.parse(endTimeRaw.trim(), EVENT_TIME_FORMATTER) }
+        .getOrNull() ?: return "进行中"
+    val duration = Duration.between(now, end)
+    if (duration.isNegative || duration.isZero) return "已结束"
+    val days = duration.toDays()
+    val hours = duration.toHours() % 24
+    return when {
+        days >= 1 -> "剩余 ${days} 天"
+        hours >= 1 -> "剩余 ${hours} 小时"
+        else -> "即将结束"
+    }
 }
 
 @Immutable

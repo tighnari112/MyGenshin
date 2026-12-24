@@ -289,7 +289,7 @@ fun GachaScreen(
             val pendingUid = state.pendingClearUid
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     TextButton(
@@ -612,7 +612,7 @@ private fun ImportSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(spacing.md, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(

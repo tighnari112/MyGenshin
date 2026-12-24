@@ -8,7 +8,12 @@ interface AccountRepository {
 
     suspend fun startQrLogin(): Result<QrLoginSession>
     suspend fun pollQrLogin(session: QrLoginSession): QrLoginPollResult
-    suspend fun completeQrLogin(accountId: String, gameToken: String): Result<MiyousheAccount>
+    suspend fun completeQrLogin(
+        accountId: String,
+        gameToken: String = "",
+        stoken: String = "",
+        mid: String = "",
+    ): Result<MiyousheAccount>
     suspend fun loginWithCookie(rawCookie: String): Result<MiyousheAccount>
 
     suspend fun selectAccount(accountId: String)

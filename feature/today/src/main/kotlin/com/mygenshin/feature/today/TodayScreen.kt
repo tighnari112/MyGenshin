@@ -9,14 +9,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -45,6 +49,7 @@ import com.mygenshin.core.model.DailyNote
 import com.mygenshin.core.model.DayOfWeekKey
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.ExpeditionInfo
+import com.mygenshin.core.model.GameEvent
 import com.mygenshin.core.model.GenshinGameRole
 import com.mygenshin.core.model.MaterialRequirement
 import com.mygenshin.core.model.MiyousheAccount
@@ -194,7 +199,7 @@ fun TodayScreen(
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.error,
                         )
-                        Spacer(Modifier.height(GsTheme.spacing.xs))
+                        Spacer(Modifier.height(GsTheme.spacing.md))
                         TextButton(
                             text = "重试",
                             onClick = { onAction(TodayAction.RefreshNote) },
@@ -216,7 +221,7 @@ fun TodayScreen(
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
-                        Spacer(Modifier.height(GsTheme.spacing.xs))
+                        Spacer(Modifier.height(GsTheme.spacing.md))
                         TextButton(
                             text = "刷新便笺",
                             onClick = { onAction(TodayAction.RefreshNote) },
@@ -240,25 +245,56 @@ fun TodayScreen(
             }
         }
         item(key = "materials_header") {
-            GsSectionHeader(title = "今日可刷材料")
+            GsSectionHeader(
+                title = "今日可刷材料",
+                actionText = if (state.hasPlans) "管理计划" else "去图鉴",
+                onAction = {
+                    if (state.hasPlans) {
+                        onAction(TodayAction.OpenBuildPlans)
+                    } else {
+                        onAction(TodayAction.OpenWiki)
+                    }
+                },
+            )
         }
         item(key = "materials_card") {
-            TodayMaterialsCard(
+            TodayPlanMaterialsCard(
                 state = state,
                 onAction = onAction,
             )
         }
-        item(key = "events_header") {
-            GsSectionHeader(title = "活动日历")
-        }
-        item(key = "events_card") {
-            GsCard {
-                Text(
-                    text = "Phase 1 接入",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        if (state.hasDomainData && state.match.openDomains.isNotEmpty()) {
+            item(key = "domains_spacer") {
+                Spacer(Modifier.height(GsTheme.spacing.sm))
+            }
+            item(key = "domains_header") {
+                GsSectionHeader(
+                    title = "当日开放秘境 · ${state.selectedDay.displayName}",
                 )
             }
+            item(key = "domains_card") {
+                TodayOpenDomainsCard(
+                    openDomains = state.match.openDomains,
+                )
+            }
+        }
+        item(key = "events_spacer") {
+            Spacer(Modifier.height(GsTheme.spacing.sm))
+        }
+        item(key = "events_header") {
+            GsSectionHeader(
+                title = "活动日历",
+                actionText = if (state.isLoadingEvents) "刷新中…" else "刷新",
+                onAction = { onAction(TodayAction.RefreshEvents) },
+            )
+        }
+        item(key = "events_card") {
+            TodayEventCalendarCard(
+                events = state.events,
+                isLoading = state.isLoadingEvents,
+                errorMessage = state.eventsErrorMessage,
+                onRefresh = { onAction(TodayAction.RefreshEvents) },
+            )
         }
     }
 }
@@ -286,13 +322,13 @@ private fun LiveNoteVerificationCard(
         )
         Spacer(Modifier.height(spacing.xs))
         Text(
-            text = "米游社要求完成一次极验安全验证后才能刷新实时便笺。点击下方按钮在应用内手动完成验证，通过后将自动刷新。",
+            text = "需完成极验安全验证以继续刷新便笺",
             style = MiuixTheme.textStyles.body2,
             color = colorScheme.onErrorContainer,
         )
-        Spacer(Modifier.height(spacing.sm))
+        Spacer(Modifier.height(spacing.md))
         Row(
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(
@@ -566,7 +602,7 @@ private fun LiveNoteExpeditionRow(
 }
 
 @Composable
-private fun TodayMaterialsCard(
+private fun TodayPlanMaterialsCard(
     state: TodayUiState,
     onAction: (TodayAction) -> Unit,
 ) {
@@ -574,16 +610,16 @@ private fun TodayMaterialsCard(
     GsCard {
         Text(
             text = "选择星期",
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+            color = MiuixTheme.colorScheme.onSurface,
         )
-        Spacer(Modifier.height(spacing.xs))
+        Spacer(Modifier.height(spacing.md))
         DaySwitcherRow(
             selectedDay = state.selectedDay,
             today = state.today,
             onSelectDay = { onAction(TodayAction.SelectDay(it)) },
         )
-        Spacer(Modifier.height(spacing.md))
+        Spacer(Modifier.height(spacing.lg))
 
         if (state.isSyncing) {
             Text(
@@ -597,13 +633,13 @@ private fun TodayMaterialsCard(
         if (!state.hasDomainData) {
             if (!state.isSyncing) {
                 Text(
-                    text = "尚未同步图鉴与秘境数据",
+                    text = "未同步图鉴数据",
                     style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
                     color = MiuixTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(spacing.xs))
                 Text(
-                    text = "同步一次中文图鉴数据后，即可按星期查看今日开放的秘境与养成计划待刷材料。",
+                    text = "同步后展示当日秘境与待刷材料",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -615,7 +651,7 @@ private fun TodayMaterialsCard(
                         color = MiuixTheme.colorScheme.error,
                     )
                 }
-                Spacer(Modifier.height(spacing.sm))
+                Spacer(Modifier.height(spacing.md))
                 TextButton(
                     text = "同步图鉴数据",
                     onClick = { onAction(TodayAction.SyncWiki) },
@@ -623,68 +659,108 @@ private fun TodayMaterialsCard(
                 )
             }
         } else {
-        val match = state.match
-        if (match.matchedMaterials.isNotEmpty()) {
-            Text(
-                text = "养成计划待刷材料",
-                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
-                color = MiuixTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(spacing.xs))
-            match.matchedMaterials.forEachIndexed { index, material ->
-                if (index > 0) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = spacing.xs)
-                            .height(1.dp)
-                            .background(MiuixTheme.colorScheme.dividerLine),
+            val match = state.match
+            if (match.matchedMaterials.isNotEmpty()) {
+                Text(
+                    text = "养成计划待刷",
+                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(spacing.sm))
+                match.matchedMaterials.forEachIndexed { index, material ->
+                    if (index > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = spacing.xs)
+                                .height(1.dp)
+                                .background(MiuixTheme.colorScheme.dividerLine),
+                        )
+                    }
+                    MatchedMaterialRow(
+                        material = material,
+                        onClick = {
+                            val targets = material.targets
+                            val action = if (targets.size == 1) {
+                                val target = targets.first()
+                                when (target.targetType) {
+                                    BuildPlanTargetType.CHARACTER ->
+                                        TodayAction.OpenCharacter(target.targetId)
+                                    BuildPlanTargetType.WEAPON ->
+                                        target.targetId.toIntOrNull()?.let { TodayAction.OpenWeapon(it) }
+                                            ?: TodayAction.OpenBuildPlans
+                                }
+                            } else {
+                                TodayAction.OpenBuildPlans
+                            }
+                            onAction(action)
+                        },
                     )
                 }
-                MatchedMaterialRow(
-                    material = material,
-                    onClick = {
-                        val targets = material.targets
-                        val action = if (targets.size == 1) {
-                            val target = targets.first()
-                            when (target.targetType) {
-                                com.mygenshin.core.model.BuildPlanTargetType.CHARACTER ->
-                                    TodayAction.OpenCharacter(target.targetId)
-                                com.mygenshin.core.model.BuildPlanTargetType.WEAPON ->
-                                    target.targetId.toIntOrNull()?.let { TodayAction.OpenWeapon(it) }
-                                        ?: TodayAction.OpenBuildPlans
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (state.hasPlans) {
+                                "${state.selectedDay.displayName}无计划材料"
+                            } else {
+                                "暂无养成计划"
+                            },
+                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = if (state.hasPlans) {
+                                "可切换其他星期查看"
+                            } else {
+                                "在图鉴添加后自动匹配"
+                            },
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    TextButton(
+                        text = if (state.hasPlans) "管理计划" else "去添加",
+                        onClick = {
+                            if (state.hasPlans) {
+                                onAction(TodayAction.OpenBuildPlans)
+                            } else {
+                                onAction(TodayAction.OpenWiki)
                             }
-                        } else {
-                            TodayAction.OpenBuildPlans
-                        }
-                        onAction(action)
-                    },
+                        },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+            }
+
+            if (state.errorMessage != null && match.matchedMaterials.isEmpty()) {
+                Spacer(Modifier.height(spacing.sm))
+                Text(
+                    text = state.errorMessage,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.error,
                 )
             }
-        } else {
-            Text(
-                text = if (state.hasPlans) {
-                    "${state.selectedDay.displayName}暂无计划所需材料"
-                } else {
-                    "还没有养成计划"
-                },
-                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
-                color = MiuixTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(spacing.xs))
-            Text(
-                text = if (state.hasPlans) {
-                    "当前所选星期开放的秘境未包含养成计划所需材料，可切换其他星期或查看下方秘境一览。"
-                } else {
-                    "去图鉴为想培养的角色或武器添加养成计划，这里会自动匹配当日可刷材料。"
-                },
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
         }
+    }
+}
 
-        if (match.openDomains.isNotEmpty()) {
-            if (match.matchedMaterials.isNotEmpty()) {
+@Composable
+private fun TodayOpenDomainsCard(
+    openDomains: List<TodayOpenDomain>,
+) {
+    val spacing = GsTheme.spacing
+    GsCard {
+        val visibleCategories = TodayDomainCategory.entries.filter { cat ->
+            openDomains.any { it.category == cat }
+        }
+        visibleCategories.forEachIndexed { catIndex, category ->
+            if (catIndex > 0) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -692,57 +768,160 @@ private fun TodayMaterialsCard(
                         .height(1.dp)
                         .background(MiuixTheme.colorScheme.dividerLine),
                 )
-            } else {
-                Spacer(Modifier.height(spacing.md))
             }
             Text(
-                text = "当日开放秘境",
+                text = category.displayName,
                 style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
                 color = MiuixTheme.colorScheme.onSurface,
             )
-            Text(
-                text = "${state.selectedDay.displayName} · 共 ${match.openDomains.size} 个秘境",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
             Spacer(Modifier.height(spacing.sm))
-            TodayDomainCategory.entries.forEach { category ->
-                val domains = match.openDomains.filter { it.category == category }
-                if (domains.isNotEmpty()) {
-                    Text(
-                        text = category.displayName,
-                        style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    Spacer(Modifier.height(spacing.xs))
-                    domains.forEach { openDomain ->
-                        OpenDomainRow(openDomain = openDomain)
-                    }
+            val domains = openDomains.filter { it.category == category }
+            domains.forEachIndexed { index, openDomain ->
+                if (index > 0) {
                     Spacer(Modifier.height(spacing.sm))
+                }
+                OpenDomainRow(openDomain = openDomain)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayEventCalendarCard(
+    events: List<GameEvent>,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onRefresh: () -> Unit,
+) {
+    val spacing = GsTheme.spacing
+    GsCard {
+        when {
+            isLoading && events.isEmpty() -> {
+                Text(
+                    text = "正在加载国服活动日历…",
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+
+            events.isEmpty() -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = errorMessage ?: "暂无活动数据",
+                        style = MiuixTheme.textStyles.body2,
+                        color = if (errorMessage != null) {
+                            MiuixTheme.colorScheme.error
+                        } else {
+                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        text = "重试",
+                        onClick = onRefresh,
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+            }
+
+            else -> {
+                val activeEvents = remember(events) {
+                    events.filter { formatEventCountdown(it.endTime) != "已结束" }
+                        .ifEmpty { events }
+                        .take(8)
+                }
+                activeEvents.forEachIndexed { index, event ->
+                    if (index > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = spacing.md)
+                                .height(1.dp)
+                                .background(MiuixTheme.colorScheme.dividerLine),
+                        )
+                    }
+                    GameEventRow(event = event)
                 }
             }
         }
+    }
+}
 
-        if (state.errorMessage != null && match.matchedMaterials.isEmpty()) {
-            Text(
-                text = state.errorMessage,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.error,
-            )
-            Spacer(Modifier.height(spacing.xs))
+@Composable
+private fun GameEventRow(event: GameEvent) {
+    val spacing = GsTheme.spacing
+    val colorScheme = MiuixTheme.colorScheme
+    val countdown = remember(event.endTime) { formatEventCountdown(event.endTime) }
+    val endDateLabel = remember(event.endTime) { event.endTime.take(10) }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (event.bannerUrl.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2.6f)
+                    .squircleClip(GsTheme.shapes.cardInner)
+                    .background(colorScheme.surfaceContainerHigh),
+            ) {
+                GsNetworkImage(
+                    icon = event.bannerUrl,
+                    contentDescription = event.title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            Spacer(Modifier.height(spacing.sm))
         }
-
-        TextButton(
-            text = if (state.hasPlans) "管理养成计划" else "去图鉴添加",
-            onClick = {
-                if (state.hasPlans) {
-                    onAction(TodayAction.OpenBuildPlans)
-                } else {
-                    onAction(TodayAction.OpenWiki)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = event.subtitle.ifBlank { event.title },
+                    style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Medium),
+                    color = colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (endDateLabel.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "截止 $endDateLabel",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                    )
                 }
-            },
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-        )
+            }
+            Box(
+                modifier = Modifier
+                    .squircleBackground(
+                        color = if (event.isWishBanner) {
+                            colorScheme.primaryContainer
+                        } else {
+                            colorScheme.surfaceContainerHigh
+                        },
+                        cornerRadius = GsTheme.shapes.tag,
+                    )
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = countdown,
+                    style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
+                    color = if (event.isWishBanner) {
+                        colorScheme.onPrimaryContainer
+                    } else {
+                        colorScheme.onSurfaceVariantSummary
+                    },
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -753,17 +932,19 @@ private fun DaySwitcherRow(
     today: DayOfWeekKey,
     onSelectDay: (DayOfWeekKey) -> Unit,
 ) {
-    val spacing = GsTheme.spacing
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         DayOfWeekKey.entries.forEach { day ->
             val selected = day == selectedDay
+            val isToday = day == today
             Column(
                 modifier = Modifier
+                    .widthIn(min = 56.dp)
+                    .height(48.dp)
                     .squircleBackground(
                         color = if (selected) {
                             MiuixTheme.colorScheme.primary
@@ -775,10 +956,13 @@ private fun DaySwitcherRow(
                     .clickable { onSelectDay(day) }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
                 Text(
                     text = day.displayName,
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = MiuixTheme.textStyles.body2.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
                     color = if (selected) {
                         MiuixTheme.colorScheme.onPrimary
                     } else {
@@ -786,18 +970,19 @@ private fun DaySwitcherRow(
                     },
                     maxLines = 1,
                 )
-                if (day == today) {
-                    Text(
-                        text = "今日",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = if (selected) {
-                            MiuixTheme.colorScheme.onPrimary
-                        } else {
-                            MiuixTheme.colorScheme.primary
-                        },
-                        maxLines = 1,
-                    )
-                }
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                !isToday -> MiuixTheme.colorScheme.surface.copy(alpha = 0f)
+                                selected -> MiuixTheme.colorScheme.onPrimary
+                                else -> MiuixTheme.colorScheme.primary
+                            },
+                        ),
+                )
             }
         }
     }
@@ -836,16 +1021,18 @@ private fun MatchedMaterialRow(
                     text = "用于 " + material.targets.joinToString("、") { it.targetName },
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             if (material.domains.isNotEmpty()) {
                 Text(
-                    text = material.domains.joinToString(" / ") { "${it.name} · ${it.cityName}" },
+                    text = material.domains.joinToString(" / ") {
+                        "${it.cityName}：${cleanDomainDisplayName(it.name)}"
+                    },
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -863,46 +1050,48 @@ private fun MatchedMaterialRow(
 @Composable
 private fun OpenDomainRow(openDomain: TodayOpenDomain) {
     val spacing = GsTheme.spacing
+    val shortName = remember(openDomain.domain.name) {
+        cleanDomainDisplayName(openDomain.domain.name)
+    }
+    // Show highest-tier representative material icons prominently (1 icon per material family, up to 3)
+    val heroMaterials = remember(openDomain.materials) {
+        openDomain.materials
+            .sortedByDescending { it.rarity.stars }
+            .distinctBy { it.icon }
+            .take(3)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .squircleBackground(
+                color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                cornerRadius = GsTheme.shapes.cardInner,
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = openDomain.domain.name,
-                style = MiuixTheme.textStyles.body1,
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = openDomain.domain.cityName,
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-            )
-        }
-        Spacer(Modifier.width(spacing.sm))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            openDomain.materials.take(4).forEach { material ->
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            heroMaterials.forEach { material ->
                 MaterialSwatch(
                     icon = material.icon,
                     rarity = material.rarity,
                     name = material.name,
-                    size = 24.dp,
-                )
-            }
-            if (openDomain.materials.size > 4) {
-                Text(
-                    text = "+${openDomain.materials.size - 4}",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.align(Alignment.CenterVertically),
+                    size = 38.dp,
                 )
             }
         }
+        Spacer(Modifier.width(spacing.md))
+        Text(
+            text = "${openDomain.domain.cityName}：$shortName",
+            style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.Medium),
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

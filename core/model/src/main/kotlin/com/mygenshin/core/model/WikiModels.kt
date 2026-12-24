@@ -186,6 +186,18 @@ data class DailyDomain(
 )
 
 @Serializable
+data class GameEvent(
+    val annId: Int,
+    val title: String,
+    val subtitle: String = "",
+    val bannerUrl: String = "",
+    val startTime: String = "",
+    val endTime: String = "",
+    val tagLabel: String = "",
+    val isWishBanner: Boolean = false,
+)
+
+@Serializable
 data class StatCurveTable(
     val kind: String, // "avatar" or "weapon"
     val levelCurves: Map<Int, Map<String, Double>>, // level (1..100) -> curveType -> multiplier

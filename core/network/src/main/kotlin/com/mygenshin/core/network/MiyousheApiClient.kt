@@ -376,61 +376,90 @@ class MiyousheApiClient(
         )
     }
 
-    // ======================== QR Login Flow (CN) ========================
+    // ======================== QR Login Flow (CN Passport App) ========================
 
-    suspend fun fetchQrCode(deviceId: String = UUID.randomUUID().toString()): QrLoginSession =
+    private fun Request.Builder.addPassportAppHeaders(
+        deviceId: String,
+        deviceFp: String,
+    ): Request.Builder {
+        val profile = deviceIdentityStore.deviceProfile()
+        return this
+            .header("x-rpc-app_id", MiyousheDsSigner.BBS_APP_ID)
+            .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_ANDROID)
+            .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
+            .header("x-rpc-device_id", deviceId)
+            .header("x-rpc-device_fp", deviceFp)
+            .header("x-rpc-sys_version", profile.osVersion)
+            .header("x-rpc-device_name", profile.model)
+            .header("x-rpc-device_model", profile.model)
+            .header("User-Agent", PASSPORT_USER_AGENT)
+    }
+
+    suspend fun fetchQrCode(): QrLoginSession =
         withContext(Dispatchers.IO) {
-            val payload = buildJsonObject {
-                put("app_id", "4")
-                put("device", deviceId)
-            }.toString()
+            val (deviceId, deviceFp) = ensureDeviceIdentity()
             val req = Request.Builder()
-                .url(URL_QR_FETCH)
-                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .header("User-Agent", USER_AGENT)
+                .url(URL_PASSPORT_QR_CREATE)
+                .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+                .addPassportAppHeaders(deviceId, deviceFp)
                 .build()
             val data = executeAndUnwrap(req)
             val url = data.str("url")
-            val ticket = url.toHttpUrl().queryParameter("ticket")
-                ?: throw MiyousheApiException(
+            val ticket = data.str("ticket")
+            if (url.isBlank() || ticket.isBlank()) {
+                throw MiyousheApiException(
                     kind = MiyousheApiException.Kind.NETWORK_OR_API_ERROR,
-                    message = "无法从二维码链接中解析 ticket",
+                    message = "获取米游社登录二维码失败",
                 )
+            }
             QrLoginSession(ticket = ticket, url = url, deviceId = deviceId)
         }
 
     suspend fun queryQrCode(session: QrLoginSession): QrLoginPollResult =
         withContext(Dispatchers.IO) {
+            val (deviceId, deviceFp) = ensureDeviceIdentity()
             val payload = buildJsonObject {
-                put("app_id", "4")
-                put("device", session.deviceId)
                 put("ticket", session.ticket)
             }.toString()
             val req = Request.Builder()
-                .url(URL_QR_QUERY)
+                .url(URL_PASSPORT_QR_QUERY)
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .header("User-Agent", USER_AGENT)
+                .addPassportAppHeaders(deviceId = session.deviceId.ifBlank { deviceId }, deviceFp = deviceFp)
                 .build()
             try {
                 val root = executeRawJson(req)
                 val retcode = root.int("retcode")
-                if (retcode == -106) return@withContext QrLoginPollResult.Expired
+                if (retcode == -3501 || retcode == -106) return@withContext QrLoginPollResult.Expired
                 if (retcode != 0) {
-                    return@withContext QrLoginPollResult.Failed(root.str("message").ifBlank { "扫码状态查询失败 ($retcode)" })
+                    return@withContext QrLoginPollResult.Failed(
+                        root.str("message").ifBlank { "扫码状态查询失败 ($retcode)" },
+                    )
                 }
                 val data = root["data"] as? JsonObject ?: return@withContext QrLoginPollResult.WaitingForScan
-                when (data.str("stat")) {
-                    "Init" -> QrLoginPollResult.WaitingForScan
+                when (data.str("status")) {
+                    "Created", "Init" -> QrLoginPollResult.WaitingForScan
                     "Scanned" -> QrLoginPollResult.ScannedWaitingConfirm
+                    "Expired" -> QrLoginPollResult.Expired
                     "Confirmed" -> {
-                        val rawStr = (data["payload"] as? JsonObject)?.str("raw").orEmpty()
-                        val rawObj = runCatching { json.parseToJsonElement(rawStr).jsonObject }.getOrNull()
-                        val uid = rawObj?.str("uid").orEmpty()
-                        val token = rawObj?.str("token").orEmpty()
-                        if (uid.isNotBlank() && token.isNotBlank()) {
-                            QrLoginPollResult.Confirmed(accountId = uid, gameToken = token)
+                        val userInfo = data["user_info"] as? JsonObject
+                        val aid = userInfo?.str("aid").orEmpty()
+                        val mid = userInfo?.str("mid").orEmpty()
+                        val tokens = data["tokens"] as? JsonArray
+                        val stoken = tokens
+                            ?.mapNotNull { it as? JsonObject }
+                            ?.let { list ->
+                                list.firstOrNull { it.int("token_type") == 1 }?.str("token")
+                                    ?: list.firstOrNull()?.str("token")
+                            }
+                            .orEmpty()
+                        if (aid.isNotBlank() && stoken.isNotBlank()) {
+                            QrLoginPollResult.Confirmed(
+                                accountId = aid,
+                                stoken = stoken,
+                                mid = mid,
+                            )
                         } else {
-                            QrLoginPollResult.Failed("扫码确认成功，但未返回凭证")
+                            QrLoginPollResult.Failed("扫码确认成功，但未返回通行证凭证")
                         }
                     }
                     else -> QrLoginPollResult.WaitingForScan
@@ -440,10 +469,28 @@ class MiyousheApiClient(
             }
         }
 
+    suspend fun exchangeSTokenForCredentials(
+        accountId: String,
+        stoken: String,
+        mid: String,
+    ): MiyousheCredentials = withContext(Dispatchers.IO) {
+        val ltoken = fetchLTokenBySToken(stoken, mid, accountId).getOrDefault("")
+        val cookieToken = fetchCookieTokenBySToken(stoken, mid, accountId).getOrDefault("")
+        val creds = MiyousheCredentials(
+            accountId = accountId,
+            mid = mid,
+            stoken = stoken,
+            ltoken = ltoken,
+            cookieToken = cookieToken,
+        )
+        creds.copy(rawCookie = MiyousheCookieParser.buildRecordCookieHeader(creds))
+    }
+
     suspend fun exchangeGameTokenForCredentials(
         accountId: String,
         gameToken: String,
     ): MiyousheCredentials = withContext(Dispatchers.IO) {
+        val (deviceId, deviceFp) = ensureDeviceIdentity()
         val aidLong = accountId.toLongOrNull()
             ?: throw MiyousheApiException(MiyousheApiException.Kind.NETWORK_OR_API_ERROR, message = "无效账号 ID")
         val body = buildJsonObject {
@@ -453,8 +500,7 @@ class MiyousheApiClient(
         val req = Request.Builder()
             .url(URL_GET_TOKEN_BY_GAME_TOKEN)
             .post(body.toRequestBody(JSON_MEDIA_TYPE))
-            .header("x-rpc-app_id", MiyousheDsSigner.BBS_APP_ID)
-            .header("User-Agent", USER_AGENT)
+            .addPassportAppHeaders(deviceId, deviceFp)
             .build()
         val data = executeAndUnwrap(req)
         val stoken = (data["token"] as? JsonObject)?.str("token").orEmpty()
@@ -464,32 +510,20 @@ class MiyousheApiClient(
         if (stoken.isBlank()) {
             throw MiyousheApiException(MiyousheApiException.Kind.NETWORK_OR_API_ERROR, message = "获取 stoken 失败")
         }
-
-        val ltoken = fetchLTokenBySToken(stoken, mid, aid).getOrDefault("")
-        val cookieToken = fetchCookieTokenBySToken(stoken, mid, aid).getOrDefault("")
-        val creds = MiyousheCredentials(
-            accountId = aid,
-            mid = mid,
-            stoken = stoken,
-            ltoken = ltoken,
-            cookieToken = cookieToken,
-        )
-        creds.copy(rawCookie = MiyousheCookieParser.buildRecordCookieHeader(creds))
+        exchangeSTokenForCredentials(aid, stoken, mid)
     }
 
     suspend fun fetchLTokenBySToken(stoken: String, mid: String, uid: String): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val (deviceId, deviceFp) = ensureDeviceIdentity()
                 val cookie = MiyousheCookieParser.buildSTokenCookieHeader(stoken, mid, uid)
                 val req = Request.Builder()
                     .url(URL_GET_LTOKEN_BY_STOKEN)
                     .get()
                     .header("Cookie", cookie)
-                    .header("x-rpc-app_id", MiyousheDsSigner.BBS_APP_ID)
-                    .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
-                    .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_ANDROID)
                     .header("DS", MiyousheDsSigner.createDs2(salt = MiyousheDsSigner.SALT_6X))
-                    .header("User-Agent", USER_AGENT)
+                    .addPassportAppHeaders(deviceId, deviceFp)
                     .build()
                 executeAndUnwrap(req).str("ltoken")
             }
@@ -498,16 +532,14 @@ class MiyousheApiClient(
     suspend fun fetchCookieTokenBySToken(stoken: String, mid: String, uid: String): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val (deviceId, deviceFp) = ensureDeviceIdentity()
                 val cookie = MiyousheCookieParser.buildSTokenCookieHeader(stoken, mid, uid)
                 val req = Request.Builder()
                     .url(URL_GET_COOKIE_TOKEN_BY_STOKEN)
                     .get()
                     .header("Cookie", cookie)
-                    .header("x-rpc-app_id", MiyousheDsSigner.BBS_APP_ID)
-                    .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
-                    .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_ANDROID)
                     .header("DS", MiyousheDsSigner.createDs2(salt = MiyousheDsSigner.SALT_6X))
-                    .header("User-Agent", USER_AGENT)
+                    .addPassportAppHeaders(deviceId, deviceFp)
                     .build()
                 executeAndUnwrap(req).str("cookie_token")
             }
@@ -517,6 +549,7 @@ class MiyousheApiClient(
 
     suspend fun getUserGenshinRoles(credentials: MiyousheCredentials): List<GenshinGameRole> =
         withContext(Dispatchers.IO) {
+            val (deviceId, deviceFp) = ensureDeviceIdentity()
             val cookie = MiyousheCookieParser.buildRecordCookieHeader(credentials)
             val url = URL_USER_GAME_ROLES.toHttpUrl().newBuilder()
                 .addQueryParameter("game_biz", "hk4e_cn")
@@ -525,7 +558,12 @@ class MiyousheApiClient(
                 .url(url)
                 .get()
                 .header("Cookie", cookie)
-                .header("Referer", REFERER_BBS)
+                .header("x-rpc-device_id", deviceId)
+                .header("x-rpc-device_fp", deviceFp)
+                .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
+                .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
+                .header("Referer", REFERER_RECORD)
+                .header("Origin", ORIGIN_RECORD)
                 .header("User-Agent", USER_AGENT)
                 .build()
             val data = executeAndUnwrap(req)
@@ -1014,14 +1052,17 @@ class MiyousheApiClient(
         private const val URL_BBS_VERIFY_VERIFICATION =
             "https://bbs-api.miyoushe.com/misc/api/verifyVerification"
 
-        private const val URL_QR_FETCH = "https://hk4e-sdk.mihoyo.com/hk4e_cn/combo/panda/qrcode/fetch"
-        private const val URL_QR_QUERY = "https://hk4e-sdk.mihoyo.com/hk4e_cn/combo/panda/qrcode/query"
+        private const val PASSPORT_USER_AGENT = "okhttp/4.9.3"
+        private const val URL_PASSPORT_QR_CREATE =
+            "https://passport-api.mihoyo.com/account/ma-cn-passport/app/createQRLogin"
+        private const val URL_PASSPORT_QR_QUERY =
+            "https://passport-api.mihoyo.com/account/ma-cn-passport/app/queryQRLoginStatus"
         private const val URL_GET_TOKEN_BY_GAME_TOKEN =
             "https://api-takumi.mihoyo.com/account/ma-cn-session/app/getTokenByGameToken"
         private const val URL_GET_LTOKEN_BY_STOKEN =
             "https://passport-api.mihoyo.com/account/auth/api/getLTokenBySToken"
         private const val URL_GET_COOKIE_TOKEN_BY_STOKEN =
-            "https://api-takumi.mihoyo.com/auth/api/getCookieAccountInfoBySToken"
+            "https://passport-api.mihoyo.com/account/auth/api/getCookieAccountInfoBySToken"
         private const val URL_USER_GAME_ROLES =
             "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie"
         private const val URL_DAILY_NOTE =

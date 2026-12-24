@@ -155,7 +155,7 @@ fun BattleChronicleScreen(
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.error,
                             )
-                            Spacer(Modifier.height(spacing.xs))
+                            Spacer(Modifier.height(spacing.md))
                             TextButton(
                                 text = "重试",
                                 onClick = { onAction(BattleChronicleAction.Refresh) },
@@ -283,7 +283,7 @@ private fun ChronicleNoticeCard(
             style = MiuixTheme.textStyles.body2,
             color = colorScheme.onErrorContainer,
         )
-        Spacer(Modifier.height(spacing.xs))
+        Spacer(Modifier.height(spacing.md))
         TextButton(
             text = actionText,
             onClick = onAction,

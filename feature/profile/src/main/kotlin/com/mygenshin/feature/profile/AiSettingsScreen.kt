@@ -148,7 +148,7 @@ fun AiSettingsScreen(
             val pending = state.pendingDelete
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     TextButton(
@@ -366,7 +366,7 @@ private fun AiProviderEditorSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
                 AiProviderPreset.entries.forEach { preset ->
                     AiPresetChip(

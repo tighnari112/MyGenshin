@@ -128,7 +128,7 @@ fun AccountManageScreen(
             val pending = state.pendingRemove
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GsTheme.spacing.sm),
+                horizontalArrangement = Arrangement.spacedBy(GsTheme.spacing.md),
             ) {
                 Box(modifier = Modifier.weight(1f)) {
                     TextButton(

@@ -81,9 +81,9 @@ object MiyousheCookieParser {
                 parts["cookie_token"] = credentials.cookieToken
             }
         }
-        if (credentials.stoken.isNotBlank()) {
-            parts["stoken"] = credentials.stoken
-        }
+        // Keep stoken out of web game_record cookies (client_type=5) to avoid cross-client risk flags.
+        parts.remove("stoken")
+        parts.remove("stoken_v2")
         return buildCookieHeader(parts)
     }
 

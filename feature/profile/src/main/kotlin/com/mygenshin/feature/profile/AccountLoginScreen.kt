@@ -158,14 +158,8 @@ fun AccountLoginScreen(
                     item(key = "web_hint") {
                         GsCard {
                             Text(
-                                text = "请在下方登录米游社通行证，登录完成后点击「提取凭证并绑定」。",
+                                text = "登录后点击下方「提取凭证并绑定」即可完成。",
                                 style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurface,
-                            )
-                            Spacer(Modifier.height(spacing.xs))
-                            Text(
-                                text = "登录过程完全由米游社官方页面处理，本应用不会自动绕过任何人机验证或安全验证。",
-                                style = MiuixTheme.textStyles.footnote2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         }
@@ -267,13 +261,7 @@ fun AccountLoginScreen(
             item(key = "login_tips") {
                 GsCard {
                     Text(
-                        text = "支持的登录方式",
-                        style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(spacing.xs))
-                    Text(
-                        text = "扫码登录最安全便捷；网页登录适合扫码不便时使用；手动 Cookie 适合从浏览器导出的 SToken 或完整 Cookie。",
+                        text = "凭证仅经 Android Keystore 加密存储于本机，直连米游社官方接口。",
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -372,14 +360,15 @@ private fun QrLoginCard(
                     Spacer(Modifier.height(spacing.xl))
                 }
             }
-            Spacer(Modifier.height(spacing.sm))
+            Spacer(Modifier.height(spacing.md))
             TextButton(
                 text = "刷新二维码",
                 onClick = { onAction(AccountLoginAction.RefreshQr) },
                 colors = ButtonDefaults.textButtonColorsPrimary(),
             )
+            Spacer(Modifier.height(spacing.xs))
             Text(
-                text = "打开米游社 App，点击右上角扫一扫即可登录。二维码有效期较短，过期后请刷新。",
+                text = "请使用米游社 App 扫一扫确认登录",
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 textAlign = TextAlign.Center,

@@ -47,7 +47,12 @@ data class QrLoginSession(
 sealed interface QrLoginPollResult {
     data object WaitingForScan : QrLoginPollResult
     data object ScannedWaitingConfirm : QrLoginPollResult
-    data class Confirmed(val accountId: String, val gameToken: String) : QrLoginPollResult
+    data class Confirmed(
+        val accountId: String,
+        val gameToken: String = "",
+        val stoken: String = "",
+        val mid: String = "",
+    ) : QrLoginPollResult
     data object Expired : QrLoginPollResult
     data class Failed(val message: String) : QrLoginPollResult
 }

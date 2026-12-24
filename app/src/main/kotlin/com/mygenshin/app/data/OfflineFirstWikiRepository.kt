@@ -7,6 +7,7 @@ import com.mygenshin.core.database.mapper.toDomain
 import com.mygenshin.core.database.mapper.toEntity
 import com.mygenshin.core.model.DailyDomain
 import com.mygenshin.core.model.DayOfWeekKey
+import com.mygenshin.core.model.GameEvent
 import com.mygenshin.core.model.StatCurveTable
 import com.mygenshin.core.model.WikiArtifact
 import com.mygenshin.core.model.WikiArtifactDetail
@@ -40,6 +41,8 @@ class OfflineFirstWikiRepository(
     private val syncMutex = Mutex()
     private val _syncStatus = MutableStateFlow<WikiSyncStatus>(WikiSyncStatus.Idle)
     override val syncStatus: StateFlow<WikiSyncStatus> = _syncStatus.asStateFlow()
+    private var cachedEvents: List<GameEvent> = emptyList()
+    private var eventsFetchedAtMillis: Long = 0L
 
     override fun observeCharacters(): Flow<List<WikiCharacter>> =
         wikiDao.observeCharacters().map { list -> list.map { it.toDomain() } }
@@ -197,5 +200,20 @@ class OfflineFirstWikiRepository(
     override suspend fun getMaterialsByIds(ids: Collection<Int>): Map<Int, WikiMaterial> {
         if (ids.isEmpty()) return emptyMap()
         return wikiDao.getMaterialsByIds(ids.distinct()).associate { it.id to it.toDomain() }
+    }
+
+    override suspend fun fetchGameEvents(forceRefresh: Boolean): Result<List<GameEvent>> {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && cachedEvents.isNotEmpty() && now - eventsFetchedAtMillis < 15 * 60 * 1000L) {
+            return Result.success(cachedEvents)
+        }
+        return runCatching {
+            val fresh = apiClient.fetchGameEvents()
+            cachedEvents = fresh
+            eventsFetchedAtMillis = System.currentTimeMillis()
+            fresh
+        }.recoverCatching { err ->
+            if (cachedEvents.isNotEmpty()) cachedEvents else throw err
+        }
     }
 }

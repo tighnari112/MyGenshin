@@ -1,5 +1,6 @@
 package com.mygenshin.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -35,6 +36,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class GsTab(val label: String, val symbol: VariableSymbol) {
     Today("今日", GsIcons.TabToday),
@@ -116,7 +118,8 @@ fun MainShell(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .gsBackdropSource(backdrop),
+                .gsBackdropSource(backdrop)
+                .background(MiuixTheme.colorScheme.surface),
         ) {
             stateHolder.SaveableStateProvider(current.name) {
                 when (current) {

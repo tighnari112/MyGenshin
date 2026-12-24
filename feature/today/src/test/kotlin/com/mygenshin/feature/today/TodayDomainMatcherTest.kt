@@ -227,4 +227,19 @@ class TodayDomainMatcherTest {
         assertEquals(DayOfWeekKey.MONDAY, dayOfWeekKeyOf(LocalDate.of(2026, 12, 21)))
         assertEquals(DayOfWeekKey.SUNDAY, dayOfWeekKeyOf(LocalDate.of(2026, 12, 27)))
     }
+
+    @Test
+    fun `cleanDomainDisplayName strips redundant category prefixes`() {
+        assertEquals("冰封废渊", cleanDomainDisplayName("精通秘境：冰封废渊"))
+        assertEquals("水光之城", cleanDomainDisplayName("炼武秘境：水光之城"))
+        assertEquals("忘却之峡", cleanDomainDisplayName("忘却之峡"))
+    }
+
+    @Test
+    fun `formatEventCountdown calculates days, hours and ended state`() {
+        val now = java.time.LocalDateTime.of(2026, 12, 24, 12, 0, 0)
+        assertEquals("剩余 5 天", formatEventCountdown("2026-12-29 12:00:00", now))
+        assertEquals("剩余 6 小时", formatEventCountdown("2026-12-24 18:00:00", now))
+        assertEquals("已结束", formatEventCountdown("2026-12-20 00:00:00", now))
+    }
 }

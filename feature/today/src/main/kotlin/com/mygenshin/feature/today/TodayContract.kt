@@ -3,6 +3,7 @@ package com.mygenshin.feature.today
 import androidx.compose.runtime.Immutable
 import com.mygenshin.core.model.DailyNote
 import com.mygenshin.core.model.DayOfWeekKey
+import com.mygenshin.core.model.GameEvent
 import com.mygenshin.core.model.MiyousheAccount
 
 @Immutable
@@ -23,11 +24,15 @@ data class TodayUiState(
     val isRefreshingNote: Boolean = false,
     val noteVerificationRequired: Boolean = false,
     val noteErrorMessage: String? = null,
+    val events: List<GameEvent> = emptyList(),
+    val isLoadingEvents: Boolean = false,
+    val eventsErrorMessage: String? = null,
 )
 
 sealed interface TodayAction {
     data object Refresh : TodayAction
     data object RefreshNote : TodayAction
+    data object RefreshEvents : TodayAction
     data object SyncWiki : TodayAction
     data object Login : TodayAction
     data object OpenAccountManage : TodayAction

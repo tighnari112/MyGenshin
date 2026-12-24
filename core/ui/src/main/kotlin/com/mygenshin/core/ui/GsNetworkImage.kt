@@ -21,7 +21,11 @@ const val GS_ICON_CDN_BASE = "https://gi.yatta.moe/assets/UI/"
 fun gsIconUrl(icon: String): String {
     if (icon.isBlank()) return ""
     if (icon.startsWith("http://") || icon.startsWith("https://")) return icon
-    return "$GS_ICON_CDN_BASE${icon.removeSuffix(".png")}.png"
+    val clean = icon.removeSuffix(".png")
+    if (clean.startsWith("UI_RelicIcon_")) {
+        return "${GS_ICON_CDN_BASE}reliquary/$clean.png"
+    }
+    return "$GS_ICON_CDN_BASE$clean.png"
 }
 
 @Composable

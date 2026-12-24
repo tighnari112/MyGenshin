@@ -22,6 +22,7 @@ interface WikiRepository {
     suspend fun getArtifactDetail(id: Int, forceRefresh: Boolean = false): Result<WikiArtifactDetail>
     suspend fun getStatCurves(kind: String): StatCurveTable?
     suspend fun getMaterialsByIds(ids: Collection<Int>): Map<Int, WikiMaterial>
+    suspend fun fetchGameEvents(forceRefresh: Boolean = false): Result<List<GameEvent>>
 }
 
 interface BuildPlanRepository {

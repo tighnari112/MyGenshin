@@ -6,6 +6,7 @@ import com.mygenshin.core.model.CharacterTalent
 import com.mygenshin.core.model.DailyDomain
 import com.mygenshin.core.model.DayOfWeekKey
 import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.GameEvent
 import com.mygenshin.core.model.GenshinTextFormatter
 import com.mygenshin.core.model.PromoteTier
 import com.mygenshin.core.model.Rarity
@@ -459,9 +460,50 @@ class YattaApiClient(
     private fun JsonObject.longOrDefault(key: String, default: Long): Long =
         (this[key] as? JsonPrimitive)?.longOrNull ?: default
 
+    suspend fun fetchGameEvents(): List<GameEvent> = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url(URL_CN_ANNOUNCEMENTS)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36")
+            .build()
+        val bodyText = httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("活动公告接口 HTTP ${resp.code}")
+            resp.body?.string().orEmpty()
+        }
+        val root = json.parseToJsonElement(bodyText).jsonObject
+        val data = root["data"] as? JsonObject ?: return@withContext emptyList()
+        val groups = data["list"] as? JsonArray ?: return@withContext emptyList()
+        val activityGroup = groups
+            .mapNotNull { it as? JsonObject }
+            .firstOrNull { it.intOrDefault("type_id", 0) == 1 }
+            ?: return@withContext emptyList()
+        val items = activityGroup["list"] as? JsonArray ?: return@withContext emptyList()
+        items.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val annId = obj.intOrDefault("ann_id", 0)
+            val title = obj.stringOrEmpty("title").trim()
+            if (annId == 0 || title.isBlank()) return@mapNotNull null
+            val subtitle = obj.stringOrEmpty("subtitle").trim()
+            val tagLabel = obj.stringOrEmpty("tag_label").trim()
+            val isWish = title.contains("祈愿") || subtitle.contains("祈愿") || subtitle.contains("概率UP")
+            GameEvent(
+                annId = annId,
+                title = title,
+                subtitle = subtitle,
+                bannerUrl = obj.stringOrEmpty("banner").trim(),
+                startTime = obj.stringOrEmpty("start_time").trim(),
+                endTime = obj.stringOrEmpty("end_time").trim(),
+                tagLabel = tagLabel,
+                isWishBanner = isWish,
+            )
+        }
+    }
+
     companion object {
         private const val BASE_CHS = "https://gi.yatta.moe/api/v2/chs"
         private const val BASE_STATIC = "https://gi.yatta.moe/api/v2/static"
+        private const val URL_CN_ANNOUNCEMENTS =
+            "https://hk4e-api.mihoyo.com/common/hk4e_cn/announcement/api/getAnnList" +
+                "?game=hk4e&game_biz=hk4e_cn&lang=zh-cn&bundle_id=hk4e_cn&platform=pc&region=cn_gf01&level=55&uid=100000000"
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

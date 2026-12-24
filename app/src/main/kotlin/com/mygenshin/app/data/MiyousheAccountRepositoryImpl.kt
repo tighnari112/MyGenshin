@@ -34,9 +34,22 @@ class MiyousheAccountRepositoryImpl(
     override suspend fun pollQrLogin(session: QrLoginSession): QrLoginPollResult =
         apiClient.queryQrCode(session)
 
-    override suspend fun completeQrLogin(accountId: String, gameToken: String): Result<MiyousheAccount> =
+    override suspend fun completeQrLogin(
+        accountId: String,
+        gameToken: String,
+        stoken: String,
+        mid: String,
+    ): Result<MiyousheAccount> =
         runCatching {
-            val credentials = apiClient.exchangeGameTokenForCredentials(accountId, gameToken)
+            val credentials = if (stoken.isNotBlank()) {
+                apiClient.exchangeSTokenForCredentials(
+                    accountId = accountId,
+                    stoken = stoken,
+                    mid = mid,
+                )
+            } else {
+                apiClient.exchangeGameTokenForCredentials(accountId, gameToken)
+            }
             bindAndPersistAccount(credentials)
         }
 

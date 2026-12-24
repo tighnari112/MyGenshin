@@ -161,6 +161,7 @@ fun BoxScreen(
                         actionText = "去登录",
                         onAction = { onAction(BoxAction.Login) },
                     )
+                    Spacer(Modifier.height(12.dp))
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center,
@@ -314,9 +315,9 @@ private fun BoxSyncNoticeCard(
                     color = colorScheme.onSurfaceVariantSummary,
                 )
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (verificationRequired) {

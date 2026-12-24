@@ -105,6 +105,8 @@ class AccountLoginViewModel(
                         val completeResult = accountRepository.completeQrLogin(
                             accountId = result.accountId,
                             gameToken = result.gameToken,
+                            stoken = result.stoken,
+                            mid = result.mid,
                         )
                         completeResult.onSuccess {
                             _uiState.update { it.copy(loginSucceeded = true, errorMessage = null) }
