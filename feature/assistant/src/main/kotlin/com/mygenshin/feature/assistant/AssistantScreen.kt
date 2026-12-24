@@ -2,7 +2,6 @@ package com.mygenshin.feature.assistant
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -15,8 +14,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -110,109 +114,115 @@ fun AssistantScreen(
         }
     }
 
-    val topBackdrop = rememberGsBackdrop()
+    val backdrop = rememberGsBackdrop()
+    val density = LocalDensity.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val topContentPadding = statusBarTop + gsTopBarCollapsedHeight()
+    var inputBarHeightPx by remember { mutableIntStateOf(0) }
+    val bottomListPadding = if (inputBarHeightPx > 0) {
+        with(density) { inputBarHeightPx.toDp() } + spacing.sm
+    } else {
+        contentPadding.calculateBottomPadding() + 120.dp
+    }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colorScheme.surface),
     ) {
-        Box(
+        LazyColumn(
+            state = listState,
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxSize()
+                .gsBackdropSource(backdrop)
+                .background(colorScheme.surface)
+                .overScrollVertical(),
+            contentPadding = PaddingValues(
+                top = topContentPadding + spacing.xs,
+                bottom = bottomListPadding,
+            ),
         ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .gsBackdropSource(topBackdrop)
-                    .background(colorScheme.surface)
-                    .overScrollVertical(),
-                contentPadding = PaddingValues(
-                    top = topContentPadding + spacing.xs,
-                    bottom = spacing.lg,
-                ),
-            ) {
-                if (state.activeConfig == null) {
-                    item(key = "ai_config_banner") {
-                        AiConfigBanner(onOpenAiSettings = onOpenAiSettings)
-                    }
-                }
-                if (showEmptyState) {
-                    item(key = "quick_scenarios") {
-                        QuickScenarioGrid(onAction = onAction)
-                    }
-                }
-                items(
-                    items = state.messages,
-                    key = { message -> message.id },
-                ) { message ->
-                    when (message.role) {
-                        AiMessageRole.USER -> UserMessageBubble(message = message)
-                        AiMessageRole.ASSISTANT -> AssistantMessageCard(
-                            message = message,
-                            wikiCharacters = state.wikiCharacters,
-                            savedTeamKeys = state.savedTeamKeys,
-                            onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
-                            onRegenerate = { onAction(AssistantAction.Regenerate) },
-                            onOpenCharacterDetail = onOpenCharacterDetail,
-                        )
-                        AiMessageRole.SYSTEM -> Unit
-                    }
-                }
-                if (state.isStreaming) {
-                    item(key = "streaming_message") {
-                        StreamingMessageCard(
-                            content = state.streamingText,
-                            traces = state.streamingTraces,
-                            wikiCharacters = state.wikiCharacters,
-                            savedTeamKeys = state.savedTeamKeys,
-                            onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
-                            onOpenCharacterDetail = onOpenCharacterDetail,
-                        )
-                    }
-                }
-                if (errorMessage != null) {
-                    item(key = "assistant_error") {
-                        AssistantErrorCard(
-                            message = errorMessage,
-                            onDismiss = { onAction(AssistantAction.DismissError) },
-                        )
-                    }
+            if (state.activeConfig == null) {
+                item(key = "ai_config_banner") {
+                    AiConfigBanner(onOpenAiSettings = onOpenAiSettings)
                 }
             }
-            GsCollapsingTopBar(
-                title = "助手",
-                collapseFraction = 1f,
-                topBackdrop = topBackdrop,
-                alwaysCollapsed = true,
-                actions = {
-                    GsActionIcon(
-                        symbol = GsIcons.Add,
-                        contentDescription = "历史会话与新建对话",
-                        onClick = { onAction(AssistantAction.OpenHistorySheet) },
+            if (showEmptyState) {
+                item(key = "quick_scenarios") {
+                    QuickScenarioGrid(onAction = onAction)
+                }
+            }
+            items(
+                items = state.messages,
+                key = { message -> message.id },
+            ) { message ->
+                when (message.role) {
+                    AiMessageRole.USER -> UserMessageBubble(message = message)
+                    AiMessageRole.ASSISTANT -> AssistantMessageCard(
+                        message = message,
+                        wikiCharacters = state.wikiCharacters,
+                        savedTeamKeys = state.savedTeamKeys,
+                        onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
+                        onRegenerate = { onAction(AssistantAction.Regenerate) },
+                        onOpenCharacterDetail = onOpenCharacterDetail,
                     )
-                    GsActionIcon(
-                        symbol = GsIcons.Bookmark,
-                        contentDescription = "配队收藏",
-                        onClick = { onAction(AssistantAction.OpenSavedTeamsSheet) },
+                    AiMessageRole.SYSTEM -> Unit
+                }
+            }
+            if (state.isStreaming) {
+                item(key = "streaming_message") {
+                    StreamingMessageCard(
+                        content = state.streamingText,
+                        traces = state.streamingTraces,
+                        wikiCharacters = state.wikiCharacters,
+                        savedTeamKeys = state.savedTeamKeys,
+                        onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
+                        onOpenCharacterDetail = onOpenCharacterDetail,
                     )
-                    GsActionIcon(
-                        symbol = GsIcons.Settings,
-                        contentDescription = "AI 设置",
-                        onClick = onOpenAiSettings,
+                }
+            }
+            if (errorMessage != null) {
+                item(key = "assistant_error") {
+                    AssistantErrorCard(
+                        message = errorMessage,
+                        onDismiss = { onAction(AssistantAction.DismissError) },
                     )
-                },
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
+                }
+            }
         }
+        GsCollapsingTopBar(
+            title = "助手",
+            collapseFraction = 1f,
+            topBackdrop = backdrop,
+            alwaysCollapsed = true,
+            actions = {
+                GsActionIcon(
+                    symbol = GsIcons.Add,
+                    contentDescription = "历史会话与新建对话",
+                    onClick = { onAction(AssistantAction.OpenHistorySheet) },
+                )
+                GsActionIcon(
+                    symbol = GsIcons.Bookmark,
+                    contentDescription = "配队收藏",
+                    onClick = { onAction(AssistantAction.OpenSavedTeamsSheet) },
+                )
+                GsActionIcon(
+                    symbol = GsIcons.Settings,
+                    contentDescription = "AI 设置",
+                    onClick = onOpenAiSettings,
+                )
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
         AssistantInputBar(
             state = state,
             onAction = onAction,
+            backdrop = backdrop,
             contentPadding = contentPadding,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .onSizeChanged { inputBarHeightPx = it.height },
         )
     }
 

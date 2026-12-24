@@ -304,6 +304,7 @@ private fun QrLoginCard(
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
+                                    .squircleClip(GsTheme.shapes.cardInner)
                                     .squircleBackground(
                                         color = MiuixTheme.colorScheme.surface.copy(alpha = 0.86f),
                                         cornerRadius = GsTheme.shapes.cardInner,

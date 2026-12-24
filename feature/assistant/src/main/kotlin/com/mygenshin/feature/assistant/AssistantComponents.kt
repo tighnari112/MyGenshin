@@ -1,6 +1,6 @@
 package com.mygenshin.feature.assistant
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +41,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.mygenshin.core.designsystem.effect.GsBackdrop
+import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.model.AiChatMessage
@@ -65,9 +68,11 @@ import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -76,25 +81,29 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun AiConfigBanner(onOpenAiSettings: () -> Unit) {
     val colorScheme = MiuixTheme.colorScheme
     GsCard {
-        Text(
-            text = "尚未配置 AI 服务商",
-            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-            color = colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(GsTheme.spacing.xxs))
-        Text(
-            text = "前往「我的 → AI 服务商配置」填入 API Key 即可使用（本机加密存储）。",
-            style = MiuixTheme.textStyles.body2,
-            color = colorScheme.onSurfaceVariantSummary,
-        )
-        Spacer(Modifier.height(GsTheme.spacing.md))
-        Box(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.CenterEnd,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "尚未配置 AI 服务商",
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    color = colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "填入 API Key 即可对话，本机加密存储",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = colorScheme.onSurfaceVariantSummary,
+                )
+            }
             TextButton(
-                text = "去配置 AI 服务商",
+                text = "去配置",
                 onClick = onOpenAiSettings,
+                minHeight = 36.dp,
+                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }
@@ -597,6 +606,7 @@ private fun CollapsibleToolSteps(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .squircleClip(GsTheme.shapes.cardInner)
             .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .clickable { expanded = !expanded }
             .padding(horizontal = spacing.sm + 2.dp, vertical = spacing.sm),
@@ -670,8 +680,9 @@ internal fun AssistantErrorCard(
             Text(
                 text = "关闭",
                 modifier = Modifier
+                    .squircleClip(GsTheme.shapes.tag)
                     .clickable(onClick = onDismiss)
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 style = MiuixTheme.textStyles.footnote1,
                 color = colorScheme.primary,
                 maxLines = 1,
@@ -684,13 +695,16 @@ internal fun AssistantErrorCard(
 internal fun AssistantInputBar(
     state: AssistantUiState,
     onAction: (AssistantAction) -> Unit,
+    backdrop: GsBackdrop,
     contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
     val density = LocalDensity.current
     val hasInput = state.input.isNotBlank()
     val actionCorner = 18.dp
+    val glassShape = RoundedCornerShape(actionCorner)
     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val barBottom = contentPadding.calculateBottomPadding()
     val effectiveBottomPadding = maxOf(imeBottom, barBottom)
@@ -701,9 +715,8 @@ internal fun AssistantInputBar(
         50.dp
     }
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .background(colorScheme.surface)
             .padding(bottom = effectiveBottomPadding),
     ) {
         ContextChipRow(state = state, onAction = onAction)
@@ -714,11 +727,16 @@ internal fun AssistantInputBar(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
-            TextField(
-                value = state.input,
-                onValueChange = { onAction(AssistantAction.UpdateInput(it)) },
+            Box(
                 modifier = Modifier
                     .weight(1f)
+                    .gsFrostedSurface(backdrop, glassShape)
+                    .border(
+                        width = 0.75.dp,
+                        color = colorScheme.outline.copy(alpha = 0.45f),
+                        shape = glassShape,
+                    )
+                    .squircleClip(actionCorner)
                     .onSizeChanged { size ->
                         if (singleLineInputHeightPx == 0 || !state.input.contains('\n') && size.height < singleLineInputHeightPx) {
                             singleLineInputHeightPx = size.height
@@ -726,17 +744,23 @@ internal fun AssistantInputBar(
                             singleLineInputHeightPx = size.height
                         }
                     },
-                insideMargin = DpSize(16.dp, 13.dp),
-                cornerRadius = actionCorner,
-                label = "问问配队、养成或机制…",
-                useLabelAsPlaceholder = true,
-                singleLine = false,
-                maxLines = 4,
-            )
-            val buttonBg = when {
-                state.isStreaming -> colorScheme.errorContainer
-                hasInput -> colorScheme.primary
-                else -> colorScheme.surfaceContainerHigh
+            ) {
+                TextField(
+                    value = state.input,
+                    onValueChange = { onAction(AssistantAction.UpdateInput(it)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = DpSize(16.dp, 13.dp),
+                    colors = TextFieldDefaults.textFieldColors(
+                        backgroundColor = Color.Transparent,
+                        labelColor = colorScheme.onSurfaceVariantSummary,
+                        borderColor = colorScheme.primary,
+                    ),
+                    cornerRadius = actionCorner,
+                    label = "问问配队、养成或机制…",
+                    useLabelAsPlaceholder = true,
+                    singleLine = false,
+                    maxLines = 4,
+                )
             }
             val buttonFg = when {
                 state.isStreaming -> colorScheme.onErrorContainer
@@ -747,16 +771,22 @@ internal fun AssistantInputBar(
                 modifier = Modifier
                     .height(sendButtonHeight)
                     .widthIn(min = 72.dp)
-                    .squircleBackground(buttonBg, actionCorner)
                     .then(
-                        if (!state.isStreaming && !hasInput) {
-                            Modifier.squircleBorder(
-                                width = 1.dp,
-                                color = colorScheme.outline.copy(alpha = 0.5f),
-                                cornerRadius = actionCorner,
-                            )
-                        } else {
-                            Modifier
+                        when {
+                            state.isStreaming -> Modifier
+                                .squircleClip(actionCorner)
+                                .squircleBackground(colorScheme.errorContainer, actionCorner)
+                            hasInput -> Modifier
+                                .squircleClip(actionCorner)
+                                .squircleBackground(colorScheme.primary, actionCorner)
+                            else -> Modifier
+                                .gsFrostedSurface(backdrop, glassShape)
+                                .border(
+                                    width = 0.75.dp,
+                                    color = colorScheme.outline.copy(alpha = 0.45f),
+                                    shape = glassShape,
+                                )
+                                .squircleClip(actionCorner)
                         },
                     )
                     .clickable(enabled = state.isStreaming || hasInput) {
@@ -922,6 +952,7 @@ private fun HistorySessionRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .squircleClip(GsTheme.shapes.cardInner)
             .squircleBackground(
                 color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainer,
                 cornerRadius = GsTheme.shapes.cardInner,
@@ -968,6 +999,7 @@ private fun HistorySessionRow(
             Text(
                 text = "删除",
                 modifier = Modifier
+                    .squircleClip(GsTheme.shapes.tag)
                     .clickable(onClick = onDelete)
                     .padding(horizontal = spacing.sm, vertical = spacing.xs),
                 style = MiuixTheme.textStyles.footnote2,

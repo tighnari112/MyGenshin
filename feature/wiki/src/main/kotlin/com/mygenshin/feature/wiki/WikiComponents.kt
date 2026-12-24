@@ -187,6 +187,7 @@ internal fun StepButton(
     Box(
         modifier = modifier
             .size(36.dp)
+            .squircleClip(GsTheme.shapes.chip)
             .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.chip)
             .squircleBorder(
                 width = 1.dp,

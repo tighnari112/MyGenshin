@@ -51,15 +51,14 @@ fun GsAvatar(
         GsAvatarSize.Large -> shapes.avatarLarge
     }
     Box(
-        modifier = modifier
-            .size(size.size)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        modifier = modifier.size(size.size),
     ) {
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .squircleClip(cornerRadius = radius)
-                .background(colors.rarity(rarity).brush()),
+                .background(colors.rarity(rarity).brush())
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             if (image != null) {

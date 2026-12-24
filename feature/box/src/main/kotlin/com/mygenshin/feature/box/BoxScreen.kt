@@ -63,6 +63,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -286,36 +287,32 @@ private fun BoxSyncNoticeCard(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     GsCard {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = if (verificationRequired) "需要完成米游社安全验证" else "同步角色时遇到问题",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                color = colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = message ?: if (verificationRequired) {
-                    "点击下方按钮在应用内手动完成极验安全验证，通过后将自动同步角色"
-                } else {
-                    "请稍后重试"
-                },
-                style = MiuixTheme.textStyles.body2,
-                color = colorScheme.onSurfaceVariantSummary,
-            )
-            if (hasCachedCharacters) {
+        if (verificationRequired) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "需要完成米游社安全验证",
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    color = colorScheme.onSurface,
+                )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "已保留上次同步的角色列表",
-                    style = MiuixTheme.textStyles.footnote2,
+                    text = message ?: "点击下方按钮在应用内手动完成极验安全验证，通过后将自动同步角色",
+                    style = MiuixTheme.textStyles.body2,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (verificationRequired) {
+                if (hasCachedCharacters) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "已保留上次同步的角色列表",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     TextButton(
                         text = "完成安全验证",
                         onClick = onStartVerification,
@@ -326,13 +323,34 @@ private fun BoxSyncNoticeCard(
                         onClick = onRetry,
                         colors = ButtonDefaults.textButtonColors(),
                     )
-                } else {
-                    TextButton(
-                        text = "重试",
-                        onClick = onRetry,
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "同步角色时遇到问题",
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                        color = colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = message ?: if (hasCachedCharacters) "已保留上次缓存，请稍后重试" else "请稍后重试",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
+                TextButton(
+                    text = "重试",
+                    onClick = onRetry,
+                    minHeight = 36.dp,
+                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
             }
         }
     }
@@ -480,6 +498,7 @@ private fun BoxCharacterCard(
     val colors = GsTheme.colors
     Column(
         modifier = modifier
+            .squircleClip(shapes.card)
             .squircleBackground(colorScheme.surfaceContainer, shapes.card)
             .squircleBorder(width = 1.dp, color = colorScheme.outline, cornerRadius = shapes.card)
             .clickable(onClick = onClick)

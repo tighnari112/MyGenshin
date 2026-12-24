@@ -42,6 +42,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -280,6 +281,7 @@ private fun GameRoleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .squircleClip(GsTheme.shapes.cardInner)
             .clickable(onClick = onClick)
             .padding(vertical = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,

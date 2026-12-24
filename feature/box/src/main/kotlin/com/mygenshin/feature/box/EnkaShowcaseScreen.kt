@@ -72,8 +72,11 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -277,6 +280,7 @@ private fun EnkaSavedProfileChip(
     Row(
         modifier = Modifier
             .height(36.dp)
+            .squircleClip(shapes.chip)
             .squircleBackground(
                 color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
                 cornerRadius = shapes.chip,
@@ -301,6 +305,7 @@ private fun EnkaSavedProfileChip(
         Box(
             modifier = Modifier
                 .size(32.dp)
+                .clip(CircleShape)
                 .clickable(onClick = onDelete),
             contentAlignment = Alignment.Center,
         ) {
@@ -429,6 +434,7 @@ private fun EnkaCharacterSelector(
                 Column(
                     modifier = Modifier
                         .width(76.dp)
+                        .squircleClip(shapes.chip)
                         .squircleBackground(
                             color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainer,
                             cornerRadius = shapes.chip,

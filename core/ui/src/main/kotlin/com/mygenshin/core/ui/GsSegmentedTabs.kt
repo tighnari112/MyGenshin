@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -50,6 +51,7 @@ fun GsSegmentedTabs(
                 modifier = Modifier
                     .weight(1f)
                     .height(38.dp)
+                    .squircleClip(11.dp)
                     .then(
                         if (selected) {
                             Modifier.squircleBackground(

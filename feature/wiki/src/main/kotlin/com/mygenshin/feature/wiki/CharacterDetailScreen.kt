@@ -101,6 +101,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val CharacterDetailTabs = listOf("概览", "天赋", "命座", "材料")
@@ -327,6 +328,7 @@ private fun CharacterDetailTabBar(
             Box(
                 modifier = Modifier
                     .height(38.dp)
+                    .squircleClip(shapes.chip)
                     .squircleBackground(
                         color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
                         cornerRadius = shapes.chip,

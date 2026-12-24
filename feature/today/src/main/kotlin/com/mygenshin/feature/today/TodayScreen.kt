@@ -190,24 +190,32 @@ fun TodayScreen(
             if (state.noteErrorMessage != null) {
                 item(key = "resin_error") {
                     GsCard {
-                        Text(
-                            text = "实时便笺同步失败",
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.height(GsTheme.spacing.xs))
-                        Text(
-                            text = state.noteErrorMessage,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.error,
-                        )
-                        Spacer(Modifier.height(GsTheme.spacing.md))
-                        TextButton(
-                            text = "重试",
-                            onClick = { onAction(TodayAction.RefreshNote) },
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "实时便笺同步失败",
+                                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = state.noteErrorMessage,
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = MiuixTheme.colorScheme.error,
+                                )
+                            }
+                            TextButton(
+                                text = "重试",
+                                onClick = { onAction(TodayAction.RefreshNote) },
+                                minHeight = 36.dp,
+                                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                            )
+                        }
                     }
                 }
             }
@@ -215,22 +223,29 @@ fun TodayScreen(
             if (note == null) {
                 item(key = "resin_loading") {
                     GsCard {
-                        Text(
-                            text = if (state.isRefreshingNote) {
-                                "正在同步实时便笺…"
-                            } else {
-                                "暂无实时便笺缓存，点击刷新获取最新数据"
-                            },
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                        Spacer(Modifier.height(GsTheme.spacing.md))
-                        TextButton(
-                            text = "刷新便笺",
-                            onClick = { onAction(TodayAction.RefreshNote) },
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                        )
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (state.isRefreshingNote) {
+                                    "正在同步实时便笺…"
+                                } else {
+                                    "暂无实时便笺缓存"
+                                },
+                                modifier = Modifier.weight(1f),
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            TextButton(
+                                text = "刷新",
+                                onClick = { onAction(TodayAction.RefreshNote) },
+                                minHeight = 36.dp,
+                                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                            )
+                        }
                     }
                 }
             } else {
@@ -745,32 +760,36 @@ private fun TodayPlanMaterialsCard(
 
         if (!state.hasDomainData) {
             if (!state.isSyncing) {
-                Text(
-                    text = "未同步图鉴数据",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(spacing.xs))
-                Text(
-                    text = "同步后展示当日秘境与待刷材料",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                if (state.errorMessage != null) {
-                    Spacer(Modifier.height(spacing.xs))
-                    Text(
-                        text = state.errorMessage,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.error,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "未同步图鉴数据",
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = state.errorMessage ?: "同步后展示当日秘境与待刷材料",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = if (state.errorMessage != null) {
+                                MiuixTheme.colorScheme.error
+                            } else {
+                                MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            },
+                        )
+                    }
+                    TextButton(
+                        text = "同步",
+                        onClick = { onAction(TodayAction.SyncWiki) },
+                        minHeight = 36.dp,
+                        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
                     )
                 }
-                Spacer(Modifier.height(spacing.md))
-                TextButton(
-                    text = "同步图鉴数据",
-                    onClick = { onAction(TodayAction.SyncWiki) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
             }
         } else {
             val match = state.match
@@ -1074,6 +1093,7 @@ private fun DaySwitcherRow(
                 modifier = Modifier
                     .widthIn(min = 56.dp)
                     .height(48.dp)
+                    .squircleClip(GsTheme.shapes.chip)
                     .squircleBackground(
                         color = if (selected) {
                             MiuixTheme.colorScheme.primary
@@ -1127,6 +1147,7 @@ private fun MatchedMaterialRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .squircleClip(GsTheme.shapes.cardInner)
             .clickable(onClick = onClick)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

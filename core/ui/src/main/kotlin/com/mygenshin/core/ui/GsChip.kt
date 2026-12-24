@@ -12,6 +12,7 @@ import com.mygenshin.core.designsystem.theme.GsTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -30,6 +31,7 @@ fun GsChip(
     Box(
         modifier = modifier
             .height(36.dp)
+            .squircleClip(shapes.chip)
             .squircleBackground(
                 color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
                 cornerRadius = shapes.chip,

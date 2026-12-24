@@ -9,8 +9,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.mygenshin.core.designsystem.theme.GsTheme
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -33,6 +35,7 @@ fun GsSectionHeader(
                 text = actionText,
                 modifier = Modifier
                     .padding(end = 12.dp)
+                    .squircleClip(GsTheme.shapes.tag)
                     .clickable(onClick = onAction)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 style = MiuixTheme.textStyles.footnote1,

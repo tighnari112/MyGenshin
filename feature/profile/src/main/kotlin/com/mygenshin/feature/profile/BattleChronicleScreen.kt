@@ -136,24 +136,32 @@ fun BattleChronicleScreen(
                 if (state.errorMessage != null) {
                     item(key = "chronicle_error") {
                         GsCard {
-                            Text(
-                                text = "战绩数据同步失败",
-                                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                                color = MiuixTheme.colorScheme.onSurface,
-                            )
-                            Spacer(Modifier.height(spacing.xs))
-                            Text(
-                                text = state.errorMessage,
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.error,
-                            )
-                            Spacer(Modifier.height(spacing.md))
-                            TextButton(
-                                text = "重试",
-                                onClick = { onAction(BattleChronicleAction.Refresh) },
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
-                            )
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "战绩数据同步失败",
+                                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                                        color = MiuixTheme.colorScheme.onSurface,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = state.errorMessage,
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.error,
+                                    )
+                                }
+                                TextButton(
+                                    text = "重试",
+                                    onClick = { onAction(BattleChronicleAction.Refresh) },
+                                    minHeight = 36.dp,
+                                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                )
+                            }
                         }
                     }
                 }
@@ -257,30 +265,34 @@ private fun ChronicleNoticeCard(
 ) {
     val spacing = GsTheme.spacing
     val colorScheme = MiuixTheme.colorScheme
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.pageHorizontal)
             .padding(bottom = spacing.cardGap)
             .squircleBackground(colorScheme.errorContainer, GsTheme.shapes.card)
             .padding(spacing.cardInner),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = title,
-            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-            color = colorScheme.onErrorContainer,
-        )
-        Spacer(Modifier.height(spacing.xs))
-        Text(
-            text = message,
-            style = MiuixTheme.textStyles.body2,
-            color = colorScheme.onErrorContainer,
-        )
-        Spacer(Modifier.height(spacing.md))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                color = colorScheme.onErrorContainer,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = message,
+                style = MiuixTheme.textStyles.footnote1,
+                color = colorScheme.onErrorContainer,
+            )
+        }
         TextButton(
             text = actionText,
             onClick = onAction,
-            modifier = Modifier.fillMaxWidth(),
+            minHeight = 36.dp,
+            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             colors = ButtonDefaults.textButtonColorsPrimary(),
         )
     }

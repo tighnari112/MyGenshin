@@ -71,6 +71,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -531,6 +532,7 @@ private fun CharacterGridCard(
     val colors = GsTheme.colors
     Column(
         modifier = modifier
+            .squircleClip(shapes.card)
             .squircleBackground(colorScheme.surfaceContainer, shapes.card)
             .squircleBorder(
                 width = if (selected) 1.5.dp else 1.dp,
@@ -637,6 +639,7 @@ private fun WeaponGridCard(
     val colors = GsTheme.colors
     Column(
         modifier = modifier
+            .squircleClip(shapes.card)
             .squircleBackground(colorScheme.surfaceContainer, shapes.card)
             .squircleBorder(
                 width = if (selected) 1.5.dp else 1.dp,
