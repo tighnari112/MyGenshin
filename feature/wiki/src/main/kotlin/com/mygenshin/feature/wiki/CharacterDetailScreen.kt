@@ -3,6 +3,8 @@ package com.mygenshin.feature.wiki
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +33,7 @@ import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.BuildPlanCalculator
 import com.mygenshin.core.model.BuildPlanRepository
 import com.mygenshin.core.model.CharacterConstellation
@@ -38,6 +41,10 @@ import com.mygenshin.core.model.CharacterTalent
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.GenshinStatCalculator
 import com.mygenshin.core.model.GenshinTextFormatter
+import com.mygenshin.core.model.OwnedArtifact
+import com.mygenshin.core.model.OwnedCharacter
+import com.mygenshin.core.model.OwnedWeapon
+import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.PromoteTier
 import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.model.TalentLevelData
@@ -56,6 +63,7 @@ import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.TabRow
@@ -66,6 +74,7 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val CharacterDetailTabs = listOf("概览", "天赋", "命座", "材料")
+private const val OwnedCharacterDetailTabLabel = "我的练度"
 
 @Composable
 fun CharacterDetailRoute(
@@ -75,6 +84,8 @@ fun CharacterDetailRoute(
     themeConfig: GsThemeConfig,
     onBack: () -> Unit,
     initialTab: Int = 0,
+    accountRepository: AccountRepository? = null,
+    playerDataRepository: PlayerDataRepository? = null,
 ) {
     val viewModel: CharacterDetailViewModel = viewModel(
         key = "character-detail-$characterId-$initialTab",
@@ -83,6 +94,8 @@ fun CharacterDetailRoute(
             wikiRepository = wikiRepository,
             buildPlanRepository = buildPlanRepository,
             initialTab = initialTab,
+            accountRepository = accountRepository,
+            playerDataRepository = playerDataRepository,
         ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -107,6 +120,12 @@ fun CharacterDetailScreen(
     onAction: (CharacterDetailAction) -> Unit,
 ) {
     val detail = state.detail
+    val tabs = if (state.ownedCharacter != null) {
+        CharacterDetailTabs + OwnedCharacterDetailTabLabel
+    } else {
+        CharacterDetailTabs
+    }
+    val selectedTab = state.selectedTab.coerceIn(0, tabs.lastIndex)
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = detail?.summary?.name ?: "角色详情",
@@ -160,19 +179,20 @@ fun CharacterDetailScreen(
                     item(key = "character_tabs") {
                         Box(modifier = Modifier.padding(horizontal = 12.dp)) {
                             TabRow(
-                                tabs = CharacterDetailTabs,
-                                selectedTabIndex = state.selectedTab,
+                                tabs = tabs,
+                                selectedTabIndex = selectedTab,
                                 onTabSelected = { index ->
                                     onAction(CharacterDetailAction.SelectTab(index))
                                 },
                             )
                         }
                     }
-                    when (state.selectedTab) {
+                    when (selectedTab) {
                         0 -> characterOverviewItems(detail, state, onAction)
                         1 -> characterTalentItems(detail, state, onAction)
                         2 -> characterConstellationItems(detail)
-                        else -> characterMaterialItems(detail, state, onAction)
+                        3 -> characterMaterialItems(detail, state, onAction)
+                        else -> characterOwnedProgressionItems(state, onAction)
                     }
                 }
 
@@ -679,6 +699,391 @@ private fun LazyListScope.characterMaterialItems(
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+private fun LazyListScope.characterOwnedProgressionItems(
+    state: CharacterDetailUiState,
+    onAction: (CharacterDetailAction) -> Unit,
+) {
+    val owned = state.ownedCharacter ?: return
+    item(key = "owned_overview") {
+        OwnedOverviewCard(owned = owned, state = state, onAction = onAction)
+    }
+    item(key = "owned_weapon") {
+        OwnedWeaponCard(weapon = owned.weapon, owned = owned, state = state)
+    }
+    if (owned.artifacts.isEmpty()) {
+        item(key = "owned_artifacts_empty") {
+            GsCard {
+                CardSubtitle("圣遗物")
+                Spacer(modifier = Modifier.height(8.dp))
+                if (state.ownedDetailLoading) {
+                    InfiniteProgressIndicator(Modifier.fillMaxWidth())
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "正在同步圣遗物数据…",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                } else {
+                    Text(
+                        text = if (owned.hasFullDetail) {
+                            "未检测到已装备的圣遗物"
+                        } else {
+                            "尚未同步圣遗物，点击「刷新练度」获取完整 5 部位数据"
+                        },
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        }
+    } else {
+        items(
+            items = owned.artifacts.sortedBy { it.pos },
+            key = { artifact -> "owned_artifact_${artifact.pos}_${artifact.id}" },
+        ) { artifact ->
+            OwnedArtifactCard(artifact = artifact)
+        }
+    }
+    item(key = "owned_plan_action") {
+        GsCard {
+            if (state.saveFeedback != null) {
+                Text(
+                    text = state.saveFeedback,
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.primary,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                TextButton(
+                    text = "按当前等级加入养成计划",
+                    onClick = { onAction(CharacterDetailAction.OpenPlanSheetFromOwned) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+            Text(
+                text = "将以当前 Lv.${owned.level} 与已同步的技能等级预填养成计划。",
+                modifier = Modifier.fillMaxWidth(),
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OwnedOverviewCard(
+    owned: OwnedCharacter,
+    state: CharacterDetailUiState,
+    onAction: (CharacterDetailAction) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    GsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CardSubtitle("实装面板", Modifier.weight(1f))
+            TextButton(
+                text = if (state.ownedDetailLoading) "同步中…" else "刷新练度",
+                onClick = { onAction(CharacterDetailAction.RefreshOwnedDetail) },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+        if (state.ownedDetailLoading) {
+            Spacer(modifier = Modifier.height(4.dp))
+            InfiniteProgressIndicator(Modifier.fillMaxWidth())
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            StatTile(
+                label = "等级",
+                value = "Lv.${owned.level}",
+                modifier = Modifier.weight(1f),
+            )
+            StatTile(
+                label = "命座",
+                value = "C${owned.activedConstellationNum}",
+                modifier = Modifier.weight(1f),
+            )
+            StatTile(
+                label = "好感度",
+                value = "Lv.${owned.fetter}",
+                modifier = Modifier.weight(1f),
+            )
+        }
+        if (owned.skills.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            CardSubtitle("技能等级")
+            Spacer(modifier = Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                owned.skills.forEach { skill ->
+                    OwnedValueTag(text = "${skill.name} Lv.${skill.level}")
+                }
+            }
+        } else {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = if (owned.hasFullDetail) {
+                    "暂无技能等级数据"
+                } else {
+                    "尚未同步详细面板，点击「刷新练度」获取武器、圣遗物与技能等级"
+                },
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        if (state.ownedDetailError != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = state.ownedDetailError,
+                style = MiuixTheme.textStyles.body2,
+                color = colorScheme.error,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OwnedValueTag(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    Box(
+        modifier = modifier
+            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = GsTheme.typography.numberCaption,
+            color = colorScheme.onSurfaceContainer,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun OwnedWeaponCard(
+    weapon: OwnedWeapon?,
+    owned: OwnedCharacter,
+    state: CharacterDetailUiState,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    GsCard {
+        CardSubtitle("当前武器")
+        Spacer(modifier = Modifier.height(8.dp))
+        if (weapon != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MaterialIconBox(
+                    icon = weapon.icon,
+                    contentDescription = weapon.name,
+                    rarity = weapon.rarity,
+                    size = 56.dp,
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp),
+                ) {
+                    Text(
+                        text = weapon.name,
+                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OwnedValueTag(text = "Lv.${weapon.level}")
+                        OwnedValueTag(text = "R${weapon.affixLevel}")
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "${weapon.rarity.stars}★ · ${weapon.weaponType.displayName}",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (weapon.mainStatLabel.isNotBlank() || weapon.mainStatValue.isNotBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                OwnedPropRow(
+                    label = buildString {
+                        append("主属性")
+                        if (weapon.mainStatLabel.isNotBlank()) append(" · ${weapon.mainStatLabel}")
+                    },
+                    value = weapon.mainStatValue.ifBlank { "—" },
+                )
+            }
+            if (weapon.subStatLabel.isNotBlank() || weapon.subStatValue.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                OwnedPropRow(
+                    label = buildString {
+                        append("副属性")
+                        if (weapon.subStatLabel.isNotBlank()) append(" · ${weapon.subStatLabel}")
+                    },
+                    value = weapon.subStatValue.ifBlank { "—" },
+                )
+            }
+        } else if (state.ownedDetailLoading) {
+            InfiniteProgressIndicator(Modifier.fillMaxWidth())
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "正在同步武器数据…",
+                style = MiuixTheme.textStyles.body2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+        } else {
+            Text(
+                text = if (owned.hasFullDetail) {
+                    "未检测到已装备武器"
+                } else {
+                    "尚未同步武器信息，点击「刷新练度」获取"
+                },
+                style = MiuixTheme.textStyles.body2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OwnedPropRow(
+    label: String,
+    value: String,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MiuixTheme.textStyles.body2,
+            color = colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = value,
+            style = GsTheme.typography.numberBody,
+            color = colorScheme.onSurface,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun OwnedArtifactCard(artifact: OwnedArtifact) {
+    val colorScheme = MiuixTheme.colorScheme
+    val slotName = ownedArtifactSlotName(artifact)
+    GsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MaterialIconBox(
+                icon = artifact.icon,
+                contentDescription = artifact.name.ifBlank { slotName },
+                rarity = artifact.rarity,
+                size = 48.dp,
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = slotName,
+                        modifier = Modifier.weight(1f),
+                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OwnedValueTag(text = "+${artifact.level}")
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = artifact.setName.ifBlank { artifact.name },
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        OwnedPropRow(
+            label = "主词条 · ${artifact.mainPropName.ifBlank { "未同步" }}",
+            value = artifact.mainPropValue.ifBlank { "—" },
+        )
+        if (artifact.subStats.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                artifact.subStats.forEach { subStat ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = subStat.propName.ifBlank { "副属性" },
+                            modifier = Modifier.weight(1f),
+                            style = MiuixTheme.textStyles.body2,
+                            color = colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = subStat.value,
+                            style = GsTheme.typography.numberBody,
+                            color = colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        } else {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "暂无副词条",
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
             )
         }
     }
