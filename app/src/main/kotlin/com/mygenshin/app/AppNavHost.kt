@@ -1,6 +1,10 @@
 package com.mygenshin.app
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -8,6 +12,7 @@ import androidx.navigation.toRoute
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.feature.profile.AccountLoginRoute
 import com.mygenshin.feature.profile.AccountManageRoute
+import com.mygenshin.feature.profile.AiSettingsRoute
 import com.mygenshin.feature.profile.BattleChronicleRoute
 import com.mygenshin.feature.profile.BuildPlanRoute
 import com.mygenshin.feature.profile.CatalogRoute
@@ -34,6 +39,9 @@ data object AccountManageDestination
 data object BattleChronicleDestination
 
 @Serializable
+data object AiSettingsDestination
+
+@Serializable
 data class CharacterDetailDestination(
     val characterId: String,
     val initialTab: Int = 0,
@@ -51,6 +59,9 @@ fun AppNavHost(
     onThemeConfigChange: (GsThemeConfig) -> Unit,
 ) {
     val navController = rememberNavController()
+    var pendingCharacterContext by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var requestedTab by remember { mutableStateOf<GsTab?>(null) }
+
     NavHost(
         navController = navController,
         startDestination = MainDestination,
@@ -60,11 +71,16 @@ fun AppNavHost(
                 container = container,
                 themeConfig = config,
                 onThemeConfigChange = onThemeConfigChange,
+                requestedTab = requestedTab,
+                onConsumeRequestedTab = { requestedTab = null },
+                pendingCharacterContext = pendingCharacterContext,
+                onConsumeCharacterContext = { pendingCharacterContext = null },
                 onOpenCatalog = { navController.navigate(CatalogDestination) },
                 onOpenBuildPlans = { navController.navigate(BuildPlansDestination) },
                 onOpenLogin = { navController.navigate(AccountLoginDestination) },
                 onOpenAccountManage = { navController.navigate(AccountManageDestination) },
                 onOpenBattleChronicle = { navController.navigate(BattleChronicleDestination) },
+                onOpenAiSettings = { navController.navigate(AiSettingsDestination) },
                 onOpenCharacter = { characterId, initialTab ->
                     navController.navigate(
                         CharacterDetailDestination(
@@ -119,6 +135,12 @@ fun AppNavHost(
                 onOpenLogin = { navController.navigate(AccountLoginDestination) },
             )
         }
+        composable<AiSettingsDestination> {
+            AiSettingsRoute(
+                aiConfigRepository = container.aiConfigRepository,
+                onBack = { navController.popBackStack() },
+            )
+        }
         composable<CharacterDetailDestination> { backStackEntry ->
             val route = backStackEntry.toRoute<CharacterDetailDestination>()
             CharacterDetailRoute(
@@ -130,6 +152,11 @@ fun AppNavHost(
                 initialTab = route.initialTab,
                 accountRepository = container.accountRepository,
                 playerDataRepository = container.playerDataRepository,
+                onAskAssistant = { characterId, characterName ->
+                    pendingCharacterContext = characterId to characterName
+                    requestedTab = GsTab.Assistant
+                    navController.popBackStack(MainDestination, inclusive = false)
+                },
             )
         }
         composable<WeaponDetailDestination> { backStackEntry ->

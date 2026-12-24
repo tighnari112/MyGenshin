@@ -3,6 +3,7 @@ package com.mygenshin.app
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,11 +49,16 @@ fun MainShell(
     container: AppContainer,
     themeConfig: GsThemeConfig,
     onThemeConfigChange: (GsThemeConfig) -> Unit,
+    requestedTab: GsTab?,
+    onConsumeRequestedTab: () -> Unit,
+    pendingCharacterContext: Pair<String, String>?,
+    onConsumeCharacterContext: () -> Unit,
     onOpenCatalog: () -> Unit,
     onOpenBuildPlans: () -> Unit,
     onOpenLogin: () -> Unit,
     onOpenAccountManage: () -> Unit,
     onOpenBattleChronicle: () -> Unit,
+    onOpenAiSettings: () -> Unit,
     onOpenCharacter: (characterId: String, initialTab: Int) -> Unit,
     onOpenWeapon: (Int) -> Unit,
 ) {
@@ -66,6 +72,13 @@ fun MainShell(
         }
     }
 
+    LaunchedEffect(requestedTab) {
+        if (requestedTab != null) {
+            current = requestedTab
+            onConsumeRequestedTab()
+        }
+    }
+
     val activePlanCountFlow = remember(container) {
         container.buildPlanRepository.observePlans().map { it.size }
     }
@@ -75,6 +88,9 @@ fun MainShell(
     val syncStatus by container.wikiRepository.syncStatus.collectAsStateWithLifecycle()
     val activeAccount by container.accountRepository.observeActiveAccount()
         .collectAsStateWithLifecycle(initialValue = null)
+    val activeAiConfig by container.aiConfigRepository.observeActiveConfig()
+        .collectAsStateWithLifecycle(initialValue = null)
+    val activeAiSummary = activeAiConfig?.let { "${it.name} · ${it.model}" } ?: "未配置"
 
     Scaffold(
         bottomBar = {
@@ -128,7 +144,16 @@ fun MainShell(
                         onOpenCharacter = { id -> onOpenCharacter(id, 0) },
                         onOpenWeapon = onOpenWeapon,
                     )
-                    GsTab.Assistant -> AssistantRoute(contentPadding = innerPadding)
+                    GsTab.Assistant -> AssistantRoute(
+                        aiConfigRepository = container.aiConfigRepository,
+                        aiChatRepository = container.aiChatRepository,
+                        wikiRepository = container.wikiRepository,
+                        contentPadding = innerPadding,
+                        pendingCharacterContext = pendingCharacterContext,
+                        onConsumeCharacterContext = onConsumeCharacterContext,
+                        onOpenAiSettings = onOpenAiSettings,
+                        onOpenCharacterDetail = { id -> onOpenCharacter(id, 0) },
+                    )
                     GsTab.Profile -> ProfileRoute(
                         contentPadding = innerPadding,
                         themeConfig = themeConfig,
@@ -147,6 +172,8 @@ fun MainShell(
                         onOpenAccountManage = onOpenAccountManage,
                         onOpenLogin = onOpenLogin,
                         onOpenBattleChronicle = onOpenBattleChronicle,
+                        activeAiSummary = activeAiSummary,
+                        onOpenAiSettings = onOpenAiSettings,
                     )
                 }
             }
