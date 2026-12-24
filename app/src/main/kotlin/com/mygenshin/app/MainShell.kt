@@ -6,22 +6,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mygenshin.core.designsystem.effect.gsBackdropSource
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
+import com.mygenshin.core.model.WikiSyncStatus
 import com.mygenshin.feature.assistant.AssistantRoute
 import com.mygenshin.feature.box.BoxRoute
 import com.mygenshin.feature.profile.ProfileRoute
 import com.mygenshin.feature.today.TodayRoute
 import com.mygenshin.feature.wiki.WikiRoute
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
@@ -40,18 +45,32 @@ enum class GsTab(val label: String, val symbol: VariableSymbol) {
 
 @Composable
 fun MainShell(
+    container: AppContainer,
     themeConfig: GsThemeConfig,
     onThemeConfigChange: (GsThemeConfig) -> Unit,
     onOpenCatalog: () -> Unit,
+    onOpenBuildPlans: () -> Unit,
+    onOpenCharacter: (String) -> Unit,
+    onOpenWeapon: (Int) -> Unit,
 ) {
     var current by rememberSaveable { mutableStateOf(GsTab.Today) }
     val stateHolder = rememberSaveableStateHolder()
     val backdrop = rememberGsBackdrop()
+    val coroutineScope = rememberCoroutineScope()
     val vectors = remember {
         GsTab.entries.associateWith { tab ->
             tab.symbol.toImageVector(weight = SymbolWeights.Medium)
         }
     }
+
+    val activePlanCountFlow = remember(container) {
+        container.buildPlanRepository.observePlans().map { it.size }
+    }
+    val activePlanCount by activePlanCountFlow.collectAsStateWithLifecycle(initialValue = 0)
+    val lastWikiSyncMillis by container.wikiRepository.observeLastSyncTimeMillis()
+        .collectAsStateWithLifecycle(initialValue = 0L)
+    val syncStatus by container.wikiRepository.syncStatus.collectAsStateWithLifecycle()
+
     Scaffold(
         bottomBar = {
             NavigationBar(
@@ -78,15 +97,37 @@ fun MainShell(
         ) {
             stateHolder.SaveableStateProvider(current.name) {
                 when (current) {
-                    GsTab.Today -> TodayRoute(contentPadding = innerPadding)
+                    GsTab.Today -> TodayRoute(
+                        wikiRepository = container.wikiRepository,
+                        buildPlanRepository = container.buildPlanRepository,
+                        contentPadding = innerPadding,
+                        onOpenWiki = { current = GsTab.Wiki },
+                        onOpenBuildPlans = onOpenBuildPlans,
+                        onOpenCharacter = onOpenCharacter,
+                        onOpenWeapon = onOpenWeapon,
+                    )
                     GsTab.Box -> BoxRoute(contentPadding = innerPadding)
-                    GsTab.Wiki -> WikiRoute(contentPadding = innerPadding)
+                    GsTab.Wiki -> WikiRoute(
+                        wikiRepository = container.wikiRepository,
+                        contentPadding = innerPadding,
+                        onOpenCharacter = onOpenCharacter,
+                        onOpenWeapon = onOpenWeapon,
+                    )
                     GsTab.Assistant -> AssistantRoute(contentPadding = innerPadding)
                     GsTab.Profile -> ProfileRoute(
                         contentPadding = innerPadding,
                         themeConfig = themeConfig,
                         onThemeConfigChange = onThemeConfigChange,
                         onOpenCatalog = onOpenCatalog,
+                        activePlanCount = activePlanCount,
+                        lastWikiSyncMillis = lastWikiSyncMillis,
+                        isWikiSyncing = syncStatus is WikiSyncStatus.Syncing,
+                        onOpenBuildPlans = onOpenBuildPlans,
+                        onSyncWiki = {
+                            coroutineScope.launch {
+                                container.wikiRepository.forceSyncMetadata()
+                            }
+                        },
                     )
                 }
             }

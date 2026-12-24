@@ -4,8 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
+import com.mygenshin.feature.profile.BuildPlanRoute
 import com.mygenshin.feature.profile.CatalogRoute
+import com.mygenshin.feature.wiki.CharacterDetailRoute
+import com.mygenshin.feature.wiki.WeaponDetailRoute
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -14,8 +18,23 @@ data object MainDestination
 @Serializable
 data object CatalogDestination
 
+@Serializable
+data object BuildPlansDestination
+
+@Serializable
+data class CharacterDetailDestination(
+    val characterId: String,
+    val initialTab: Int = 0,
+)
+
+@Serializable
+data class WeaponDetailDestination(
+    val weaponId: Int,
+)
+
 @Composable
 fun AppNavHost(
+    container: AppContainer,
     config: GsThemeConfig,
     onThemeConfigChange: (GsThemeConfig) -> Unit,
 ) {
@@ -26,15 +45,55 @@ fun AppNavHost(
     ) {
         composable<MainDestination> {
             MainShell(
+                container = container,
                 themeConfig = config,
                 onThemeConfigChange = onThemeConfigChange,
                 onOpenCatalog = { navController.navigate(CatalogDestination) },
+                onOpenBuildPlans = { navController.navigate(BuildPlansDestination) },
+                onOpenCharacter = { characterId ->
+                    navController.navigate(CharacterDetailDestination(characterId = characterId))
+                },
+                onOpenWeapon = { weaponId ->
+                    navController.navigate(WeaponDetailDestination(weaponId = weaponId))
+                },
             )
         }
         composable<CatalogDestination> {
             CatalogRoute(
                 themeConfig = config,
                 onThemeConfigChange = onThemeConfigChange,
+                onBack = { navController.popBackStack() },
+            )
+        }
+        composable<BuildPlansDestination> {
+            BuildPlanRoute(
+                buildPlanRepository = container.buildPlanRepository,
+                onBack = { navController.popBackStack() },
+                onOpenCharacter = { characterId ->
+                    navController.navigate(CharacterDetailDestination(characterId = characterId))
+                },
+                onOpenWeapon = { weaponId ->
+                    navController.navigate(WeaponDetailDestination(weaponId = weaponId))
+                },
+            )
+        }
+        composable<CharacterDetailDestination> { backStackEntry ->
+            val route = backStackEntry.toRoute<CharacterDetailDestination>()
+            CharacterDetailRoute(
+                characterId = route.characterId,
+                wikiRepository = container.wikiRepository,
+                buildPlanRepository = container.buildPlanRepository,
+                themeConfig = config,
+                onBack = { navController.popBackStack() },
+                initialTab = route.initialTab,
+            )
+        }
+        composable<WeaponDetailDestination> { backStackEntry ->
+            val route = backStackEntry.toRoute<WeaponDetailDestination>()
+            WeaponDetailRoute(
+                weaponId = route.weaponId,
+                wikiRepository = container.wikiRepository,
+                buildPlanRepository = container.buildPlanRepository,
                 onBack = { navController.popBackStack() },
             )
         }

@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 AppNavHost(
+                    container = container,
                     config = config,
                     onThemeConfigChange = appViewModel::updateThemeConfig,
                 )
