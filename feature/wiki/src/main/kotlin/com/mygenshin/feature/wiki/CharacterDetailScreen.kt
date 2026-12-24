@@ -86,6 +86,7 @@ fun CharacterDetailRoute(
     initialTab: Int = 0,
     accountRepository: AccountRepository? = null,
     playerDataRepository: PlayerDataRepository? = null,
+    onAskAssistant: ((characterId: String, characterName: String) -> Unit)? = null,
 ) {
     val viewModel: CharacterDetailViewModel = viewModel(
         key = "character-detail-$characterId-$initialTab",
@@ -110,6 +111,7 @@ fun CharacterDetailRoute(
                     viewModel.onAction(action)
                 }
             },
+            onAskAssistant = onAskAssistant,
         )
     }
 }
@@ -118,6 +120,7 @@ fun CharacterDetailRoute(
 fun CharacterDetailScreen(
     state: CharacterDetailUiState,
     onAction: (CharacterDetailAction) -> Unit,
+    onAskAssistant: ((characterId: String, characterName: String) -> Unit)? = null,
 ) {
     val detail = state.detail
     val tabs = if (state.ownedCharacter != null) {
@@ -138,6 +141,13 @@ fun CharacterDetailScreen(
                 )
             },
             actions = {
+                if (onAskAssistant != null && detail != null) {
+                    GsActionIcon(
+                        symbol = GsIcons.TabAssistant,
+                        contentDescription = "问问助手",
+                        onClick = { onAskAssistant(detail.summary.id, detail.summary.name) },
+                    )
+                }
                 GsActionIcon(
                     symbol = GsIcons.Add,
                     contentDescription = "加入养成计划",

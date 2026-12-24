@@ -42,6 +42,8 @@ fun ProfileRoute(
     onOpenAccountManage: () -> Unit = {},
     onOpenLogin: () -> Unit = {},
     onOpenBattleChronicle: () -> Unit = {},
+    activeAiSummary: String = "未配置",
+    onOpenAiSettings: () -> Unit = {},
 ) {
     val viewModel: ProfileViewModel = viewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -70,6 +72,8 @@ fun ProfileRoute(
         onOpenAccountManage = onOpenAccountManage,
         onOpenLogin = onOpenLogin,
         onOpenBattleChronicle = onOpenBattleChronicle,
+        activeAiSummary = activeAiSummary,
+        onOpenAiSettings = onOpenAiSettings,
     )
 }
 
@@ -87,6 +91,8 @@ fun ProfileScreen(
     onOpenAccountManage: () -> Unit = {},
     onOpenLogin: () -> Unit = {},
     onOpenBattleChronicle: () -> Unit = {},
+    activeAiSummary: String = "未配置",
+    onOpenAiSettings: () -> Unit = {},
 ) {
     GsPage(
         title = "我的",
@@ -133,6 +139,11 @@ fun ProfileScreen(
                     title = "养成计划",
                     summary = if (activePlanCount > 0) "进行中 $activePlanCount 项" else "暂无计划",
                     onClick = onOpenBuildPlans,
+                )
+                ArrowPreference(
+                    title = "AI 服务商配置",
+                    summary = activeAiSummary,
+                    onClick = onOpenAiSettings,
                 )
                 ArrowPreference(
                     title = "离线图鉴数据",
