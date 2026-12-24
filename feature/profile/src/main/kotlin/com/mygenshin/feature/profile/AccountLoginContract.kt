@@ -6,7 +6,7 @@ import com.mygenshin.core.model.QrLoginSession
 enum class LoginMode(val label: String) {
     QR("扫码登录"),
     WEB("网页登录"),
-    MANUAL("手动 Cookie"),
+    MANUAL("Cookie"),
 }
 
 enum class QrUiStatus {
