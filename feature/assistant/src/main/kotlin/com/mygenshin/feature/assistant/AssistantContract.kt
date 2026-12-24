@@ -1,10 +1,88 @@
 package com.mygenshin.feature.assistant
 
 import androidx.compose.runtime.Immutable
+import com.mygenshin.core.model.AiChatMessage
+import com.mygenshin.core.model.AiChatSession
+import com.mygenshin.core.model.AiContextChip
+import com.mygenshin.core.model.AiProviderConfig
+import com.mygenshin.core.model.AiTeamSuggestion
+import com.mygenshin.core.model.AiToolCallTrace
+import com.mygenshin.core.model.SavedTeamPlan
+import com.mygenshin.core.model.WikiCharacter
+
+/**
+ * Quick-start prompt presets shown when the current conversation has no messages yet.
+ * Each preset describes a one-tap local context selection plus the prompt that gets sent.
+ */
+enum class AssistantScenario(
+    val title: String,
+    val description: String,
+    val prompt: String,
+    val contextChips: List<AiContextChip>,
+) {
+    ABYSS_TEAM(
+        title = "本期深渊配队",
+        description = "结合 Box 与本期深渊，推荐两队 12 层方案",
+        prompt = "结合我的角色 Box 和本期深渊记录，推荐两队适合通关 12 层的配队方案",
+        contextChips = listOf(AiContextChip.MyBox, AiContextChip.CurrentAbyss),
+    ),
+    NEXT_BUILD(
+        title = "下一个养谁",
+        description = "结合练度与养成计划，给出培养优先级",
+        prompt = "结合我的 Box 练度和现有养成计划，建议我接下来优先培养哪位角色？",
+        contextChips = listOf(AiContextChip.MyBox, AiContextChip.BuildPlans),
+    ),
+    GENERIC_TEAM(
+        title = "泛用配队推荐",
+        description = "低金高上限通用深渊配队与输出手法",
+        prompt = "给我推荐一套低金高上限的深渊通用配队，附输出手法和替代方案",
+        contextChips = emptyList(),
+    ),
+    WISH_PLANNING(
+        title = "原石与抽卡规划",
+        description = "结合当前 Box 短板，给出后续抽卡建议",
+        prompt = "结合我当前 Box 短板，给出后续抽卡优先级建议",
+        contextChips = listOf(AiContextChip.MyBox),
+    ),
+}
 
 @Immutable
 data class AssistantUiState(
-    val placeholder: Boolean = true,
+    val activeConfig: AiProviderConfig? = null,
+    val sessions: List<AiChatSession> = emptyList(),
+    val currentSessionId: String? = null,
+    val messages: List<AiChatMessage> = emptyList(),
+    val wikiCharacters: List<WikiCharacter> = emptyList(),
+    val savedTeams: List<SavedTeamPlan> = emptyList(),
+    val savedTeamKeys: Set<String> = emptySet(),
+    val selectedContextChips: List<AiContextChip> = emptyList(),
+    val input: String = "",
+    val isStreaming: Boolean = false,
+    val streamingText: String = "",
+    val streamingTraces: List<AiToolCallTrace> = emptyList(),
+    val isLoadingMessages: Boolean = false,
+    val errorMessage: String? = null,
+    val showHistorySheet: Boolean = false,
+    val showSavedTeamsSheet: Boolean = false,
 )
 
-sealed interface AssistantAction
+sealed interface AssistantAction {
+    data class UpdateInput(val value: String) : AssistantAction
+    data object Send : AssistantAction
+    data object Stop : AssistantAction
+    data object Regenerate : AssistantAction
+    data class ToggleContextChip(val chip: AiContextChip) : AssistantAction
+    data class RemoveContextChip(val chip: AiContextChip) : AssistantAction
+    data class AddCharacterContext(val characterId: String, val characterName: String) : AssistantAction
+    data class ApplyScenario(val scenario: AssistantScenario) : AssistantAction
+    data object OpenHistorySheet : AssistantAction
+    data object DismissHistorySheet : AssistantAction
+    data object NewConversation : AssistantAction
+    data class SelectSession(val sessionId: String) : AssistantAction
+    data class DeleteSession(val sessionId: String) : AssistantAction
+    data object OpenSavedTeamsSheet : AssistantAction
+    data object DismissSavedTeamsSheet : AssistantAction
+    data class SaveTeamPlan(val suggestion: AiTeamSuggestion) : AssistantAction
+    data class DeleteSavedTeam(val id: Long) : AssistantAction
+    data object DismissError : AssistantAction
+}
