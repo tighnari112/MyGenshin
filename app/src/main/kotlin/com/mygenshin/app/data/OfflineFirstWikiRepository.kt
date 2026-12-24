@@ -115,8 +115,9 @@ class OfflineFirstWikiRepository(
     }
 
     override suspend fun getCharacterDetail(id: String, forceRefresh: Boolean): Result<WikiCharacterDetail> {
+        val localEntity = wikiDao.getCharacter(id)
         if (!forceRefresh) {
-            val cached = wikiDao.getCharacter(id)?.detailJson
+            val cached = localEntity?.detailJson
             if (!cached.isNullOrBlank()) {
                 runCatching { json.decodeFromString<WikiCharacterDetail>(cached) }
                     .onSuccess { return Result.success(it) }
@@ -126,12 +127,23 @@ class OfflineFirstWikiRepository(
             val detail = apiClient.fetchCharacterDetail(id)
             wikiDao.updateCharacterDetail(id, json.encodeToString(detail))
             detail
+        }.recoverCatching { err ->
+            val summary = localEntity?.toDomain()
+            if (summary != null && err.message?.contains("HTTP 404") == true) {
+                WikiCharacterDetail(
+                    summary = summary,
+                    detail = "该角色的详细天赋与突破数据尚未发布，当前展示基础图鉴档案。",
+                )
+            } else {
+                throw err
+            }
         }
     }
 
     override suspend fun getWeaponDetail(id: Int, forceRefresh: Boolean): Result<WikiWeaponDetail> {
+        val localEntity = wikiDao.getWeapon(id)
         if (!forceRefresh) {
-            val cached = wikiDao.getWeapon(id)?.detailJson
+            val cached = localEntity?.detailJson
             if (!cached.isNullOrBlank()) {
                 runCatching { json.decodeFromString<WikiWeaponDetail>(cached) }
                     .onSuccess { return Result.success(it) }
@@ -141,6 +153,16 @@ class OfflineFirstWikiRepository(
             val detail = apiClient.fetchWeaponDetail(id)
             wikiDao.updateWeaponDetail(id, json.encodeToString(detail))
             detail
+        }.recoverCatching { err ->
+            val summary = localEntity?.toDomain()
+            if (summary != null && err.message?.contains("HTTP 404") == true) {
+                WikiWeaponDetail(
+                    summary = summary,
+                    description = "该武器的详细精炼与突破数据尚未发布，当前展示基础图鉴档案。",
+                )
+            } else {
+                throw err
+            }
         }
     }
 

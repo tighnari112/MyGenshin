@@ -305,7 +305,7 @@ private fun WikiSearchBar(
                     onSearch = { expanded = false },
                     expanded = expanded,
                     onExpandedChange = { expanded = it },
-                    label = "搜索名称、拼音、别名（如 雷神/草神）",
+                    label = "搜索名称、拼音或别名",
                 )
             },
             expanded = expanded,
