@@ -44,7 +44,26 @@ class SecureCredentialStore(context: Context) {
         prefs.edit().remove(keyFor(accountId)).apply()
     }
 
+    suspend fun saveAiApiKey(configId: String, apiKey: String) = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) {
+            prefs.edit().remove(aiKeyFor(configId)).apply()
+        } else {
+            val encrypted = encrypt(apiKey.toByteArray(Charsets.UTF_8))
+            prefs.edit().putString(aiKeyFor(configId), encrypted).apply()
+        }
+    }
+
+    suspend fun loadAiApiKey(configId: String): String? = withContext(Dispatchers.IO) {
+        val encoded = prefs.getString(aiKeyFor(configId), null) ?: return@withContext null
+        runCatching { decrypt(encoded).toString(Charsets.UTF_8) }.getOrNull()
+    }
+
+    suspend fun deleteAiApiKey(configId: String) = withContext(Dispatchers.IO) {
+        prefs.edit().remove(aiKeyFor(configId)).apply()
+    }
+
     private fun keyFor(accountId: String): String = "cred_$accountId"
+    private fun aiKeyFor(configId: String): String = "ai_key_$configId"
 
     private fun getOrCreateSecretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }

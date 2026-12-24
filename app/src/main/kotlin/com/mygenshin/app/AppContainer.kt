@@ -2,6 +2,9 @@ package com.mygenshin.app
 
 import android.app.Application
 import android.content.Context
+import com.mygenshin.app.data.AiChatRepositoryImpl
+import com.mygenshin.app.data.AiConfigRepositoryImpl
+import com.mygenshin.app.data.LocalGenshinToolExecutor
 import com.mygenshin.app.data.MiyousheAccountRepositoryImpl
 import com.mygenshin.app.data.MiyoushePlayerDataRepositoryImpl
 import com.mygenshin.app.data.OfflineFirstWikiRepository
@@ -10,16 +13,20 @@ import com.mygenshin.core.database.AppPreferencesStore
 import com.mygenshin.core.database.MyGenshinDatabase
 import com.mygenshin.core.database.security.SecureCredentialStore
 import com.mygenshin.core.model.AccountRepository
+import com.mygenshin.core.model.AiChatRepository
+import com.mygenshin.core.model.AiConfigRepository
 import com.mygenshin.core.model.BuildPlanRepository
 import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.network.MiyousheApiClient
+import com.mygenshin.core.network.OpenAiStreamClient
 import com.mygenshin.core.network.YattaApiClient
 
 class AppContainer(context: Context) {
     private val database: MyGenshinDatabase = MyGenshinDatabase.create(context)
     private val yattaApiClient: YattaApiClient = YattaApiClient()
     private val miyousheApiClient: MiyousheApiClient = MiyousheApiClient()
+    private val openAiStreamClient: OpenAiStreamClient = OpenAiStreamClient()
     private val credentialStore: SecureCredentialStore = SecureCredentialStore(context)
 
     val preferencesStore: AppPreferencesStore = AppPreferencesStore(context)
@@ -45,6 +52,25 @@ class AppContainer(context: Context) {
         playerCacheDao = database.playerCacheDao(),
         credentialStore = credentialStore,
         apiClient = miyousheApiClient,
+    )
+
+    private val toolExecutor = LocalGenshinToolExecutor(
+        accountDao = database.accountDao(),
+        playerCacheDao = database.playerCacheDao(),
+        wikiDao = database.wikiDao(),
+        buildPlanDao = database.buildPlanDao(),
+    )
+
+    val aiConfigRepository: AiConfigRepository = AiConfigRepositoryImpl(
+        aiDao = database.aiDao(),
+        credentialStore = credentialStore,
+    )
+
+    val aiChatRepository: AiChatRepository = AiChatRepositoryImpl(
+        aiDao = database.aiDao(),
+        credentialStore = credentialStore,
+        streamClient = openAiStreamClient,
+        toolExecutor = toolExecutor,
     )
 }
 

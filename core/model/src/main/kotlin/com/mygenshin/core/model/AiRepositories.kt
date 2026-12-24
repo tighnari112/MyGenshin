@@ -1,0 +1,30 @@
+package com.mygenshin.core.model
+
+import kotlinx.coroutines.flow.Flow
+
+interface AiConfigRepository {
+    fun observeConfigs(): Flow<List<AiProviderConfig>>
+    fun observeActiveConfig(): Flow<AiProviderConfig?>
+
+    suspend fun saveConfig(config: AiProviderConfig, apiKey: String? = null)
+    suspend fun selectConfig(configId: String)
+    suspend fun deleteConfig(configId: String)
+    suspend fun loadApiKey(configId: String): String?
+}
+
+interface AiChatRepository {
+    fun observeSessions(): Flow<List<AiChatSession>>
+    fun observeMessages(sessionId: String): Flow<List<AiChatMessage>>
+    fun observeSavedTeams(): Flow<List<SavedTeamPlan>>
+
+    suspend fun createSession(title: String = "新对话"): AiChatSession
+    suspend fun deleteSession(sessionId: String)
+    suspend fun saveTeamPlan(suggestion: AiTeamSuggestion): Long
+    suspend fun deleteSavedTeam(id: Long)
+
+    fun sendMessageStreaming(
+        sessionId: String,
+        userText: String,
+        contextChips: List<AiContextChip>,
+    ): Flow<AiStreamEvent>
+}

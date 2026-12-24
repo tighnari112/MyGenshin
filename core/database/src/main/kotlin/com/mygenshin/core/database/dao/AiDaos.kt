@@ -1,0 +1,90 @@
+package com.mygenshin.core.database.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import com.mygenshin.core.database.entity.AiChatMessageEntity
+import com.mygenshin.core.database.entity.AiChatSessionEntity
+import com.mygenshin.core.database.entity.AiProviderConfigEntity
+import com.mygenshin.core.database.entity.SavedTeamPlanEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface AiDao {
+    @Query("SELECT * FROM ai_provider_configs ORDER BY isSelected DESC, updatedAtMillis DESC")
+    fun observeConfigs(): Flow<List<AiProviderConfigEntity>>
+
+    @Query("SELECT * FROM ai_provider_configs WHERE isSelected = 1 LIMIT 1")
+    fun observeActiveConfig(): Flow<AiProviderConfigEntity?>
+
+    @Query("SELECT * FROM ai_provider_configs WHERE isSelected = 1 LIMIT 1")
+    suspend fun getActiveConfig(): AiProviderConfigEntity?
+
+    @Query("SELECT * FROM ai_provider_configs ORDER BY updatedAtMillis DESC LIMIT 1")
+    suspend fun getAnyConfig(): AiProviderConfigEntity?
+
+    @Query("UPDATE ai_provider_configs SET isSelected = 0")
+    suspend fun clearSelectedConfig()
+
+    @Query("UPDATE ai_provider_configs SET isSelected = 1 WHERE id = :configId")
+    suspend fun markSelectedConfig(configId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertConfig(entity: AiProviderConfigEntity)
+
+    @Query("DELETE FROM ai_provider_configs WHERE id = :configId")
+    suspend fun deleteConfigById(configId: String)
+
+    @Transaction
+    suspend fun selectConfigOnly(configId: String) {
+        clearSelectedConfig()
+        markSelectedConfig(configId)
+    }
+
+    @Transaction
+    suspend fun upsertAndSelectConfig(entity: AiProviderConfigEntity) {
+        clearSelectedConfig()
+        upsertConfig(entity.copy(isSelected = true))
+    }
+
+    @Query("SELECT * FROM ai_chat_sessions ORDER BY updatedAtMillis DESC")
+    fun observeSessions(): Flow<List<AiChatSessionEntity>>
+
+    @Query("SELECT * FROM ai_chat_sessions WHERE id = :sessionId LIMIT 1")
+    suspend fun getSession(sessionId: String): AiChatSessionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSession(entity: AiChatSessionEntity)
+
+    @Query("DELETE FROM ai_chat_sessions WHERE id = :sessionId")
+    suspend fun deleteSessionById(sessionId: String)
+
+    @Query("SELECT * FROM ai_chat_messages WHERE sessionId = :sessionId ORDER BY createdAtMillis ASC")
+    fun observeMessages(sessionId: String): Flow<List<AiChatMessageEntity>>
+
+    @Query("SELECT * FROM ai_chat_messages WHERE sessionId = :sessionId ORDER BY createdAtMillis ASC")
+    suspend fun getMessages(sessionId: String): List<AiChatMessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMessage(entity: AiChatMessageEntity)
+
+    @Query("DELETE FROM ai_chat_messages WHERE sessionId = :sessionId")
+    suspend fun deleteMessagesForSession(sessionId: String)
+
+    @Transaction
+    suspend fun deleteSessionWithMessages(sessionId: String) {
+        deleteMessagesForSession(sessionId)
+        deleteSessionById(sessionId)
+    }
+
+    @Query("SELECT * FROM saved_team_plans ORDER BY createdAtMillis DESC")
+    fun observeSavedTeams(): Flow<List<SavedTeamPlanEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSavedTeam(entity: SavedTeamPlanEntity): Long
+
+    @Query("DELETE FROM saved_team_plans WHERE id = :id")
+    suspend fun deleteSavedTeamById(id: Long)
+}
