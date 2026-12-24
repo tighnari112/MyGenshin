@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -294,7 +295,7 @@ fun GachaScreen(
                     TextButton(
                         text = "取消",
                         onClick = { onAction(GachaAction.DismissClear) },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
                 Box(modifier = Modifier.weight(1f)) {
@@ -608,14 +609,16 @@ private fun ImportSheet(
             }
             Spacer(Modifier.height(spacing.md))
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
                     text = "取消",
                     onClick = { onAction(GachaAction.DismissImportSheet) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = ButtonDefaults.textButtonColors(),
                 )
                 TextButton(
                     text = if (state.isImporting) "导入中…" else "导入粘贴文本",

@@ -1269,7 +1269,7 @@ private fun CharacterPlanSheet(
                     TextButton(
                         text = "取消",
                         onClick = { onAction(CharacterDetailAction.DismissPlanSheet) },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        colors = ButtonDefaults.textButtonColors(),
                     )
                     TextButton(
                         text = if (state.planSaving) "保存中…" else "保存到养成计划",

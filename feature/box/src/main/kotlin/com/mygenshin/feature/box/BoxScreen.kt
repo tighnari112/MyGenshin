@@ -151,7 +151,7 @@ fun BoxScreen(
                         TextButton(
                             text = "免登录 Enka UID 展柜查询",
                             onClick = onOpenEnka,
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            colors = ButtonDefaults.textButtonColors(),
                         )
                     }
                 }
