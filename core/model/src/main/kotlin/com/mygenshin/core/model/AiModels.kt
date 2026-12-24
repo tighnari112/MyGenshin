@@ -21,7 +21,7 @@ enum class AiProviderPreset(
     ),
     OPENCODE_GO(
         displayName = "OpenCode Go",
-        defaultBaseUrl = "https://opencode.ai/zen/go/v1",
+        defaultBaseUrl = "https://opencode.ai/inference/go/openai/v1",
         defaultModel = "deepseek-v4.1-flash",
     ),
     CUSTOM(

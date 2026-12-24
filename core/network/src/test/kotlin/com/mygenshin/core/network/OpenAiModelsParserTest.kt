@@ -15,8 +15,8 @@ class OpenAiModelsParserTest {
             OpenAiStreamClient.normalizeModelsEndpoint("https://api.deepseek.com/v1"),
         )
         assertEquals(
-            "https://opencode.ai/zen/go/v1/models",
-            OpenAiStreamClient.normalizeModelsEndpoint("https://opencode.ai/zen/go/v1/"),
+            "https://opencode.ai/inference/go/openai/v1/models",
+            OpenAiStreamClient.normalizeModelsEndpoint("https://opencode.ai/inference/go/openai/v1/"),
         )
         assertEquals(
             "https://api.openai.com/v1/models",

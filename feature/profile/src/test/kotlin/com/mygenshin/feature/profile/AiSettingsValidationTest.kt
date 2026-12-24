@@ -40,7 +40,7 @@ class AiSettingsValidationTest {
 
         val opencode = base.applyPreset(AiProviderPreset.OPENCODE_GO)
         assertEquals("OpenCode Go", opencode.name)
-        assertEquals("https://opencode.ai/zen/go/v1", opencode.baseUrl)
+        assertEquals("https://opencode.ai/inference/go/openai/v1", opencode.baseUrl)
         assertEquals("deepseek-v4.1-flash", opencode.model)
         assertEquals(256_000, opencode.parsedContextLength)
         assertEquals(16_384, opencode.parsedMaxOutputTokens)
