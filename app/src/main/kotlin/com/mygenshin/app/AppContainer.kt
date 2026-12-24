@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import com.mygenshin.app.data.AiChatRepositoryImpl
 import com.mygenshin.app.data.AiConfigRepositoryImpl
+import com.mygenshin.app.data.EnkaRepositoryImpl
+import com.mygenshin.app.data.GachaRepositoryImpl
 import com.mygenshin.app.data.LocalGenshinToolExecutor
 import com.mygenshin.app.data.MiyousheAccountRepositoryImpl
 import com.mygenshin.app.data.MiyoushePlayerDataRepositoryImpl
@@ -16,8 +18,11 @@ import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.AiChatRepository
 import com.mygenshin.core.model.AiConfigRepository
 import com.mygenshin.core.model.BuildPlanRepository
+import com.mygenshin.core.model.EnkaRepository
+import com.mygenshin.core.model.GachaRepository
 import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.WikiRepository
+import com.mygenshin.core.network.EnkaApiClient
 import com.mygenshin.core.network.MiyousheApiClient
 import com.mygenshin.core.network.OpenAiStreamClient
 import com.mygenshin.core.network.YattaApiClient
@@ -27,6 +32,7 @@ class AppContainer(context: Context) {
     private val yattaApiClient: YattaApiClient = YattaApiClient()
     private val miyousheApiClient: MiyousheApiClient = MiyousheApiClient()
     private val openAiStreamClient: OpenAiStreamClient = OpenAiStreamClient()
+    private val enkaApiClient: EnkaApiClient = EnkaApiClient()
     private val credentialStore: SecureCredentialStore = SecureCredentialStore(context)
 
     val preferencesStore: AppPreferencesStore = AppPreferencesStore(context)
@@ -71,6 +77,16 @@ class AppContainer(context: Context) {
         credentialStore = credentialStore,
         streamClient = openAiStreamClient,
         toolExecutor = toolExecutor,
+    )
+
+    val gachaRepository: GachaRepository = GachaRepositoryImpl(
+        gachaDao = database.gachaDao(),
+    )
+
+    val enkaRepository: EnkaRepository = EnkaRepositoryImpl(
+        enkaDao = database.enkaDao(),
+        wikiDao = database.wikiDao(),
+        apiClient = enkaApiClient,
     )
 }
 

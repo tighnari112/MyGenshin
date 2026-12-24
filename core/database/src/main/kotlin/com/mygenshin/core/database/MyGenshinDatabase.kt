@@ -7,6 +7,8 @@ import androidx.room.RoomDatabase
 import com.mygenshin.core.database.dao.AccountDao
 import com.mygenshin.core.database.dao.AiDao
 import com.mygenshin.core.database.dao.BuildPlanDao
+import com.mygenshin.core.database.dao.EnkaDao
+import com.mygenshin.core.database.dao.GachaDao
 import com.mygenshin.core.database.dao.PlayerCacheDao
 import com.mygenshin.core.database.dao.WikiDao
 import com.mygenshin.core.database.entity.AiChatMessageEntity
@@ -18,6 +20,8 @@ import com.mygenshin.core.database.entity.BuildPlanEntity
 import com.mygenshin.core.database.entity.CharacterEntity
 import com.mygenshin.core.database.entity.DailyDomainEntity
 import com.mygenshin.core.database.entity.DailyNoteCacheEntity
+import com.mygenshin.core.database.entity.EnkaProfileEntity
+import com.mygenshin.core.database.entity.GachaRecordEntity
 import com.mygenshin.core.database.entity.MaterialEntity
 import com.mygenshin.core.database.entity.MiyousheAccountEntity
 import com.mygenshin.core.database.entity.OwnedCharacterEntity
@@ -42,8 +46,10 @@ import com.mygenshin.core.database.entity.WeaponEntity
         AiChatSessionEntity::class,
         AiChatMessageEntity::class,
         SavedTeamPlanEntity::class,
+        GachaRecordEntity::class,
+        EnkaProfileEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class MyGenshinDatabase : RoomDatabase() {
@@ -52,6 +58,8 @@ abstract class MyGenshinDatabase : RoomDatabase() {
     abstract fun accountDao(): AccountDao
     abstract fun playerCacheDao(): PlayerCacheDao
     abstract fun aiDao(): AiDao
+    abstract fun gachaDao(): GachaDao
+    abstract fun enkaDao(): EnkaDao
 
     companion object {
         fun create(context: Context): MyGenshinDatabase = Room.databaseBuilder(

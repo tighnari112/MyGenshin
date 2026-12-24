@@ -1,0 +1,53 @@
+package com.mygenshin.app.data
+
+import com.mygenshin.core.database.dao.GachaDao
+import com.mygenshin.core.database.mapper.toDomain
+import com.mygenshin.core.database.mapper.toEntity
+import com.mygenshin.core.model.GachaRecord
+import com.mygenshin.core.model.GachaRepository
+import com.mygenshin.core.model.UigfGachaParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+
+class GachaRepositoryImpl(
+    private val gachaDao: GachaDao,
+) : GachaRepository {
+
+    override fun observeTrackedUids(): Flow<List<String>> = gachaDao.observeTrackedUids()
+
+    override fun observeRecords(uid: String): Flow<List<GachaRecord>> =
+        gachaDao.observeRecords(uid).map { list -> list.map { it.toDomain() } }
+
+    override suspend fun importUigfJson(rawJson: String): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val batches = UigfGachaParser.parseImport(rawJson)
+            if (batches.isEmpty()) {
+                error("未解析到有效的 UIGF v4 / v3 / v2 抽卡记录")
+            }
+            var total = 0
+            for (batch in batches) {
+                gachaDao.upsertRecords(batch.records.map { it.toEntity() })
+                total += batch.records.size
+            }
+            total
+        }
+    }
+
+    override suspend fun exportUigfV4Json(uid: String): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val records = gachaDao.getRecords(uid).map { it.toDomain() }
+            if (records.isEmpty()) {
+                error("UID $uid 暂无可导出的抽卡记录")
+            }
+            UigfGachaParser.exportUigfV4(uid = uid, records = records)
+        }
+    }
+
+    override suspend fun clearUidRecords(uid: String) {
+        withContext(Dispatchers.IO) {
+            gachaDao.deleteByUid(uid)
+        }
+    }
+}
