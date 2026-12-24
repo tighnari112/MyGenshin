@@ -1,11 +1,36 @@
 package com.mygenshin.feature.wiki
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -14,23 +39,57 @@ import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.model.DayOfWeekKey
+import com.mygenshin.core.model.DailyDomain
+import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.GenshinTextFormatter
+import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.model.WeaponType
+import com.mygenshin.core.model.WikiArtifact
+import com.mygenshin.core.model.WikiCharacter
+import com.mygenshin.core.model.WikiMaterial
+import com.mygenshin.core.model.WikiRepository
+import com.mygenshin.core.model.WikiSyncStatus
+import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.ui.GsActionIcon
+import com.mygenshin.core.ui.GsAvatar
+import com.mygenshin.core.ui.GsAvatarSize
+import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.InputField
+import top.yukonga.miuix.kmp.basic.SearchBar
 import top.yukonga.miuix.kmp.basic.TabRow
-
-private val WikiTabs = listOf("角色", "武器", "圣遗物", "材料")
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun WikiRoute(
+    wikiRepository: WikiRepository,
     contentPadding: PaddingValues,
+    onOpenCharacter: (String) -> Unit,
+    onOpenWeapon: (Int) -> Unit,
 ) {
-    val viewModel: WikiViewModel = viewModel()
+    val viewModel: WikiViewModel = viewModel(factory = WikiViewModel.factory(wikiRepository))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     WikiScreen(
         state = state,
-        onAction = viewModel::onAction,
+        onAction = { action ->
+            when (action) {
+                is WikiAction.OpenCharacter -> onOpenCharacter(action.id)
+                is WikiAction.OpenWeapon -> onOpenWeapon(action.id)
+                else -> viewModel.onAction(action)
+            }
+        },
         contentPadding = contentPadding,
     )
 }
@@ -41,41 +100,1389 @@ fun WikiScreen(
     onAction: (WikiAction) -> Unit,
     contentPadding: PaddingValues,
 ) {
+    val filteredCharacters = remember(state.characters, state.query, state.filter) {
+        filterCharacters(state.characters, state.query, state.filter)
+    }
+    val filteredWeapons = remember(state.weapons, state.query, state.filter) {
+        filterWeapons(state.weapons, state.query, state.filter)
+    }
+    val filteredArtifacts = remember(state.artifacts, state.query, state.filter) {
+        filterArtifacts(state.artifacts, state.query, state.filter)
+    }
+    val filteredMaterials = remember(state.materials, state.query, state.filter) {
+        filterMaterials(state.materials, state.query, state.filter)
+    }
+    val allRawEmpty = state.characters.isEmpty() &&
+        state.weapons.isEmpty() &&
+        state.artifacts.isEmpty() &&
+        state.materials.isEmpty()
+    val hasActiveQueryOrFilter = state.query.isNotBlank() || state.filter.activeCount > 0
+    val selectedCount = state.selectedCharacterIds.size + state.selectedWeaponIds.size
+
     GsPage(
         title = "图鉴",
         actions = {
             GsActionIcon(
-                symbol = GsIcons.Search,
-                contentDescription = "搜索",
-                onClick = { onAction(WikiAction.Search) },
+                symbol = GsIcons.Refresh,
+                contentDescription = "同步图鉴数据",
+                onClick = { onAction(WikiAction.Refresh) },
+            )
+            GsActionIcon(
+                symbol = GsIcons.Filter,
+                contentDescription = "高级筛选与排序",
+                onClick = { onAction(WikiAction.OpenFilterSheet) },
             )
         },
         contentPadding = contentPadding,
     ) {
-        item(key = "tabs") {
+        item(key = "search_bar") {
+            WikiSearchBar(
+                query = state.query,
+                onQueryChange = { onAction(WikiAction.UpdateQuery(it)) },
+            )
+        }
+        item(key = "wiki_tabs") {
             Box(modifier = Modifier.padding(horizontal = 12.dp)) {
                 TabRow(
-                    tabs = WikiTabs,
-                    selectedTabIndex = state.selectedTabIndex,
-                    onTabSelected = { index -> onAction(WikiAction.SelectTab(index)) },
+                    tabs = WikiTab.entries.map { it.label },
+                    selectedTabIndex = state.selectedTab.ordinal,
+                    onTabSelected = { index ->
+                        onAction(WikiAction.SelectTab(WikiTab.entries[index]))
+                    },
                 )
             }
         }
-        item(key = "empty") {
-            GsEmptyState(
-                title = "图鉴数据准备中",
-                icon = GsIcons.TabWiki,
+        if (state.compareMode) {
+            item(key = "compare_bar") {
+                CompareBar(
+                    count = selectedCount,
+                    onAction = onAction,
+                )
+            }
+        }
+        item(key = "quick_filters") {
+            QuickFilterRow(
+                state = state,
+                onAction = onAction,
+            )
+        }
+
+        when {
+            allRawEmpty && state.syncStatus is WikiSyncStatus.Syncing -> {
+                item(key = "sync_loading") {
+                    LoadingCard(
+                        message = state.syncStatus.message,
+                    )
+                }
+            }
+
+            allRawEmpty && state.syncStatus is WikiSyncStatus.Error -> {
+                val error = state.syncStatus
+                item(key = "sync_error") {
+                    GsCard {
+                        GsEmptyState(
+                            title = "图鉴同步失败",
+                            description = error.message,
+                            icon = GsIcons.TabWiki,
+                            actionText = "重试",
+                            onAction = { onAction(WikiAction.RetrySync) },
+                        )
+                    }
+                }
+            }
+
+            allRawEmpty && state.syncStatus is WikiSyncStatus.Idle -> {
+                item(key = "sync_idle") {
+                    LoadingCard(message = "正在准备图鉴数据…")
+                }
+            }
+
+            else -> {
+                if (state.syncStatus is WikiSyncStatus.Syncing) {
+                    item(key = "sync_banner") {
+                        LoadingCard(
+                            message = state.syncStatus.message,
+                        )
+                    }
+                }
+                when (state.selectedTab) {
+                    WikiTab.CHARACTER -> {
+                        if (filteredCharacters.isEmpty()) {
+                            item(key = "characters_empty") {
+                                TabEmptyState(
+                                    tab = state.selectedTab,
+                                    hasActiveQueryOrFilter = hasActiveQueryOrFilter,
+                                    onAction = onAction,
+                                )
+                            }
+                        } else {
+                            characterGrid(
+                                characters = filteredCharacters,
+                                state = state,
+                                onAction = onAction,
+                            )
+                        }
+                    }
+
+                    WikiTab.WEAPON -> {
+                        if (filteredWeapons.isEmpty()) {
+                            item(key = "weapons_empty") {
+                                TabEmptyState(
+                                    tab = state.selectedTab,
+                                    hasActiveQueryOrFilter = hasActiveQueryOrFilter,
+                                    onAction = onAction,
+                                )
+                            }
+                        } else {
+                            weaponGrid(
+                                weapons = filteredWeapons,
+                                state = state,
+                                onAction = onAction,
+                            )
+                        }
+                    }
+
+                    WikiTab.ARTIFACT -> {
+                        if (filteredArtifacts.isEmpty()) {
+                            item(key = "artifacts_empty") {
+                                TabEmptyState(
+                                    tab = state.selectedTab,
+                                    hasActiveQueryOrFilter = hasActiveQueryOrFilter,
+                                    onAction = onAction,
+                                )
+                            }
+                        } else {
+                            artifactList(
+                                artifacts = filteredArtifacts,
+                                onAction = onAction,
+                            )
+                        }
+                    }
+
+                    WikiTab.MATERIAL -> {
+                        if (filteredMaterials.isEmpty()) {
+                            item(key = "materials_empty") {
+                                TabEmptyState(
+                                    tab = state.selectedTab,
+                                    hasActiveQueryOrFilter = hasActiveQueryOrFilter,
+                                    onAction = onAction,
+                                )
+                            }
+                        } else {
+                            materialList(
+                                materials = filteredMaterials,
+                                onAction = onAction,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    WikiFilterSheet(state = state, onAction = onAction)
+    WikiCompareSheet(state = state, onAction = onAction)
+    ArtifactDetailSheet(state = state, onAction = onAction)
+    MaterialDetailSheet(state = state, onAction = onAction)
+}
+
+@Composable
+private fun WikiSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        SearchBar(
+            inputField = {
+                InputField(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    onSearch = { expanded = false },
+                    expanded = expanded,
+                    onExpandedChange = { expanded = it },
+                    label = "搜索名称、拼音、别名（如 雷神/草神）",
+                )
+            },
+            expanded = expanded,
+            onExpandedChange = { expanded = it },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "输入名称、拼音或别名，下方列表将实时筛选",
+                    modifier = Modifier.weight(1f),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                TextButton(
+                    text = "完成",
+                    onClick = { expanded = false },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompareBar(
+    count: Int,
+    onAction: (WikiAction) -> Unit,
+) {
+    GsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "长按同类条目多选，最多 $MAX_COMPARE_SELECTION 个",
+                modifier = Modifier.weight(1f),
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            TextButton(
+                text = "取消",
+                onClick = { onAction(WikiAction.ExitCompareMode) },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+            TextButton(
+                text = "对比 ($count/$MAX_COMPARE_SELECTION)",
+                onClick = { onAction(WikiAction.OpenCompareSheet) },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }
     }
 }
+
+@Composable
+private fun QuickFilterRow(
+    state: WikiUiState,
+    onAction: (WikiAction) -> Unit,
+) {
+    val filter = state.filter
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when (state.selectedTab) {
+            WikiTab.CHARACTER -> {
+                ElementType.entries.forEach { element ->
+                    GsElementChip(
+                        element = element,
+                        selected = element in filter.selectedElements,
+                        onClick = { onAction(WikiAction.ToggleElementFilter(element)) },
+                    )
+                }
+                listOf(Rarity.FIVE, Rarity.FOUR).forEach { rarity ->
+                    WikiChip(
+                        label = "${rarity.stars}★",
+                        selected = rarity in filter.selectedRarities,
+                        onClick = { onAction(WikiAction.ToggleRarityFilter(rarity)) },
+                    )
+                }
+                WikiChip(
+                    label = if (filter.activeCount > 0) "筛选 (${filter.activeCount})" else "筛选",
+                    selected = filter.activeCount > 0,
+                    onClick = { onAction(WikiAction.OpenFilterSheet) },
+                )
+            }
+
+            WikiTab.WEAPON -> {
+                WeaponType.entries.forEach { weaponType ->
+                    WikiChip(
+                        label = weaponType.displayName,
+                        selected = weaponType in filter.selectedWeaponTypes,
+                        onClick = { onAction(WikiAction.ToggleWeaponTypeFilter(weaponType)) },
+                    )
+                }
+                listOf(Rarity.FIVE, Rarity.FOUR, Rarity.THREE).forEach { rarity ->
+                    WikiChip(
+                        label = "${rarity.stars}★",
+                        selected = rarity in filter.selectedRarities,
+                        onClick = { onAction(WikiAction.ToggleRarityFilter(rarity)) },
+                    )
+                }
+                WikiChip(
+                    label = if (filter.activeCount > 0) "筛选 (${filter.activeCount})" else "筛选",
+                    selected = filter.activeCount > 0,
+                    onClick = { onAction(WikiAction.OpenFilterSheet) },
+                )
+            }
+
+            WikiTab.ARTIFACT -> {
+                listOf(Rarity.FIVE, Rarity.FOUR).forEach { rarity ->
+                    WikiChip(
+                        label = "${rarity.stars}★",
+                        selected = rarity in filter.selectedRarities,
+                        onClick = { onAction(WikiAction.ToggleRarityFilter(rarity)) },
+                    )
+                }
+                WikiChip(
+                    label = if (filter.activeCount > 0) "筛选 (${filter.activeCount})" else "筛选",
+                    selected = filter.activeCount > 0,
+                    onClick = { onAction(WikiAction.OpenFilterSheet) },
+                )
+            }
+
+            WikiTab.MATERIAL -> {
+                WikiChip(
+                    label = "全部",
+                    selected = filter.selectedMaterialCategories.isEmpty(),
+                    onClick = { onAction(WikiAction.ClearMaterialCategories) },
+                )
+                MaterialCategoryFilters.forEach { category ->
+                    WikiChip(
+                        label = category,
+                        selected = category in filter.selectedMaterialCategories,
+                        onClick = { onAction(WikiAction.ToggleMaterialCategory(category)) },
+                    )
+                }
+                WikiChip(
+                    label = if (filter.activeCount > 0) "筛选 (${filter.activeCount})" else "筛选",
+                    selected = filter.activeCount > 0,
+                    onClick = { onAction(WikiAction.OpenFilterSheet) },
+                )
+            }
+        }
+    }
+}
+
+private fun LazyListScope.characterGrid(
+    characters: List<WikiCharacter>,
+    state: WikiUiState,
+    onAction: (WikiAction) -> Unit,
+) {
+    val rows = characters.chunked(3)
+    items(
+        items = rows,
+        key = { row -> "character_row_${row.first().id}" },
+    ) { row ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            row.forEach { item ->
+                CharacterGridCard(
+                    item = item,
+                    selected = item.id in state.selectedCharacterIds,
+                    compareMode = state.compareMode,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (state.compareMode) {
+                            onAction(WikiAction.ToggleCharacterSelection(item.id))
+                        } else {
+                            onAction(WikiAction.OpenCharacter(item.id))
+                        }
+                    },
+                    onLongClick = {
+                        onAction(WikiAction.EnterCompareWithCharacter(item.id))
+                    },
+                )
+            }
+            repeat(3 - row.size) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CharacterGridCard(
+    item: WikiCharacter,
+    selected: Boolean,
+    compareMode: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val shapes = GsTheme.shapes
+    val colors = GsTheme.colors
+    Column(
+        modifier = modifier
+            .squircleBackground(colorScheme.surfaceContainer, shapes.card)
+            .squircleBorder(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) colorScheme.primary else colorScheme.outline,
+                cornerRadius = shapes.card,
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        GsAvatar(
+            name = item.name,
+            rarity = item.rarity,
+            element = item.element,
+            size = GsAvatarSize.Medium,
+            badgeText = if (compareMode && selected) "已选" else null,
+            image = {
+                GsNetworkImage(
+                    icon = item.icon,
+                    contentDescription = item.name,
+                    modifier = Modifier.matchParentSize(),
+                    fallback = {
+                        Text(
+                            text = item.name.take(1),
+                            style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.onRarity,
+                        )
+                    },
+                )
+            },
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = item.name,
+            style = MiuixTheme.textStyles.footnote1,
+            color = colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "${item.rarity.stars}★ · ${item.element?.displayName ?: "无"} · ${item.weaponType.displayName}",
+            style = MiuixTheme.textStyles.footnote2,
+            color = colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun LazyListScope.weaponGrid(
+    weapons: List<WikiWeapon>,
+    state: WikiUiState,
+    onAction: (WikiAction) -> Unit,
+) {
+    val rows = weapons.chunked(3)
+    items(
+        items = rows,
+        key = { row -> "weapon_row_${row.first().id}" },
+    ) { row ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            row.forEach { item ->
+                WeaponGridCard(
+                    item = item,
+                    selected = item.id in state.selectedWeaponIds,
+                    compareMode = state.compareMode,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        if (state.compareMode) {
+                            onAction(WikiAction.ToggleWeaponSelection(item.id))
+                        } else {
+                            onAction(WikiAction.OpenWeapon(item.id))
+                        }
+                    },
+                    onLongClick = {
+                        onAction(WikiAction.EnterCompareWithWeapon(item.id))
+                    },
+                )
+            }
+            repeat(3 - row.size) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WeaponGridCard(
+    item: WikiWeapon,
+    selected: Boolean,
+    compareMode: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val shapes = GsTheme.shapes
+    val colors = GsTheme.colors
+    Column(
+        modifier = modifier
+            .squircleBackground(colorScheme.surfaceContainer, shapes.card)
+            .squircleBorder(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) colorScheme.primary else colorScheme.outline,
+                cornerRadius = shapes.card,
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        GsAvatar(
+            name = item.name,
+            rarity = item.rarity,
+            size = GsAvatarSize.Medium,
+            badgeText = if (compareMode && selected) "已选" else null,
+            image = {
+                GsNetworkImage(
+                    icon = item.icon,
+                    contentDescription = item.name,
+                    modifier = Modifier.matchParentSize(),
+                    fallback = {
+                        Text(
+                            text = item.name.take(1),
+                            style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.onRarity,
+                        )
+                    },
+                )
+            },
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = item.name,
+            style = MiuixTheme.textStyles.footnote1,
+            color = colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "${item.rarity.stars}★ · ${item.weaponType.displayName} · ${item.specialPropName}",
+            style = MiuixTheme.textStyles.footnote2,
+            color = colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun LazyListScope.artifactList(
+    artifacts: List<WikiArtifact>,
+    onAction: (WikiAction) -> Unit,
+) {
+    items(
+        items = artifacts,
+        key = { item -> "artifact_${item.id}" },
+    ) { item ->
+        GsCard(onClick = { onAction(WikiAction.OpenArtifact(item.id)) }) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MaterialIconBox(
+                    icon = item.icon,
+                    contentDescription = item.name,
+                    rarity = item.maxRarity,
+                    size = 48.dp,
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp),
+                ) {
+                    Text(
+                        text = item.name,
+                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    StarsText(rarity = item.maxRarity)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = GenshinTextFormatter.cleanDescription(item.twoPieceBonus)
+                            .ifBlank { "暂无 2 件套效果描述" },
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.materialList(
+    materials: List<WikiMaterial>,
+    onAction: (WikiAction) -> Unit,
+) {
+    items(
+        items = materials,
+        key = { item -> "material_${item.id}" },
+    ) { item ->
+        GsCard(onClick = { onAction(WikiAction.OpenMaterial(item.id)) }) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MaterialIconBox(
+                    icon = item.icon,
+                    contentDescription = item.name,
+                    rarity = item.rarity,
+                    size = 44.dp,
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp),
+                ) {
+                    Text(
+                        text = item.name,
+                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                        color = MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${item.rarity.stars}★ · ${item.typeDisplayName}",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabEmptyState(
+    tab: WikiTab,
+    hasActiveQueryOrFilter: Boolean,
+    onAction: (WikiAction) -> Unit,
+) {
+    val title = when (tab) {
+        WikiTab.CHARACTER -> if (hasActiveQueryOrFilter) "没有符合条件的角色" else "暂无角色图鉴数据"
+        WikiTab.WEAPON -> if (hasActiveQueryOrFilter) "没有符合条件的武器" else "暂无武器图鉴数据"
+        WikiTab.ARTIFACT -> if (hasActiveQueryOrFilter) "没有符合条件的圣遗物" else "暂无圣遗物图鉴数据"
+        WikiTab.MATERIAL -> if (hasActiveQueryOrFilter) "没有符合条件的材料" else "暂无材料图鉴数据"
+    }
+    GsCard {
+        GsEmptyState(
+            title = title,
+            description = if (hasActiveQueryOrFilter) {
+                "试试清除搜索词或筛选条件"
+            } else {
+                "同步图鉴元数据后即可在此浏览"
+            },
+            icon = GsIcons.TabWiki,
+            actionText = if (hasActiveQueryOrFilter) "清除筛选" else "立即同步",
+            onAction = {
+                onAction(
+                    if (hasActiveQueryOrFilter) WikiAction.ClearQueryAndFilters else WikiAction.Refresh,
+                )
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WikiFilterSheet(
+    state: WikiUiState,
+    onAction: (WikiAction) -> Unit,
+) {
+    OverlayBottomSheet(
+        show = state.showFilterSheet,
+        title = "高级筛选与排序",
+        onDismissRequest = { onAction(WikiAction.DismissFilterSheet) },
+    ) {
+        val filter = state.filter
+        val regions = remember(state.characters) {
+            state.characters
+                .map { it.regionDisplayName }
+                .filter { it.isNotBlank() }
+                .distinct()
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 480.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            CardSubtitle("元素")
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ElementType.entries.forEach { element ->
+                    GsElementChip(
+                        element = element,
+                        selected = element in filter.selectedElements,
+                        onClick = { onAction(WikiAction.ToggleElementFilter(element)) },
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            CardSubtitle("武器类型")
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WeaponType.entries.forEach { weaponType ->
+                    WikiChip(
+                        label = weaponType.displayName,
+                        selected = weaponType in filter.selectedWeaponTypes,
+                        onClick = { onAction(WikiAction.ToggleWeaponTypeFilter(weaponType)) },
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            CardSubtitle("星级")
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(Rarity.FIVE, Rarity.FOUR, Rarity.THREE).forEach { rarity ->
+                    WikiChip(
+                        label = "${rarity.stars}★",
+                        selected = rarity in filter.selectedRarities,
+                        onClick = { onAction(WikiAction.ToggleRarityFilter(rarity)) },
+                    )
+                }
+            }
+
+            if (regions.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                CardSubtitle("地区")
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    regions.forEach { region ->
+                        WikiChip(
+                            label = region,
+                            selected = region in filter.selectedRegions,
+                            onClick = { onAction(WikiAction.ToggleRegionFilter(region)) },
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            CardSubtitle("排序方式")
+            Spacer(modifier = Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                WikiSortMode.entries.forEach { mode ->
+                    WikiChip(
+                        label = mode.label,
+                        selected = filter.sortMode == mode,
+                        onClick = { onAction(WikiAction.SetSortMode(mode)) },
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    text = "重置",
+                    onClick = { onAction(WikiAction.ResetFilters) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+                TextButton(
+                    text = "完成",
+                    onClick = { onAction(WikiAction.DismissFilterSheet) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WikiCompareSheet(
+    state: WikiUiState,
+    onAction: (WikiAction) -> Unit,
+) {
+    OverlayBottomSheet(
+        show = state.showCompareSheet,
+        title = "横向对比",
+        onDismissRequest = { onAction(WikiAction.DismissCompareSheet) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 480.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            val characters = state.selectedCharacterIds.mapNotNull { id ->
+                state.characters.firstOrNull { it.id == id }
+            }
+            val weapons = state.selectedWeaponIds.mapNotNull { id ->
+                state.weapons.firstOrNull { it.id == id }
+            }
+            val compareWeapons = weapons.isNotEmpty() && characters.isEmpty()
+            if ((compareWeapons && weapons.isEmpty()) || (!compareWeapons && characters.isEmpty())) {
+                Text(
+                    text = "请先选择要对比的条目",
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            } else if (compareWeapons) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    weapons.forEach { item ->
+                        CompareColumn(
+                            name = item.name,
+                            icon = item.icon,
+                            rarity = item.rarity,
+                            element = null,
+                            rows = listOf(
+                                "星级" to "★".repeat(item.rarity.stars),
+                                "武器类型" to item.weaponType.displayName,
+                                "副属性" to item.specialPropName.ifBlank { "—" },
+                            ),
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    characters.forEach { item ->
+                        CompareColumn(
+                            name = item.name,
+                            icon = item.icon,
+                            rarity = item.rarity,
+                            element = item.element,
+                            rows = listOf(
+                                "星级" to "★".repeat(item.rarity.stars),
+                                "元素" to (item.element?.displayName ?: "—"),
+                                "武器类型" to item.weaponType.displayName,
+                                "地区" to item.regionDisplayName.ifBlank { "—" },
+                                "突破属性" to item.specialPropName.ifBlank { "—" },
+                            ),
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(
+                    text = "关闭",
+                    onClick = { onAction(WikiAction.DismissCompareSheet) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompareColumn(
+    name: String,
+    icon: String,
+    rarity: Rarity,
+    element: ElementType?,
+    rows: List<Pair<String, String>>,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val colors = GsTheme.colors
+    Column(
+        modifier = Modifier
+            .width(142.dp)
+            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.card)
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        GsAvatar(
+            name = name,
+            rarity = rarity,
+            element = element,
+            size = GsAvatarSize.Medium,
+            image = {
+                GsNetworkImage(
+                    icon = icon,
+                    contentDescription = name,
+                    modifier = Modifier.matchParentSize(),
+                    fallback = {
+                        Text(
+                            text = name.take(1),
+                            style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.onRarity,
+                        )
+                    },
+                )
+            },
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = name,
+            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+            color = colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        rows.forEach { (label, value) ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
+                Text(
+                    text = value,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtifactDetailSheet(
+    state: WikiUiState,
+    onAction: (WikiAction) -> Unit,
+) {
+    val artifact = state.selectedArtifact
+    OverlayBottomSheet(
+        show = artifact != null,
+        title = artifact?.name ?: "圣遗物",
+        onDismissRequest = { onAction(WikiAction.DismissArtifactSheet) },
+    ) {
+        if (artifact != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MaterialIconBox(
+                        icon = artifact.icon,
+                        contentDescription = artifact.name,
+                        rarity = artifact.maxRarity,
+                        size = 56.dp,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 12.dp),
+                    ) {
+                        Text(
+                            text = artifact.name,
+                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        StarsText(rarity = artifact.maxRarity)
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                when {
+                    state.artifactDetailLoading -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            InfiniteProgressIndicator(Modifier.fillMaxWidth())
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "正在加载圣遗物详情…",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
+
+                    state.artifactDetailError != null -> {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "详情加载失败：${state.artifactDetailError}",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.error,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TextButton(
+                                    text = "重试",
+                                    onClick = { onAction(WikiAction.RetryArtifactDetail(artifact.id)) },
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                )
+                            }
+                        }
+                    }
+
+                    state.artifactDetail != null -> {
+                        val detail = state.artifactDetail
+                        val twoPiece = GenshinTextFormatter.cleanDescription(
+                            detail.summary.twoPieceBonus.ifBlank { artifact.twoPieceBonus },
+                        ).ifBlank { "暂无描述" }
+                        val fourPiece = GenshinTextFormatter.cleanDescription(
+                            detail.summary.fourPieceBonus.ifBlank { artifact.fourPieceBonus },
+                        ).ifBlank { "暂无描述" }
+                        CardSubtitle("2 件套效果")
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = twoPiece,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        CardSubtitle("4 件套效果")
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = fourPiece,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        CardSubtitle("部位列表")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        if (detail.pieces.isEmpty()) {
+                            Text(
+                                text = "暂无部位信息",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        } else {
+                            detail.pieces.forEach { piece ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    MaterialIconBox(
+                                        icon = piece.icon,
+                                        contentDescription = piece.name,
+                                        rarity = artifact.maxRarity,
+                                        size = 40.dp,
+                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(start = 10.dp),
+                                    ) {
+                                        Text(
+                                            text = "${piece.slotName} · ${piece.name}",
+                                            style = MiuixTheme.textStyles.body2,
+                                            color = MiuixTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = GenshinTextFormatter.cleanDescription(piece.description),
+                                            style = MiuixTheme.textStyles.footnote2,
+                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    else -> Unit
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(
+                        text = "关闭",
+                        onClick = { onAction(WikiAction.DismissArtifactSheet) },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MaterialDetailSheet(
+    state: WikiUiState,
+    onAction: (WikiAction) -> Unit,
+) {
+    val material = state.selectedMaterial
+    OverlayBottomSheet(
+        show = material != null,
+        title = material?.name ?: "材料",
+        onDismissRequest = { onAction(WikiAction.DismissMaterialSheet) },
+    ) {
+        if (material != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    MaterialIconBox(
+                        icon = material.icon,
+                        contentDescription = material.name,
+                        rarity = material.rarity,
+                        size = 56.dp,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 12.dp),
+                    ) {
+                        Text(
+                            text = material.name,
+                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        StarsText(rarity = material.rarity)
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = material.typeDisplayName,
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                CardSubtitle("掉落秘境")
+                Spacer(modifier = Modifier.height(6.dp))
+                val matched = state.allDailyDomains.filter { material.id in it.rewardMaterialIds }
+                if (matched.isEmpty()) {
+                    Text(
+                        text = if (state.syncStatus is WikiSyncStatus.Syncing) {
+                            "正在同步掉落秘境信息…"
+                        } else {
+                            "暂未查询到掉落秘境"
+                        },
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                } else {
+                    matched.groupBy { it.id }.values.forEach { entries ->
+                        val first = entries.first()
+                        val days = entries.map { it.dayOfWeek.displayName }.distinct().joinToString(" / ")
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .squircleBackground(
+                                    color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                                    cornerRadius = GsTheme.shapes.cardInner,
+                                )
+                                .padding(10.dp),
+                        ) {
+                            Text(
+                                text = first.name,
+                                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "${first.cityName} · $days",
+                                style = MiuixTheme.textStyles.body2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(
+                        text = "关闭",
+                        onClick = { onAction(WikiAction.DismissMaterialSheet) },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val PreviewCharacters = listOf(
+    WikiCharacter(
+        id = "10000052",
+        name = "雷电将军",
+        element = ElementType.ELECTRO,
+        weaponType = WeaponType.POLEARM,
+        rarity = Rarity.FIVE,
+        region = "INAZUMA",
+        regionDisplayName = "稻妻",
+        specialProp = "FIGHT_PROP_CHARGE_EFFICIENCY",
+        specialPropName = "元素充能效率",
+        icon = "UI_AvatarIcon_Shougun",
+        route = "Raiden Shogun",
+        releaseTimestamp = 1_632_374_400_000L,
+    ),
+    WikiCharacter(
+        id = "10000025",
+        name = "行秋",
+        element = ElementType.HYDRO,
+        weaponType = WeaponType.SWORD,
+        rarity = Rarity.FOUR,
+        region = "LIYUE",
+        regionDisplayName = "璃月",
+        specialProp = "FIGHT_PROP_ATTACK_PERCENT",
+        specialPropName = "攻击力%",
+        icon = "UI_AvatarIcon_Xingqiu",
+        route = "Xingqiu",
+        releaseTimestamp = 1_600_000_000_000L,
+    ),
+    WikiCharacter(
+        id = "10000073",
+        name = "纳西妲",
+        element = ElementType.DENDRO,
+        weaponType = WeaponType.CATALYST,
+        rarity = Rarity.FIVE,
+        region = "SUMERU",
+        regionDisplayName = "须弥",
+        specialProp = "FIGHT_PROP_ELEMENT_MASTERY",
+        specialPropName = "元素精通",
+        icon = "UI_AvatarIcon_Nahida",
+        route = "Nahida",
+        releaseTimestamp = 1_666_000_000_000L,
+    ),
+)
+
+private val PreviewWeapons = listOf(
+    WikiWeapon(
+        id = 13401,
+        name = "薙草之稻光",
+        weaponType = WeaponType.POLEARM,
+        rarity = Rarity.FIVE,
+        specialProp = "FIGHT_PROP_CHARGE_EFFICIENCY",
+        specialPropName = "元素充能效率",
+        icon = "UI_EquipIcon_Pole_Narukami",
+        route = "Engulfing Lightning",
+    ),
+    WikiWeapon(
+        id = 11302,
+        name = "天空之刃",
+        weaponType = WeaponType.SWORD,
+        rarity = Rarity.FIVE,
+        specialProp = "FIGHT_PROP_CHARGE_EFFICIENCY",
+        specialPropName = "元素充能效率",
+        icon = "UI_EquipIcon_Sword_Dvalin",
+        route = "Skyward Blade",
+    ),
+)
+
+private val PreviewArtifacts = listOf(
+    WikiArtifact(
+        id = 15001,
+        name = "绝缘之旗印",
+        maxRarity = Rarity.FIVE,
+        twoPieceBonus = "元素充能效率提高 20%。",
+        fourPieceBonus = "基于元素充能效率的 25%，提高元素爆发造成的伤害。至多通过这种方式获得 75% 提升。",
+        icon = "UI_RelicIcon_15005_4",
+        route = "Emblem of Severed Fate",
+        sortOrder = 10,
+    ),
+)
+
+private val PreviewMaterials = listOf(
+    WikiMaterial(
+        id = 104326,
+        name = "天光教导",
+        type = "characterTalentMaterial",
+        typeDisplayName = "天赋培养素材",
+        rarity = Rarity.TWO,
+        icon = "UI_ItemIcon_104326",
+        route = "Teachings of Light",
+    ),
+    WikiMaterial(
+        id = 104141,
+        name = "混沌机关",
+        type = "weaponAscensionMaterial",
+        typeDisplayName = "武器突破素材",
+        rarity = Rarity.TWO,
+        icon = "UI_ItemIcon_104141",
+        route = "Chaos Device",
+    ),
+)
+
+private val PreviewState = WikiUiState(
+    selectedTab = WikiTab.CHARACTER,
+    characters = PreviewCharacters,
+    weapons = PreviewWeapons,
+    artifacts = PreviewArtifacts,
+    materials = PreviewMaterials,
+    allDailyDomains = listOf(
+        DailyDomain(
+            id = 1,
+            dayOfWeek = DayOfWeekKey.MONDAY,
+            name = "昏识塔",
+            cityId = 3,
+            cityName = "稻妻",
+            rewardMaterialIds = listOf(104326),
+        ),
+    ),
+    syncStatus = WikiSyncStatus.Success(1_700_000_000_000L),
+)
 
 @Preview(name = "Wiki Light", showBackground = true)
 @Composable
 private fun WikiLightPreview() {
     GsPreviewSurface(dark = false) {
         WikiScreen(
-            state = WikiUiState(),
+            state = PreviewState,
             onAction = {},
             contentPadding = PaddingValues(0.dp),
         )
@@ -87,7 +1494,7 @@ private fun WikiLightPreview() {
 private fun WikiDarkPreview() {
     GsTheme(GsThemeConfig(mode = GsThemeMode.Dark)) {
         WikiScreen(
-            state = WikiUiState(),
+            state = PreviewState,
             onAction = {},
             contentPadding = PaddingValues(0.dp),
         )
