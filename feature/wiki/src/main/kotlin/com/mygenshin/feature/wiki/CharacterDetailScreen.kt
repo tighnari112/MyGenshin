@@ -170,13 +170,6 @@ fun CharacterDetailScreen(
         GsPage(
             title = displayName,
             subtitle = detail?.title.orEmpty(),
-            navigationIcon = {
-                GsActionIcon(
-                    symbol = GsIcons.Back,
-                    contentDescription = "返回",
-                    onClick = { onAction(CharacterDetailAction.Back) },
-                )
-            },
             actions = {
                 if (onAskAssistant != null && detail != null) {
                     GsActionIcon(
@@ -1101,13 +1094,18 @@ private fun OwnedOverviewCard(
                 modifier = Modifier.weight(1f),
             )
         }
-        if (owned.skills.isNotEmpty()) {
-            val passiveSkillIds = remember(state.detail) {
-                state.detail?.talents.orEmpty()
-                    .filter { it.type == 2 || it.levels.size < 2 }
-                    .map { it.skillId }
-                    .toSet()
+        val passiveSkillIds = remember(state.detail) {
+            state.detail?.talents.orEmpty()
+                .filter { it.type == 2 || it.levels.size < 2 }
+                .map { it.skillId }
+                .toSet()
+        }
+        val combatSkills = remember(owned.skills, passiveSkillIds) {
+            owned.skills.filter { skill ->
+                skill.isActive && skill.skillId !in passiveSkillIds && skill.level > 0
             }
+        }
+        if (combatSkills.isNotEmpty()) {
             Spacer(modifier = Modifier.height(12.dp))
             CardSubtitle("技能等级")
             Spacer(modifier = Modifier.height(8.dp))
@@ -1115,14 +1113,8 @@ private fun OwnedOverviewCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                owned.skills.forEach { skill ->
-                    val isCombatSkill = skill.isActive && skill.skillId !in passiveSkillIds
-                    val label = if (isCombatSkill && skill.level > 0) {
-                        "${skill.name} Lv.${skill.level}"
-                    } else {
-                        skill.name
-                    }
-                    OwnedValueTag(text = label)
+                combatSkills.forEach { skill ->
+                    OwnedValueTag(text = "${skill.name} Lv.${skill.level}")
                 }
             }
         } else {

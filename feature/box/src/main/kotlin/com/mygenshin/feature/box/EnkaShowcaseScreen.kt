@@ -106,13 +106,6 @@ fun EnkaShowcaseScreen(
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = "Enka 展柜查询",
-            navigationIcon = {
-                GsActionIcon(
-                    symbol = GsIcons.Back,
-                    contentDescription = "返回",
-                    onClick = onBack,
-                )
-            },
             contentPadding = innerPadding,
         ) {
             item(key = "enka_uid_query") {

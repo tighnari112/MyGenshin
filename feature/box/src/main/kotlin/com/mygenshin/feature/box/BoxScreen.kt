@@ -114,12 +114,6 @@ fun BoxScreen(
     onOpenEnka: () -> Unit = {},
     onStartVerification: () -> Unit = {},
 ) {
-    val account = state.account
-    val subtitle = if (state.isLoggedIn && account != null) {
-        "${account.activeRoleNickname} · UID ${account.activeGameUid}"
-    } else {
-        ""
-    }
     val filtered = remember(state.characters, state.filter) {
         filterAndSortOwnedCharacters(state.characters, state.filter)
     }
@@ -129,7 +123,6 @@ fun BoxScreen(
 
     GsPage(
         title = "角色",
-        subtitle = subtitle,
         actions = {
             if (state.isLoggedIn) {
                 GsActionIcon(

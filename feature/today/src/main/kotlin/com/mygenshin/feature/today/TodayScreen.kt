@@ -29,8 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -143,7 +145,6 @@ fun TodayScreen(
     val activeAccount = state.activeAccount
     GsPage(
         title = "今日",
-        subtitle = activeAccount?.let { "${it.activeRoleNickname} · UID ${it.activeGameUid}" }.orEmpty(),
         actions = {
             GsActionIcon(
                 symbol = GsIcons.Refresh,
@@ -666,26 +667,35 @@ private fun LiveNoteExpeditionCompactRow(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        GsAvatar(
-            name = "派",
-            rarity = Rarity.THREE,
-            size = GsAvatarSize.Small,
-            image = {
-                GsNetworkImage(
-                    icon = expedition.avatarSideIcon,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    fallback = {
-                        Text(
-                            text = "派",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = GsTheme.colors.onRarity,
-                            maxLines = 1,
-                        )
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .squircleClip(GsTheme.shapes.avatarSmall)
+                .background(MiuixTheme.colorScheme.surfaceContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            GsNetworkImage(
+                icon = expedition.avatarSideIcon,
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1.32f
+                        scaleY = 1.32f
+                        translationY = -size.height * 0.14f
                     },
-                )
-            },
-        )
+                alignment = Alignment.BottomCenter,
+                contentScale = ContentScale.Crop,
+                fallback = {
+                    Text(
+                        text = "派",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                    )
+                },
+            )
+        }
         Spacer(Modifier.width(spacing.xs))
         Text(
             text = statusText,
@@ -694,6 +704,7 @@ private fun LiveNoteExpeditionCompactRow(
                 fontWeight = if (highlighted) FontWeight.Medium else FontWeight.Normal,
             ),
             color = MiuixTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier.weight(1f),

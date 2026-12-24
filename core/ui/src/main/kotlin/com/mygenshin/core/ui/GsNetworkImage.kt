@@ -105,6 +105,7 @@ fun GsNetworkImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    alignment: Alignment = Alignment.Center,
     fallback: (@Composable () -> Unit)? = null,
 ) {
     val url = remember(icon) { gsIconUrl(icon) }
@@ -134,6 +135,7 @@ fun GsNetworkImage(
         model = request,
         contentDescription = contentDescription,
         modifier = modifier.fillMaxSize(),
+        alignment = alignment,
         contentScale = contentScale,
         onError = { failed = true },
     )

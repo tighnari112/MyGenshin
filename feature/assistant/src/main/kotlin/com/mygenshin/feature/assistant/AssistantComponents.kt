@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -20,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,11 +30,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
@@ -680,14 +686,23 @@ internal fun AssistantInputBar(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
+    val density = LocalDensity.current
     val hasInput = state.input.isNotBlank()
     val actionCorner = 18.dp
+    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val barBottom = contentPadding.calculateBottomPadding()
+    val effectiveBottomPadding = maxOf(imeBottom, barBottom)
+    var singleLineInputHeightPx by remember { mutableIntStateOf(0) }
+    val sendButtonHeight = if (singleLineInputHeightPx > 0) {
+        with(density) { singleLineInputHeightPx.toDp() }
+    } else {
+        50.dp
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(colorScheme.surface)
-            .imePadding()
-            .padding(bottom = contentPadding.calculateBottomPadding()),
+            .padding(bottom = effectiveBottomPadding),
     ) {
         ContextChipRow(state = state, onAction = onAction)
         Row(
@@ -700,7 +715,16 @@ internal fun AssistantInputBar(
             TextField(
                 value = state.input,
                 onValueChange = { onAction(AssistantAction.UpdateInput(it)) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .onSizeChanged { size ->
+                        if (singleLineInputHeightPx == 0 || !state.input.contains('\n') && size.height < singleLineInputHeightPx) {
+                            singleLineInputHeightPx = size.height
+                        } else if (!state.input.contains('\n') && state.input.length < 12) {
+                            singleLineInputHeightPx = size.height
+                        }
+                    },
+                insideMargin = DpSize(16.dp, 13.dp),
                 cornerRadius = actionCorner,
                 label = "问问配队、养成或机制…",
                 useLabelAsPlaceholder = true,
@@ -719,7 +743,7 @@ internal fun AssistantInputBar(
             }
             Box(
                 modifier = Modifier
-                    .height(50.dp)
+                    .height(sendButtonHeight)
                     .widthIn(min = 72.dp)
                     .squircleBackground(buttonBg, actionCorner)
                     .then(

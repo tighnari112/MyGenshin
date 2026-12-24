@@ -91,13 +91,6 @@ fun WeaponDetailScreen(
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = detail?.summary?.name ?: "武器详情",
-            navigationIcon = {
-                GsActionIcon(
-                    symbol = GsIcons.Back,
-                    contentDescription = "返回",
-                    onClick = { onAction(WeaponDetailAction.Back) },
-                )
-            },
             actions = {
                 GsActionIcon(
                     symbol = GsIcons.Add,
