@@ -1,0 +1,197 @@
+package com.mygenshin.feature.today
+
+import androidx.compose.runtime.Immutable
+import com.mygenshin.core.model.BuildPlan
+import com.mygenshin.core.model.BuildPlanTargetType
+import com.mygenshin.core.model.DailyDomain
+import com.mygenshin.core.model.DayOfWeekKey
+import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.model.WikiMaterial
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+enum class TodayDomainCategory(val displayName: String) {
+    TALENT("精通秘境（天赋）"),
+    WEAPON("炼武秘境（武器）"),
+    OTHER("其他秘境"),
+}
+
+@Immutable
+data class TodayPlanTarget(
+    val targetType: BuildPlanTargetType,
+    val targetId: String,
+    val targetName: String,
+    val targetIcon: String,
+    val rarity: Rarity,
+    val element: ElementType? = null,
+)
+
+@Immutable
+data class TodayMatchedMaterial(
+    val materialId: Int,
+    val name: String,
+    val icon: String,
+    val rarity: Rarity,
+    val category: String,
+    val totalCount: Int,
+    val targets: List<TodayPlanTarget>,
+    val domains: List<DailyDomain>,
+)
+
+@Immutable
+data class TodayOpenDomain(
+    val domain: DailyDomain,
+    val category: TodayDomainCategory,
+    val materials: List<WikiMaterial>,
+)
+
+@Immutable
+data class TodayMatchResult(
+    val openDomains: List<TodayOpenDomain>,
+    val matchedMaterials: List<TodayMatchedMaterial>,
+)
+
+fun dayOfWeekKeyOf(date: LocalDate): DayOfWeekKey {
+    val dow: DayOfWeek = date.dayOfWeek
+    return when (dow) {
+        DayOfWeek.MONDAY -> DayOfWeekKey.MONDAY
+        DayOfWeek.TUESDAY -> DayOfWeekKey.TUESDAY
+        DayOfWeek.WEDNESDAY -> DayOfWeekKey.WEDNESDAY
+        DayOfWeek.THURSDAY -> DayOfWeekKey.THURSDAY
+        DayOfWeek.FRIDAY -> DayOfWeekKey.FRIDAY
+        DayOfWeek.SATURDAY -> DayOfWeekKey.SATURDAY
+        DayOfWeek.SUNDAY -> DayOfWeekKey.SUNDAY
+    }
+}
+
+fun todayDayOfWeek(): DayOfWeekKey = dayOfWeekKeyOf(LocalDate.now())
+
+/**
+ * Pure matcher combining the selected weekday's open domains, the user's build plans
+ * and wiki material metadata. Sunday is treated as all-open and deduplicated by domain.
+ */
+object TodayDomainMatcher {
+
+    fun match(
+        day: DayOfWeekKey,
+        domains: List<DailyDomain>,
+        plans: List<BuildPlan>,
+        materials: List<WikiMaterial>,
+    ): TodayMatchResult {
+        val materialById = materials.associateBy { it.id }
+        val openDomains = selectOpenDomains(day, domains)
+        val openDomainCards = openDomains
+            .map { domain ->
+                val rewards = domain.rewardMaterialIds.mapNotNull { materialById[it] }
+                TodayOpenDomain(
+                    domain = domain,
+                    category = classifyDomain(domain, rewards),
+                    materials = rewards,
+                )
+            }
+            .sortedWith(
+                compareBy<TodayOpenDomain> { it.category.ordinal }
+                    .thenBy { it.domain.cityId }
+                    .thenBy { it.domain.name },
+            )
+
+        if (plans.isEmpty()) {
+            return TodayMatchResult(
+                openDomains = openDomainCards,
+                matchedMaterials = emptyList(),
+            )
+        }
+
+        val accumulators = LinkedHashMap<Int, MaterialAccumulator>()
+        for (plan in plans) {
+            for (requirement in plan.requirements) {
+                val droppingDomains = openDomains.filter { requirement.materialId in it.rewardMaterialIds }
+                if (droppingDomains.isEmpty()) continue
+
+                val acc = accumulators.getOrPut(requirement.materialId) {
+                    val wikiMaterial = materialById[requirement.materialId]
+                    MaterialAccumulator(
+                        materialId = requirement.materialId,
+                        name = wikiMaterial?.name?.takeIf { it.isNotBlank() } ?: requirement.name,
+                        icon = wikiMaterial?.icon?.takeIf { it.isNotBlank() } ?: requirement.icon,
+                        rarity = wikiMaterial?.rarity ?: requirement.rarity,
+                        category = wikiMaterial?.typeDisplayName?.takeIf { it.isNotBlank() } ?: requirement.category,
+                    )
+                }
+                acc.totalCount += requirement.count
+                acc.targets.putIfAbsent(
+                    "${plan.targetType.name}:${plan.targetId}",
+                    TodayPlanTarget(
+                        targetType = plan.targetType,
+                        targetId = plan.targetId,
+                        targetName = plan.targetName,
+                        targetIcon = plan.targetIcon,
+                        rarity = plan.rarity,
+                        element = plan.element,
+                    ),
+                )
+                droppingDomains.forEach { domain ->
+                    acc.domains.putIfAbsent("${domain.id}:${domain.name}:${domain.cityId}", domain)
+                }
+            }
+        }
+
+        val matched = accumulators.values.map { acc ->
+            TodayMatchedMaterial(
+                materialId = acc.materialId,
+                name = acc.name,
+                icon = acc.icon,
+                rarity = acc.rarity,
+                category = acc.category,
+                totalCount = acc.totalCount,
+                targets = acc.targets.values.toList(),
+                domains = acc.domains.values.toList(),
+            )
+        }
+        return TodayMatchResult(
+            openDomains = openDomainCards,
+            matchedMaterials = matched,
+        )
+    }
+
+    private fun selectOpenDomains(day: DayOfWeekKey, domains: List<DailyDomain>): List<DailyDomain> {
+        val selected = if (day == DayOfWeekKey.SUNDAY) {
+            domains
+        } else {
+            domains.filter { it.dayOfWeek == day }
+        }
+        return selected.distinctBy { Triple(it.id, it.name, it.cityId) }
+    }
+
+    private fun classifyDomain(domain: DailyDomain, rewards: List<WikiMaterial>): TodayDomainCategory {
+        val isTalent = rewards.any { material ->
+            material.type.contains("talent", ignoreCase = true) ||
+                material.typeDisplayName.contains("天赋")
+        }
+        if (isTalent) return TodayDomainCategory.TALENT
+        val isWeapon = rewards.any { material ->
+            material.type.contains("weapon", ignoreCase = true) ||
+                material.typeDisplayName.contains("武器突破") ||
+                material.typeDisplayName.contains("武器强化")
+        }
+        if (isWeapon) return TodayDomainCategory.WEAPON
+        return when {
+            domain.name.contains("天赋") -> TodayDomainCategory.TALENT
+            domain.name.contains("武器") -> TodayDomainCategory.WEAPON
+            else -> TodayDomainCategory.OTHER
+        }
+    }
+
+    private class MaterialAccumulator(
+        val materialId: Int,
+        val name: String,
+        val icon: String,
+        val rarity: Rarity,
+        val category: String,
+    ) {
+        var totalCount: Int = 0
+        val targets: LinkedHashMap<String, TodayPlanTarget> = LinkedHashMap()
+        val domains: LinkedHashMap<String, DailyDomain> = LinkedHashMap()
+    }
+}

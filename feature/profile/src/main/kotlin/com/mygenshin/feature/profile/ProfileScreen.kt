@@ -19,6 +19,10 @@ import com.mygenshin.core.ui.GsSectionHeader
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val ThemeModeOptions = listOf("跟随系统", "浅色", "深色")
 
@@ -28,6 +32,11 @@ fun ProfileRoute(
     themeConfig: GsThemeConfig,
     onThemeConfigChange: (GsThemeConfig) -> Unit,
     onOpenCatalog: () -> Unit,
+    activePlanCount: Int = 0,
+    lastWikiSyncMillis: Long = 0L,
+    isWikiSyncing: Boolean = false,
+    onOpenBuildPlans: () -> Unit = {},
+    onSyncWiki: () -> Unit = {},
 ) {
     val viewModel: ProfileViewModel = viewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -44,6 +53,11 @@ fun ProfileRoute(
             }
         },
         contentPadding = contentPadding,
+        activePlanCount = activePlanCount,
+        lastWikiSyncMillis = lastWikiSyncMillis,
+        isWikiSyncing = isWikiSyncing,
+        onOpenBuildPlans = onOpenBuildPlans,
+        onSyncWiki = onSyncWiki,
     )
 }
 
@@ -52,6 +66,11 @@ fun ProfileScreen(
     state: ProfileUiState,
     onAction: (ProfileAction) -> Unit,
     contentPadding: PaddingValues,
+    activePlanCount: Int = 0,
+    lastWikiSyncMillis: Long = 0L,
+    isWikiSyncing: Boolean = false,
+    onOpenBuildPlans: () -> Unit = {},
+    onSyncWiki: () -> Unit = {},
 ) {
     GsPage(
         title = "我的",
@@ -73,6 +92,26 @@ fun ProfileScreen(
                     title = "账号管理",
                     summary = "未登录",
                     onClick = { onAction(ProfileAction.Account) },
+                )
+            }
+        }
+        item(key = "data_header") {
+            GsSectionHeader(title = "养成与数据")
+        }
+        item(key = "data_card") {
+            GsCard(insideMargin = PaddingValues(0.dp)) {
+                ArrowPreference(
+                    title = "养成计划",
+                    summary = if (activePlanCount > 0) "进行中 $activePlanCount 项" else "暂无计划",
+                    onClick = onOpenBuildPlans,
+                )
+                ArrowPreference(
+                    title = "离线图鉴数据",
+                    summary = wikiSyncSummary(
+                        lastWikiSyncMillis = lastWikiSyncMillis,
+                        isSyncing = isWikiSyncing,
+                    ),
+                    onClick = onSyncWiki,
                 )
             }
         }
@@ -124,6 +163,22 @@ fun ProfileScreen(
     }
 }
 
+private val wikiSyncFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.getDefault())
+
+private fun wikiSyncSummary(lastWikiSyncMillis: Long, isSyncing: Boolean): String = when {
+    isSyncing -> "正在同步…"
+    lastWikiSyncMillis > 0L -> {
+        val formatted = runCatching {
+            Instant.ofEpochMilli(lastWikiSyncMillis)
+                .atZone(ZoneId.systemDefault())
+                .format(wikiSyncFormatter)
+        }.getOrNull()
+        if (formatted != null) "已同步 · $formatted" else "已同步"
+    }
+    else -> "点击同步中文图鉴"
+}
+
 @Preview(name = "Profile Light", showBackground = true)
 @Composable
 private fun ProfileLightPreview() {
@@ -144,6 +199,20 @@ private fun ProfileDarkPreview() {
             state = ProfileUiState(),
             onAction = {},
             contentPadding = PaddingValues(0.dp),
+        )
+    }
+}
+
+@Preview(name = "Profile With Data Light", showBackground = true)
+@Composable
+private fun ProfileWithDataPreview() {
+    GsPreviewSurface(dark = false) {
+        ProfileScreen(
+            state = ProfileUiState(),
+            onAction = {},
+            contentPadding = PaddingValues(0.dp),
+            activePlanCount = 2,
+            lastWikiSyncMillis = 1_766_000_000_000L,
         )
     }
 }
