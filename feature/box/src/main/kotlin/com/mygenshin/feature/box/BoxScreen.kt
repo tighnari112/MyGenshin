@@ -67,6 +67,7 @@ fun BoxRoute(
     contentPadding: PaddingValues,
     onOpenLogin: () -> Unit,
     onOpenCharacterDetail: (String) -> Unit,
+    onOpenEnka: () -> Unit = {},
 ) {
     val viewModel: BoxViewModel = viewModel(
         factory = BoxViewModel.factory(
@@ -85,6 +86,7 @@ fun BoxRoute(
             }
         },
         contentPadding = contentPadding,
+        onOpenEnka = onOpenEnka,
     )
 }
 
@@ -93,6 +95,7 @@ fun BoxScreen(
     state: BoxUiState,
     onAction: (BoxAction) -> Unit,
     contentPadding: PaddingValues,
+    onOpenEnka: () -> Unit = {},
 ) {
     val account = state.account
     val subtitle = if (state.isLoggedIn && account != null) {
@@ -112,6 +115,11 @@ fun BoxScreen(
         subtitle = subtitle,
         actions = {
             if (state.isLoggedIn) {
+                GsActionIcon(
+                    symbol = GsIcons.Search,
+                    contentDescription = "Enka UID 展柜查询",
+                    onClick = onOpenEnka,
+                )
                 GsActionIcon(
                     symbol = GsIcons.Refresh,
                     contentDescription = "同步角色面板",
@@ -136,6 +144,16 @@ fun BoxScreen(
                         actionText = "去登录",
                         onAction = { onAction(BoxAction.Login) },
                     )
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        TextButton(
+                            text = "免登录 Enka UID 展柜查询",
+                            onClick = onOpenEnka,
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                        )
+                    }
                 }
             }
         } else {

@@ -1,5 +1,7 @@
 package com.mygenshin.feature.wiki
 
+import android.content.Intent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +21,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +45,7 @@ import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.BuildPlanCalculator
 import com.mygenshin.core.model.BuildPlanRepository
 import com.mygenshin.core.model.CharacterConstellation
+import com.mygenshin.core.model.CharacterShareCardData
 import com.mygenshin.core.model.CharacterTalent
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.GenshinStatCalculator
@@ -47,6 +56,8 @@ import com.mygenshin.core.model.OwnedWeapon
 import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.PromoteTier
 import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.model.ShareCardTemplate
+import com.mygenshin.core.model.StatCurveTable
 import com.mygenshin.core.model.TalentLevelData
 import com.mygenshin.core.model.UpgradeProp
 import com.mygenshin.core.model.WeaponType
@@ -54,6 +65,7 @@ import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiCharacterDetail
 import com.mygenshin.core.model.WikiMaterial
 import com.mygenshin.core.model.WikiRepository
+import com.mygenshin.core.ui.CharacterCardExporter
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
@@ -68,8 +80,10 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -129,6 +143,7 @@ fun CharacterDetailScreen(
         CharacterDetailTabs
     }
     val selectedTab = state.selectedTab.coerceIn(0, tabs.lastIndex)
+    var showShareSheet by remember { mutableStateOf(false) }
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = detail?.summary?.name ?: "角色详情",
@@ -202,7 +217,11 @@ fun CharacterDetailScreen(
                         1 -> characterTalentItems(detail, state, onAction)
                         2 -> characterConstellationItems(detail)
                         3 -> characterMaterialItems(detail, state, onAction)
-                        else -> characterOwnedProgressionItems(state, onAction)
+                        else -> characterOwnedProgressionItems(
+                            state = state,
+                            onAction = onAction,
+                            onOpenShareSheet = { showShareSheet = true },
+                        )
                     }
                 }
 
@@ -221,6 +240,16 @@ fun CharacterDetailScreen(
             }
         }
         CharacterPlanSheet(state = state, onAction = onAction)
+        val ownedCharacter = state.ownedCharacter
+        if (detail != null && ownedCharacter != null) {
+            CharacterShareSheet(
+                show = showShareSheet,
+                owned = ownedCharacter,
+                detail = detail,
+                curveTable = state.curveTable,
+                onDismiss = { showShareSheet = false },
+            )
+        }
     }
 }
 
@@ -717,6 +746,7 @@ private fun LazyListScope.characterMaterialItems(
 private fun LazyListScope.characterOwnedProgressionItems(
     state: CharacterDetailUiState,
     onAction: (CharacterDetailAction) -> Unit,
+    onOpenShareSheet: () -> Unit,
 ) {
     val owned = state.ownedCharacter ?: return
     item(key = "owned_overview") {
@@ -776,6 +806,17 @@ private fun LazyListScope.characterOwnedProgressionItems(
                 TextButton(
                     text = "按当前等级加入养成计划",
                     onClick = { onAction(CharacterDetailAction.OpenPlanSheetFromOwned) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                TextButton(
+                    text = "导出练度卡",
+                    onClick = onOpenShareSheet,
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
@@ -1293,6 +1334,243 @@ private fun PlanTalentRow(
             maxLines = 1,
         )
         StepButton(label = "+", onClick = { onAdjustTo(1) })
+    }
+}
+
+private val SHARE_PERCENT_NUMBER_REGEX = Regex("""([0-9]+(?:\.[0-9]+)?)""")
+
+private fun ownedArtifactCritValue(artifact: OwnedArtifact): Double {
+    return artifact.subStats.sumOf { sub ->
+        val name = sub.propName
+        val value = SHARE_PERCENT_NUMBER_REGEX.find(sub.value)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.toDoubleOrNull()
+            ?: return@sumOf 0.0
+        when {
+            name.contains("暴击率") -> value * 2.0
+            name.contains("暴击伤害") || name.contains("暴伤") -> value
+            else -> 0.0
+        }
+    }
+}
+
+private fun buildOwnedShareCardData(
+    owned: OwnedCharacter,
+    detail: WikiCharacterDetail,
+    curveTable: StatCurveTable?,
+): CharacterShareCardData {
+    val stats = GenshinStatCalculator.calculateCharacterStats(
+        detail = detail,
+        level = owned.level,
+        ascended = false,
+        curveTable = curveTable,
+    )
+    val weapon = owned.weapon
+    val primaryStats = buildList {
+        add("生命值" to GenshinStatCalculator.formatPropValue("FIGHT_PROP_BASE_HP", stats.maxHp))
+        add("攻击力" to GenshinStatCalculator.formatPropValue("FIGHT_PROP_BASE_ATTACK", stats.atk))
+        add("防御力" to GenshinStatCalculator.formatPropValue("FIGHT_PROP_BASE_DEFENSE", stats.def))
+        if (stats.specialPropName.isNotBlank()) {
+            add(
+                stats.specialPropName to GenshinStatCalculator.formatPropValue(
+                    stats.specialPropType,
+                    stats.specialPropValue,
+                ),
+            )
+        }
+        if (weapon != null && weapon.mainStatValue.isNotBlank()) {
+            add(
+                "武器 · ${weapon.mainStatLabel.ifBlank { "主属性" }}" to weapon.mainStatValue,
+            )
+        }
+        if (weapon != null && weapon.subStatValue.isNotBlank()) {
+            add(
+                "武器 · ${weapon.subStatLabel.ifBlank { "副属性" }}" to weapon.subStatValue,
+            )
+        }
+    }
+    val talents = ownedTalentLevels(owned)
+    val skillSummary = listOfNotNull(
+        talents.normal?.let { "A $it" },
+        talents.skill?.let { "E $it" },
+        talents.burst?.let { "Q $it" },
+    ).joinToString(" / ")
+    val artifactSummaries = owned.artifacts
+        .sortedBy { it.pos }
+        .take(5)
+        .map { artifact ->
+            val slot = buildString {
+                append(ownedArtifactSlotName(artifact))
+                append(" +${artifact.level}")
+            }
+            val main = "${artifact.mainPropName.ifBlank { "主词条" }} ${artifact.mainPropValue}".trim()
+            val subs = artifact.subStats.joinToString(" · ") { sub ->
+                "${sub.propName.ifBlank { "副属性" }} ${sub.value}".trim()
+            }
+            Triple(slot, main, subs)
+        }
+    val totalCv = owned.artifacts.sumOf { artifact -> ownedArtifactCritValue(artifact) }
+    val weaponDetail = weapon?.let {
+        "Lv.${it.level} · 精${it.affixLevel} · " +
+            "${it.mainStatLabel.ifBlank { "主属性" }} ${it.mainStatValue.ifBlank { "—" }}"
+    }.orEmpty()
+    return CharacterShareCardData(
+        characterName = detail.summary.name.ifBlank { owned.name },
+        uid = owned.gameUid,
+        element = owned.element ?: detail.summary.element,
+        rarity = owned.rarity,
+        level = owned.level,
+        constellation = owned.activedConstellationNum,
+        friendship = owned.fetter,
+        weaponName = weapon?.name.orEmpty(),
+        weaponDetail = weaponDetail,
+        primaryStats = primaryStats,
+        skillSummary = skillSummary,
+        artifactSummaries = artifactSummaries,
+        totalCritValue = totalCv.takeIf { it > 0.0 },
+    )
+}
+
+@Composable
+private fun CharacterShareSheet(
+    show: Boolean,
+    owned: OwnedCharacter,
+    detail: WikiCharacterDetail,
+    curveTable: StatCurveTable?,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isDark = GsTheme.isDark
+    val colorScheme = MiuixTheme.colorScheme
+    var template by remember { mutableStateOf(ShareCardTemplate.COMPACT) }
+    var hideUid by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    val cardData = remember(owned, detail, curveTable) {
+        buildOwnedShareCardData(owned = owned, detail = detail, curveTable = curveTable)
+    }
+    val bitmap = if (show) {
+        remember(cardData, template, hideUid, isDark) {
+            CharacterCardExporter.renderCardBitmap(cardData, template, hideUid, isDark)
+        }
+    } else {
+        null
+    }
+    OverlayBottomSheet(
+        show = show,
+        title = "导出练度卡",
+        onDismissRequest = onDismiss,
+    ) {
+        if (bitmap == null) return@OverlayBottomSheet
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 560.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            TabRow(
+                tabs = ShareCardTemplate.entries.map { it.displayName },
+                selectedTabIndex = template.ordinal,
+                onTabSelected = { index ->
+                    template = ShareCardTemplate.entries[
+                        index.coerceIn(0, ShareCardTemplate.entries.lastIndex),
+                    ]
+                    feedback = null
+                },
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            SwitchPreference(
+                checked = hideUid,
+                onCheckedChange = {
+                    hideUid = it
+                    feedback = null
+                },
+                title = "隐藏 UID",
+                summary = "导出图片中隐藏玩家 UID",
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "练度卡预览",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp),
+                contentScale = ContentScale.Fit,
+            )
+            if (feedback != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val message = feedback.orEmpty()
+                Text(
+                    text = message,
+                    style = MiuixTheme.textStyles.body2,
+                    color = if (message.contains("失败")) colorScheme.error else colorScheme.primary,
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    TextButton(
+                        text = if (saving) "保存中…" else "保存到相册",
+                        onClick = {
+                            if (!saving) {
+                                saving = true
+                                feedback = null
+                                scope.launch {
+                                    val result = CharacterCardExporter.saveToGallery(
+                                        context = context,
+                                        bitmap = bitmap,
+                                        fileNamePrefix = "character_${owned.id}",
+                                    )
+                                    feedback = result.fold(
+                                        onSuccess = { "已保存到相册：$it" },
+                                        onFailure = { "保存失败：${it.message ?: "未知错误"}" },
+                                    )
+                                    saving = false
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    TextButton(
+                        text = "系统分享",
+                        onClick = {
+                            feedback = null
+                            scope.launch {
+                                val result = CharacterCardExporter.createShareIntent(
+                                    context = context,
+                                    bitmap = bitmap,
+                                    fileNamePrefix = "character_${owned.id}",
+                                )
+                                result.fold(
+                                    onSuccess = { intent ->
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent.createChooser(intent, "分享角色练度卡"),
+                                            )
+                                        }.onFailure { error ->
+                                            feedback = "分享失败：${error.message ?: "无法调起系统分享"}"
+                                        }
+                                    },
+                                    onFailure = { error ->
+                                        feedback = "分享失败：${error.message ?: "未知错误"}"
+                                    },
+                                )
+                            }
+                        },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
     }
 }
 
