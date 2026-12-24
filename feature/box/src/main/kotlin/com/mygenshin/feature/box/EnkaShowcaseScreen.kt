@@ -61,12 +61,12 @@ import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
+import com.mygenshin.core.ui.GsSegmentedTabs
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -939,10 +939,10 @@ private fun EnkaExportSheet(
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding(),
         ) {
-            TabRow(
+            GsSegmentedTabs(
                 tabs = ShareCardTemplate.entries.map { it.displayName },
-                selectedTabIndex = template.ordinal,
-                onTabSelected = { index ->
+                selectedIndex = template.ordinal,
+                onSelect = { index ->
                     template = ShareCardTemplate.entries[index.coerceIn(0, ShareCardTemplate.entries.lastIndex)]
                     feedback = null
                 },

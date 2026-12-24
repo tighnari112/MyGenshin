@@ -52,7 +52,6 @@ import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -566,12 +565,13 @@ private fun ImportSheet(
                 color = colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(spacing.md))
-            Button(
+            TextButton(
+                text = "选择 JSON 文件",
                 onClick = { onAction(GachaAction.RequestImportFile) },
                 enabled = !state.isImporting,
-            ) {
-                Text(text = "选择 JSON 文件")
-            }
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColors(),
+            )
             Spacer(Modifier.height(spacing.md))
             TextField(
                 value = state.importText,

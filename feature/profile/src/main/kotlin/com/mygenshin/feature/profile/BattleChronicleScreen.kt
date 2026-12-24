@@ -42,10 +42,10 @@ import com.mygenshin.core.ui.GsGeetestVerifySheet
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.GsSegmentedTabs
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -151,6 +151,7 @@ fun BattleChronicleScreen(
                             TextButton(
                                 text = "重试",
                                 onClick = { onAction(BattleChronicleAction.Refresh) },
+                                modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.textButtonColorsPrimary(),
                             )
                         }
@@ -279,6 +280,7 @@ private fun ChronicleNoticeCard(
         TextButton(
             text = actionText,
             onClick = onAction,
+            modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.textButtonColorsPrimary(),
         )
     }
@@ -353,10 +355,10 @@ private fun SpiralAbyssCard(
     val spacing = GsTheme.spacing
     val colorScheme = MiuixTheme.colorScheme
     GsCard {
-        TabRow(
+        GsSegmentedTabs(
             tabs = listOf("本期深渊", "上期深渊"),
-            selectedTabIndex = selectedTab.coerceIn(0, 1),
-            onTabSelected = { index ->
+            selectedIndex = selectedTab.coerceIn(0, 1),
+            onSelect = { index ->
                 onAction(BattleChronicleAction.SelectAbyssTab(index))
             },
         )

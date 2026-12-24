@@ -89,11 +89,11 @@ import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
+import com.mygenshin.core.ui.GsSegmentedTabs
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -1707,10 +1707,10 @@ private fun CharacterShareSheet(
                 .heightIn(max = 560.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            TabRow(
+            GsSegmentedTabs(
                 tabs = ShareCardTemplate.entries.map { it.displayName },
-                selectedTabIndex = template.ordinal,
-                onTabSelected = { index ->
+                selectedIndex = template.ordinal,
+                onSelect = { index ->
                     template = ShareCardTemplate.entries[
                         index.coerceIn(0, ShareCardTemplate.entries.lastIndex),
                     ]

@@ -205,6 +205,7 @@ fun TodayScreen(
                         TextButton(
                             text = "重试",
                             onClick = { onAction(TodayAction.RefreshNote) },
+                            modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.textButtonColorsPrimary(),
                         )
                     }
@@ -227,6 +228,7 @@ fun TodayScreen(
                         TextButton(
                             text = "刷新便笺",
                             onClick = { onAction(TodayAction.RefreshNote) },
+                            modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.textButtonColorsPrimary(),
                         )
                     }
@@ -766,6 +768,7 @@ private fun TodayPlanMaterialsCard(
                 TextButton(
                     text = "同步图鉴数据",
                     onClick = { onAction(TodayAction.SyncWiki) },
+                    modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }

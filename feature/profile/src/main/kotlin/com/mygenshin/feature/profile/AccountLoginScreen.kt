@@ -43,10 +43,9 @@ import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsQrCodeImage
-import top.yukonga.miuix.kmp.basic.Button
+import com.mygenshin.core.ui.GsSegmentedTabs
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -105,10 +104,10 @@ fun AccountLoginScreen(
                         .padding(horizontal = spacing.pageHorizontal)
                         .padding(bottom = spacing.cardGap),
                 ) {
-                    TabRow(
+                    GsSegmentedTabs(
                         tabs = LoginMode.entries.map { it.label },
-                        selectedTabIndex = state.mode.ordinal,
-                        onTabSelected = { index ->
+                        selectedIndex = state.mode.ordinal,
+                        onSelect = { index ->
                             onAction(AccountLoginAction.SelectMode(LoginMode.entries[index]))
                         },
                     )
@@ -189,25 +188,21 @@ fun AccountLoginScreen(
                     }
                     item(key = "web_extract") {
                         GsCard {
-                            Row(
+                            TextButton(
+                                text = if (state.isSubmittingWeb) "绑定中…" else "提取凭证并绑定",
+                                onClick = {
+                                    val cookie = readMiyousheCookies()
+                                    onAction(
+                                        AccountLoginAction.SubmitCookie(
+                                            rawCookie = cookie,
+                                            source = LoginSource.WEB,
+                                        ),
+                                    )
+                                },
+                                enabled = !state.isSubmittingWeb,
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Button(
-                                    onClick = {
-                                        val cookie = readMiyousheCookies()
-                                        onAction(
-                                            AccountLoginAction.SubmitCookie(
-                                                rawCookie = cookie,
-                                                source = LoginSource.WEB,
-                                            ),
-                                        )
-                                    },
-                                    enabled = !state.isSubmittingWeb,
-                                ) {
-                                    Text("提取凭证并绑定")
-                                }
-                            }
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                            )
                         }
                     }
                 }
@@ -233,24 +228,20 @@ fun AccountLoginScreen(
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                             Spacer(Modifier.height(spacing.md))
-                            Row(
+                            TextButton(
+                                text = if (state.isSubmittingManual) "验证中…" else "验证并绑定",
+                                onClick = {
+                                    onAction(
+                                        AccountLoginAction.SubmitCookie(
+                                            rawCookie = state.manualCookie,
+                                            source = LoginSource.MANUAL,
+                                        ),
+                                    )
+                                },
+                                enabled = state.manualCookie.isNotBlank() && !state.isSubmittingManual,
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Button(
-                                    onClick = {
-                                        onAction(
-                                            AccountLoginAction.SubmitCookie(
-                                                rawCookie = state.manualCookie,
-                                                source = LoginSource.MANUAL,
-                                            ),
-                                        )
-                                    },
-                                    enabled = state.manualCookie.isNotBlank() && !state.isSubmittingManual,
-                                ) {
-                                    Text("验证并绑定")
-                                }
-                            }
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                            )
                         }
                     }
                 }

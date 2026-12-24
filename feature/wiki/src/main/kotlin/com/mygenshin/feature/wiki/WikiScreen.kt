@@ -60,11 +60,11 @@ import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
+import com.mygenshin.core.ui.GsSegmentedTabs
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -150,10 +150,10 @@ fun WikiScreen(
                     .padding(horizontal = 12.dp)
                     .padding(bottom = GsTheme.spacing.cardGap),
             ) {
-                TabRow(
+                GsSegmentedTabs(
                     tabs = WikiTab.entries.map { it.label },
-                    selectedTabIndex = state.selectedTab.ordinal,
-                    onTabSelected = { index ->
+                    selectedIndex = state.selectedTab.ordinal,
+                    onSelect = { index ->
                         onAction(WikiAction.SelectTab(WikiTab.entries[index]))
                     },
                 )

@@ -1,6 +1,7 @@
 package com.mygenshin.core.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,6 +67,8 @@ fun GsEmptyState(
             TextButton(
                 text = actionText,
                 onClick = onAction,
+                minWidth = 148.dp,
+                insideMargin = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                 colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }
