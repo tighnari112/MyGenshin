@@ -112,6 +112,7 @@ fun AssistantScreen(
         state.streamingText.length,
         errorMessage,
     ) {
+        if (state.messages.isEmpty() && !state.isStreaming) return@LaunchedEffect
         val total = listState.layoutInfo.totalItemsCount
         if (total == 0) return@LaunchedEffect
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
