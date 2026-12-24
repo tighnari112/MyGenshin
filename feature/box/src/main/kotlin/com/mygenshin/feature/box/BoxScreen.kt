@@ -1,8 +1,31 @@
 package com.mygenshin.feature.box
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -11,21 +34,56 @@ import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.model.AccountRepository
+import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.MiyousheAccount
+import com.mygenshin.core.model.OwnedCharacter
+import com.mygenshin.core.model.OwnedWeapon
+import com.mygenshin.core.model.PlayerDataRepository
+import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.ui.GsActionIcon
+import com.mygenshin.core.ui.GsAvatar
+import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun BoxRoute(
+    accountRepository: AccountRepository,
+    playerDataRepository: PlayerDataRepository,
     contentPadding: PaddingValues,
+    onOpenLogin: () -> Unit,
+    onOpenCharacterDetail: (String) -> Unit,
 ) {
-    val viewModel: BoxViewModel = viewModel()
+    val viewModel: BoxViewModel = viewModel(
+        factory = BoxViewModel.factory(
+            accountRepository = accountRepository,
+            playerDataRepository = playerDataRepository,
+        ),
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     BoxScreen(
         state = state,
-        onAction = viewModel::onAction,
+        onAction = { action ->
+            when (action) {
+                BoxAction.Login -> onOpenLogin()
+                is BoxAction.OpenCharacter -> onOpenCharacterDetail(action.characterId)
+                else -> viewModel.onAction(action)
+            }
+        },
         contentPadding = contentPadding,
     )
 }
@@ -36,40 +94,589 @@ fun BoxScreen(
     onAction: (BoxAction) -> Unit,
     contentPadding: PaddingValues,
 ) {
+    val account = state.account
+    val subtitle = if (state.isLoggedIn && account != null) {
+        "${account.activeRoleNickname} · UID ${account.activeGameUid}"
+    } else {
+        ""
+    }
+    val filtered = remember(state.characters, state.filter) {
+        filterAndSortOwnedCharacters(state.characters, state.filter)
+    }
+    val summary = remember(state.characters) {
+        summarizeOwnedCharacters(state.characters)
+    }
+
     GsPage(
         title = "角色",
+        subtitle = subtitle,
         actions = {
-            GsActionIcon(
-                symbol = GsIcons.Search,
-                contentDescription = "搜索",
-                onClick = { onAction(BoxAction.Search) },
-            )
-            GsActionIcon(
-                symbol = GsIcons.Filter,
-                contentDescription = "筛选",
-                onClick = { onAction(BoxAction.Filter) },
-            )
+            if (state.isLoggedIn) {
+                GsActionIcon(
+                    symbol = GsIcons.Refresh,
+                    contentDescription = "同步角色面板",
+                    onClick = { onAction(BoxAction.Refresh) },
+                )
+                GsActionIcon(
+                    symbol = GsIcons.Filter,
+                    contentDescription = "筛选与排序",
+                    onClick = { onAction(BoxAction.OpenFilterSheet) },
+                )
+            }
         },
         contentPadding = contentPadding,
     ) {
-        item {
-            GsCard {
-                GsEmptyState(
-                    title = "角色盒子为空",
-                    description = "登录后自动同步你的角色",
-                    icon = GsIcons.TabBox,
+        if (!state.isLoggedIn) {
+            item(key = "box_not_logged_in") {
+                GsCard {
+                    GsEmptyState(
+                        title = "尚未登录米游社",
+                        description = "登录后同步你已拥有的全部角色与练度",
+                        icon = GsIcons.TabBox,
+                        actionText = "去登录",
+                        onAction = { onAction(BoxAction.Login) },
+                    )
+                }
+            }
+        } else {
+            if (state.verificationRequired || state.errorMessage != null) {
+                item(key = "box_sync_notice") {
+                    BoxSyncNoticeCard(
+                        verificationRequired = state.verificationRequired,
+                        message = state.errorMessage,
+                        hasCachedCharacters = state.characters.isNotEmpty(),
+                        onRetry = { onAction(BoxAction.RetrySync) },
+                    )
+                }
+            }
+            item(key = "box_summary") {
+                BoxSummaryCard(summary = summary)
+            }
+            item(key = "box_quick_filters") {
+                BoxQuickFilterRow(state = state, onAction = onAction)
+            }
+
+            when {
+                state.characters.isEmpty() && state.isRefreshing -> {
+                    item(key = "box_loading") {
+                        GsCard {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                InfiniteProgressIndicator(Modifier.fillMaxWidth())
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    text = "正在同步角色面板…",
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                state.characters.isEmpty() -> {
+                    item(key = "box_empty") {
+                        GsCard {
+                            GsEmptyState(
+                                title = if (state.errorMessage != null) "暂时无法同步角色" else "角色盒子为空",
+                                description = if (state.errorMessage != null) {
+                                    "请稍后重试，或检查网络与米游社登录状态"
+                                } else {
+                                    "点击刷新同步你已拥有的角色"
+                                },
+                                icon = GsIcons.TabBox,
+                                actionText = "同步角色",
+                                onAction = { onAction(BoxAction.Refresh) },
+                            )
+                        }
+                    }
+                }
+
+                filtered.isEmpty() -> {
+                    item(key = "box_filter_empty") {
+                        GsCard {
+                            GsEmptyState(
+                                title = "没有符合筛选条件的角色",
+                                description = "试试调整元素或星级筛选",
+                                icon = GsIcons.Filter,
+                                actionText = "清除筛选",
+                                onAction = { onAction(BoxAction.ResetFilters) },
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    val rows = filtered.chunked(3)
+                    items(
+                        items = rows,
+                        key = { row -> "box_row_${row.first().id}" },
+                    ) { row ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp)
+                                .padding(bottom = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            row.forEach { character ->
+                                BoxCharacterCard(
+                                    character = character,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        onAction(BoxAction.OpenCharacter(character.id.toString()))
+                                    },
+                                )
+                            }
+                            repeat(3 - row.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    BoxFilterSheet(state = state, onAction = onAction)
+}
+
+@Composable
+private fun BoxSyncNoticeCard(
+    verificationRequired: Boolean,
+    message: String?,
+    hasCachedCharacters: Boolean,
+    onRetry: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    GsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (verificationRequired) "需要完成米游社安全验证" else "同步角色时遇到问题",
+                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    color = colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = message ?: if (verificationRequired) {
+                        "请前往米游社 App 或网页完成验证后重试"
+                    } else {
+                        "请稍后重试"
+                    },
+                    style = MiuixTheme.textStyles.body2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                )
+                if (hasCachedCharacters) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "已保留上次同步的角色列表",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            TextButton(
+                text = "重试",
+                onClick = onRetry,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoxSummaryCard(summary: BoxSummary) {
+    GsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BoxSummaryStat(
+                label = "拥有总数",
+                value = summary.total.toString(),
+                modifier = Modifier.weight(1f),
+            )
+            BoxSummaryStat(
+                label = "5★ 角色",
+                value = summary.fiveStar.toString(),
+                modifier = Modifier.weight(1f),
+            )
+            BoxSummaryStat(
+                label = "Lv.90 满级",
+                value = summary.maxLevel.toString(),
+                modifier = Modifier.weight(1f),
+            )
+            BoxSummaryStat(
+                label = "好感 Lv.10",
+                value = summary.maxFetter.toString(),
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoxSummaryStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    Column(
+        modifier = modifier
+            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = value,
+            style = GsTheme.typography.numberTitle,
+            color = colorScheme.onSurface,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote2,
+            color = colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun BoxQuickFilterRow(
+    state: BoxUiState,
+    onAction: (BoxAction) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ElementType.entries.forEach { element ->
+                GsElementChip(
+                    element = element,
+                    selected = element in state.filter.selectedElements,
+                    onClick = { onAction(BoxAction.ToggleElement(element)) },
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BoxSortMode.entries.forEach { mode ->
+                BoxChip(
+                    label = mode.label,
+                    selected = state.filter.sortMode == mode,
+                    onClick = { onAction(BoxAction.SetSortMode(mode)) },
+                )
+            }
+            BoxChip(
+                label = if (state.filter.activeCount > 0) {
+                    "筛选 (${state.filter.activeCount})"
+                } else {
+                    "筛选"
+                },
+                selected = state.filter.activeCount > 0,
+                onClick = { onAction(BoxAction.OpenFilterSheet) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BoxChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val shapes = GsTheme.shapes
+    Box(
+        modifier = modifier
+            .height(28.dp)
+            .squircleBackground(
+                color = if (selected) colorScheme.primary else colorScheme.surfaceContainer,
+                cornerRadius = shapes.chip,
+            )
+            .squircleBorder(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) colorScheme.primary else colorScheme.outline,
+                cornerRadius = shapes.chip,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote1,
+            color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceContainer,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun BoxCharacterCard(
+    character: OwnedCharacter,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val shapes = GsTheme.shapes
+    val colors = GsTheme.colors
+    Column(
+        modifier = modifier
+            .squircleBackground(colorScheme.surfaceContainer, shapes.card)
+            .squircleBorder(width = 1.dp, color = colorScheme.outline, cornerRadius = shapes.card)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        GsAvatar(
+            name = character.name,
+            rarity = character.rarity,
+            element = character.element,
+            size = GsAvatarSize.Medium,
+            badgeText = "C${character.activedConstellationNum}",
+            image = {
+                GsNetworkImage(
+                    icon = character.icon,
+                    contentDescription = character.name,
+                    modifier = Modifier.matchParentSize(),
+                    fallback = {
+                        Text(
+                            text = character.name.take(1),
+                            style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.onRarity,
+                        )
+                    },
+                )
+            },
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = character.name,
+            style = MiuixTheme.textStyles.footnote1,
+            color = colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "Lv.${character.level}",
+            style = GsTheme.typography.numberCaption,
+            color = colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+        )
+        val weaponName = character.weapon?.name?.takeIf { it.isNotBlank() }
+        if (weaponName != null) {
+            Text(
+                text = weaponName,
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BoxFilterSheet(
+    state: BoxUiState,
+    onAction: (BoxAction) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    OverlayBottomSheet(
+        show = state.showFilterSheet,
+        title = "筛选与排序",
+        onDismissRequest = { onAction(BoxAction.DismissFilterSheet) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 480.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Text(
+                text = "元素",
+                style = MiuixTheme.textStyles.subtitle,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ElementType.entries.forEach { element ->
+                    GsElementChip(
+                        element = element,
+                        selected = element in state.filter.selectedElements,
+                        onClick = { onAction(BoxAction.ToggleElement(element)) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "星级",
+                style = MiuixTheme.textStyles.subtitle,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(Rarity.FIVE, Rarity.FOUR).forEach { rarity ->
+                    BoxChip(
+                        label = "${rarity.stars}★",
+                        selected = rarity in state.filter.selectedRarities,
+                        onClick = { onAction(BoxAction.ToggleRarity(rarity)) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "排序方式",
+                style = MiuixTheme.textStyles.subtitle,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BoxSortMode.entries.forEach { mode ->
+                    BoxChip(
+                        label = mode.label,
+                        selected = state.filter.sortMode == mode,
+                        onClick = { onAction(BoxAction.SetSortMode(mode)) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    text = "重置",
+                    onClick = { onAction(BoxAction.ResetFilters) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+                TextButton(
+                    text = "完成",
+                    onClick = { onAction(BoxAction.DismissFilterSheet) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
         }
     }
 }
 
+private val PreviewAccount = MiyousheAccount(
+    id = "preview",
+    nickname = "旅行者",
+    activeGameUid = "100000001",
+    activeServer = "cn_gf01",
+    activeServerName = "天空岛",
+    activeRoleNickname = "旅行者",
+    activeRoleLevel = 60,
+    isSelected = true,
+)
+
+private val PreviewCharacters = listOf(
+    OwnedCharacter(
+        gameUid = "100000001",
+        id = 10000052,
+        name = "雷电将军",
+        element = ElementType.ELECTRO,
+        weaponType = WeaponType.POLEARM,
+        rarity = Rarity.FIVE,
+        level = 90,
+        fetter = 10,
+        activedConstellationNum = 2,
+        icon = "UI_AvatarIcon_Shougun",
+        weapon = OwnedWeapon(
+            id = 13501,
+            name = "薙草之稻光",
+            icon = "UI_EquipIcon_Pole_Narukami",
+            rarity = Rarity.FIVE,
+            weaponType = WeaponType.POLEARM,
+            level = 90,
+            promoteLevel = 6,
+            affixLevel = 1,
+            mainStatLabel = "基础攻击力",
+            mainStatValue = "608",
+        ),
+    ),
+    OwnedCharacter(
+        gameUid = "100000001",
+        id = 10000025,
+        name = "行秋",
+        element = ElementType.HYDRO,
+        weaponType = WeaponType.SWORD,
+        rarity = Rarity.FOUR,
+        level = 80,
+        fetter = 10,
+        activedConstellationNum = 6,
+        icon = "UI_AvatarIcon_Xingqiu",
+    ),
+    OwnedCharacter(
+        gameUid = "100000001",
+        id = 10000073,
+        name = "纳西妲",
+        element = ElementType.DENDRO,
+        weaponType = WeaponType.CATALYST,
+        rarity = Rarity.FIVE,
+        level = 80,
+        fetter = 8,
+        activedConstellationNum = 1,
+        icon = "UI_AvatarIcon_Nahida",
+    ),
+)
+
 @Preview(name = "Box Light", showBackground = true)
 @Composable
 private fun BoxLightPreview() {
     GsPreviewSurface(dark = false) {
         BoxScreen(
-            state = BoxUiState(),
+            state = BoxUiState(
+                isLoggedIn = true,
+                account = PreviewAccount,
+                characters = PreviewCharacters,
+            ),
             onAction = {},
             contentPadding = PaddingValues(0.dp),
         )
@@ -80,6 +687,22 @@ private fun BoxLightPreview() {
 @Composable
 private fun BoxDarkPreview() {
     GsTheme(GsThemeConfig(mode = GsThemeMode.Dark)) {
+        BoxScreen(
+            state = BoxUiState(
+                isLoggedIn = true,
+                account = PreviewAccount,
+                characters = PreviewCharacters,
+            ),
+            onAction = {},
+            contentPadding = PaddingValues(0.dp),
+        )
+    }
+}
+
+@Preview(name = "Box Not Logged In", showBackground = true)
+@Composable
+private fun BoxNotLoggedInPreview() {
+    GsPreviewSurface(dark = false) {
         BoxScreen(
             state = BoxUiState(),
             onAction = {},
