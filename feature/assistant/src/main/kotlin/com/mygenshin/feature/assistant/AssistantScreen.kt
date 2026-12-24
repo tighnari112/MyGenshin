@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBars
@@ -16,21 +15,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mygenshin.core.designsystem.effect.gsBackdropSource
-import com.mygenshin.core.designsystem.effect.gsProgressiveTopBarBlur
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
@@ -48,10 +39,10 @@ import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.ui.GsActionIcon
+import com.mygenshin.core.ui.GsCollapsingTopBar
 import com.mygenshin.core.ui.GsPreviewSurface
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
+import com.mygenshin.core.ui.gsTopBarExpandedHeight
+import com.mygenshin.core.ui.rememberGsTopBarCollapseFraction
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
@@ -100,7 +91,6 @@ fun AssistantScreen(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
-    val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
     val showEmptyState = !state.isLoadingMessages && state.messages.isEmpty() && !state.isStreaming
     val errorMessage = state.errorMessage
@@ -122,15 +112,10 @@ fun AssistantScreen(
     }
 
     val topBackdrop = rememberGsBackdrop()
-    val density = LocalDensity.current
+    val subtitleText = state.activeConfig?.let { "${it.name} · ${it.model}" } ?: "未配置模型"
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val trimTopInset = (statusBarTop * 0.28f).coerceIn(0.dp, 12.dp)
-    var expandedTopBarHeightPx by remember { mutableIntStateOf(0) }
-    val topContentPadding = if (expandedTopBarHeightPx > 0) {
-        with(density) { expandedTopBarHeightPx.toDp() }
-    } else {
-        (statusBarTop - trimTopInset).coerceAtLeast(0.dp) + 96.dp
-    }
+    val collapseFraction = rememberGsTopBarCollapseFraction(listState)
+    val topContentPadding = statusBarTop + gsTopBarExpandedHeight(subtitleText.isNotBlank())
 
     Column(
         modifier = Modifier
@@ -148,8 +133,7 @@ fun AssistantScreen(
                     .fillMaxSize()
                     .gsBackdropSource(topBackdrop)
                     .background(colorScheme.surface)
-                    .overScrollVertical()
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    .overScrollVertical(),
                 contentPadding = PaddingValues(
                     top = topContentPadding + spacing.xs,
                     bottom = spacing.lg,
@@ -203,44 +187,30 @@ fun AssistantScreen(
                     }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .gsProgressiveTopBarBlur(topBackdrop)
-                    .onSizeChanged { size ->
-                        if (size.height > expandedTopBarHeightPx) {
-                            expandedTopBarHeightPx = size.height
-                        }
-                    }
-                    .consumeWindowInsets(PaddingValues(top = trimTopInset)),
-            ) {
-                TopAppBar(
-                    title = "助手",
-                    largeTitle = "助手",
-                    subtitle = state.activeConfig?.let { "${it.name} · ${it.model}" } ?: "未配置模型",
-                    color = Color.Transparent,
-                    actions = {
-                        GsActionIcon(
-                            symbol = GsIcons.Add,
-                            contentDescription = "历史会话与新建对话",
-                            onClick = { onAction(AssistantAction.OpenHistorySheet) },
-                        )
-                        GsActionIcon(
-                            symbol = GsIcons.Bookmark,
-                            contentDescription = "配队收藏",
-                            onClick = { onAction(AssistantAction.OpenSavedTeamsSheet) },
-                        )
-                        GsActionIcon(
-                            symbol = GsIcons.Settings,
-                            contentDescription = "AI 设置",
-                            onClick = onOpenAiSettings,
-                        )
-                    },
-                    scrollBehavior = scrollBehavior,
-                    defaultWindowInsetsPadding = true,
-                )
-            }
+            GsCollapsingTopBar(
+                title = "助手",
+                subtitle = subtitleText,
+                collapseFraction = collapseFraction,
+                topBackdrop = topBackdrop,
+                actions = {
+                    GsActionIcon(
+                        symbol = GsIcons.Add,
+                        contentDescription = "历史会话与新建对话",
+                        onClick = { onAction(AssistantAction.OpenHistorySheet) },
+                    )
+                    GsActionIcon(
+                        symbol = GsIcons.Bookmark,
+                        contentDescription = "配队收藏",
+                        onClick = { onAction(AssistantAction.OpenSavedTeamsSheet) },
+                    )
+                    GsActionIcon(
+                        symbol = GsIcons.Settings,
+                        contentDescription = "AI 设置",
+                        onClick = onOpenAiSettings,
+                    )
+                },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
         }
         AssistantInputBar(
             state = state,

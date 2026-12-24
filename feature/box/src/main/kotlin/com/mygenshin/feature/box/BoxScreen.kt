@@ -436,7 +436,7 @@ private fun BoxQuickFilterRow(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BoxSortMode.entries.forEach { mode ->
@@ -470,25 +470,34 @@ private fun BoxChip(
     val shapes = GsTheme.shapes
     Box(
         modifier = modifier
-            .height(28.dp)
+            .height(36.dp)
             .squircleBackground(
-                color = if (selected) colorScheme.primary else colorScheme.surfaceContainer,
+                color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
                 cornerRadius = shapes.chip,
             )
-            .squircleBorder(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) colorScheme.primary else colorScheme.outline,
-                cornerRadius = shapes.chip,
+            .then(
+                if (selected) {
+                    Modifier
+                } else {
+                    Modifier.squircleBorder(
+                        width = 1.dp,
+                        color = colorScheme.outline.copy(alpha = 0.55f),
+                        cornerRadius = shapes.chip,
+                    )
+                },
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceContainer,
+            style = MiuixTheme.textStyles.body2.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }

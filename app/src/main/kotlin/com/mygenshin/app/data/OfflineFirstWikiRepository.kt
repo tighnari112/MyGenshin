@@ -9,6 +9,7 @@ import com.mygenshin.core.model.DailyDomain
 import com.mygenshin.core.model.DayOfWeekKey
 import com.mygenshin.core.model.GameEvent
 import com.mygenshin.core.model.StatCurveTable
+import com.mygenshin.core.model.TravelerIdResolver
 import com.mygenshin.core.model.WikiArtifact
 import com.mygenshin.core.model.WikiArtifactDetail
 import com.mygenshin.core.model.WikiCharacter
@@ -118,17 +119,22 @@ class OfflineFirstWikiRepository(
     }
 
     override suspend fun getCharacterDetail(id: String, forceRefresh: Boolean): Result<WikiCharacterDetail> {
-        val localEntity = wikiDao.getCharacter(id)
+        val resolvedId = TravelerIdResolver.resolveWikiCharacterId(id)
+        val localEntity = wikiDao.getCharacter(resolvedId)
         if (!forceRefresh) {
             val cached = localEntity?.detailJson
             if (!cached.isNullOrBlank()) {
                 runCatching { json.decodeFromString<WikiCharacterDetail>(cached) }
-                    .onSuccess { return Result.success(it) }
+                    .onSuccess { detail ->
+                        if (!TravelerIdResolver.isStaleOrBrokenDetail(detail)) {
+                            return Result.success(detail)
+                        }
+                    }
             }
         }
         return runCatching {
-            val detail = apiClient.fetchCharacterDetail(id)
-            wikiDao.updateCharacterDetail(id, json.encodeToString(detail))
+            val detail = apiClient.fetchCharacterDetail(resolvedId)
+            wikiDao.updateCharacterDetail(resolvedId, json.encodeToString(detail))
             detail
         }.recoverCatching { err ->
             val summary = localEntity?.toDomain()

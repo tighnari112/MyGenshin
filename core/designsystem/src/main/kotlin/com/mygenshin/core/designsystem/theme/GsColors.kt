@@ -60,6 +60,7 @@ data class GsColors(
     val resinTrack: Color,
     val onRarity: Color,
     val avatarScrim: Color,
+    val skillIconContainer: Color,
 ) {
     fun element(type: ElementType): GsElementColors = when (type) {
         ElementType.PYRO -> pyro
@@ -131,6 +132,7 @@ val LightGsColors: GsColors = GsColors(
     resinTrack = Color(0x14000000),
     onRarity = Color(0xFFFFFFFF),
     avatarScrim = Color(0x66000000),
+    skillIconContainer = Color(0xFF333B4A),
 )
 
 val DarkGsColors: GsColors = GsColors(
@@ -179,4 +181,5 @@ val DarkGsColors: GsColors = GsColors(
     resinTrack = Color(0x1FFFFFFF),
     onRarity = Color(0xFFFFFFFF),
     avatarScrim = Color(0x66000000),
+    skillIconContainer = Color(0xFF2B313E),
 )

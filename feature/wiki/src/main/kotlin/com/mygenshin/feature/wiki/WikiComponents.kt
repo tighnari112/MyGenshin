@@ -16,11 +16,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.MaterialRequirement
 import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.ui.GsCard
@@ -43,25 +45,34 @@ internal fun WikiChip(
     val shapes = GsTheme.shapes
     Box(
         modifier = modifier
-            .height(28.dp)
+            .height(36.dp)
             .squircleBackground(
-                color = if (selected) colorScheme.primary else colorScheme.surfaceContainer,
+                color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
                 cornerRadius = shapes.chip,
             )
-            .squircleBorder(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) colorScheme.primary else colorScheme.outline,
-                cornerRadius = shapes.chip,
+            .then(
+                if (selected) {
+                    Modifier
+                } else {
+                    Modifier.squircleBorder(
+                        width = 1.dp,
+                        color = colorScheme.outline.copy(alpha = 0.55f),
+                        cornerRadius = shapes.chip,
+                    )
+                },
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceContainer,
+            style = MiuixTheme.textStyles.body2.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -78,7 +89,7 @@ internal fun WikiTag(
                 color = colorScheme.surfaceContainerHigh,
                 cornerRadius = GsTheme.shapes.tag,
             )
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -86,6 +97,7 @@ internal fun WikiTag(
             style = MiuixTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceContainer,
             maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -123,19 +135,32 @@ internal fun MaterialIconBox(
     }
 }
 
+/**
+ * High-contrast dark squircle badge for white transparent Genshin talent & constellation icons.
+ * Uses the character's dark element tone (or deep slate fallback) so white line-art icons remain
+ * razor-sharp in both Light and Dark themes.
+ */
 @Composable
 internal fun FlatIconBox(
     icon: String,
     contentDescription: String,
     modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
+    size: Dp = 42.dp,
+    element: ElementType? = null,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colors = GsTheme.colors
+    val isDark = GsTheme.isDark
+    val containerColor = when {
+        element != null && isDark -> colors.element(element).container
+        element != null -> colors.element(element).onContainer
+        else -> colors.skillIconContainer
+    }
     Box(
         modifier = modifier
             .size(size)
             .squircleClip(cornerRadius = GsTheme.shapes.cardInner)
-            .background(colorScheme.surfaceContainerHigh),
+            .background(containerColor)
+            .padding(5.dp),
         contentAlignment = Alignment.Center,
     ) {
         GsNetworkImage(
@@ -145,8 +170,8 @@ internal fun FlatIconBox(
             fallback = {
                 Text(
                     text = contentDescription.take(1),
-                    style = MiuixTheme.textStyles.body2,
-                    color = colorScheme.onSurfaceContainer,
+                    style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
+                    color = colors.onRarity,
                     maxLines = 1,
                 )
             },
@@ -166,7 +191,7 @@ internal fun LevelNodeRow(
         modifier = modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         levels.forEach { level ->
@@ -188,15 +213,20 @@ internal fun StepButton(
     val colorScheme = MiuixTheme.colorScheme
     Box(
         modifier = modifier
-            .size(28.dp)
+            .size(36.dp)
             .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.chip)
+            .squircleBorder(
+                width = 1.dp,
+                color = colorScheme.outline.copy(alpha = 0.55f),
+                cornerRadius = GsTheme.shapes.chip,
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
-            style = MiuixTheme.textStyles.subtitle,
-            color = colorScheme.onSurfaceContainer,
+            style = MiuixTheme.textStyles.title4,
+            color = colorScheme.onSurface,
             maxLines = 1,
         )
     }

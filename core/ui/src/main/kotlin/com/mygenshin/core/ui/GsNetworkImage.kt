@@ -18,6 +18,12 @@ import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 const val GS_ICON_CDN_BASE = "https://gi.yatta.moe/assets/UI/"
 
@@ -31,6 +37,9 @@ fun gsIconUrl(icon: String): String {
     return "$GS_ICON_CDN_BASE$clean.png"
 }
 
+/**
+ * Tier-1 immediate warm preload into both RAM and Disk cache for immediately visible high-frequency icons.
+ */
 fun gsPreloadIcons(context: Context, icons: Collection<String>) {
     val imageLoader = SingletonImageLoader.get(context)
     icons.asSequence()
@@ -45,6 +54,49 @@ fun gsPreloadIcons(context: Context, icons: Collection<String>) {
                 .build()
             imageLoader.enqueue(request)
         }
+}
+
+/**
+ * Tier-2 full-catalog persistent disk preload.
+ * Skips any URL already present in Coil's disk cache with zero network traffic, and fetches
+ * uncached URLs with bounded concurrency directly to disk without thrashing the RAM cache.
+ */
+suspend fun gsPreloadAllIconsToDisk(
+    context: Context,
+    icons: Collection<String>,
+    concurrency: Int = 8,
+) = withContext(Dispatchers.IO) {
+    val imageLoader = SingletonImageLoader.get(context)
+    val diskCache = imageLoader.diskCache
+    val urls = icons.asSequence()
+        .map { gsIconUrl(it) }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .toList()
+    if (urls.isEmpty()) return@withContext
+
+    val semaphore = Semaphore(concurrency.coerceIn(1, 12))
+    coroutineScope {
+        for (url in urls) {
+            val alreadyCached = runCatching {
+                diskCache?.openSnapshot(url)?.use { true } ?: false
+            }.getOrDefault(false)
+            if (alreadyCached) continue
+
+            launch {
+                semaphore.withPermit {
+                    runCatching {
+                        val request = ImageRequest.Builder(context)
+                            .data(url)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .memoryCachePolicy(CachePolicy.DISABLED)
+                            .build()
+                        imageLoader.execute(request)
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

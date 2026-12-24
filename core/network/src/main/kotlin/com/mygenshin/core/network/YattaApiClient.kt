@@ -12,6 +12,7 @@ import com.mygenshin.core.model.PromoteTier
 import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.model.StatCurveTable
 import com.mygenshin.core.model.TalentLevelData
+import com.mygenshin.core.model.TravelerIdResolver
 import com.mygenshin.core.model.UpgradeProp
 import com.mygenshin.core.model.WeaponRefinement
 import com.mygenshin.core.model.WeaponType
@@ -60,8 +61,9 @@ class YattaApiClient(
     }
 
     suspend fun fetchCharacterDetail(id: String): WikiCharacterDetail {
-        val obj = fetchDataObject("$BASE_CHS/avatar/$id")
-        val summary = parseCharacterSummary(id, obj).copy(hasDetailCached = true)
+        val resolvedId = TravelerIdResolver.resolveWikiCharacterId(id)
+        val obj = fetchDataObject("$BASE_CHS/avatar/$resolvedId")
+        val summary = parseCharacterSummary(resolvedId, obj).copy(hasDetailCached = true)
         val fetter = obj["fetter"] as? JsonObject
         val cv = fetter?.get("cv") as? JsonObject
         val birthday = obj["birthday"] as? JsonArray
@@ -133,8 +135,8 @@ class YattaApiClient(
             detail = GenshinTextFormatter.cleanDescription(fetter?.stringOrEmpty("detail")),
             constellationName = fetter?.stringOrEmpty("constellation").orEmpty(),
             affiliation = fetter?.stringOrEmpty("native").orEmpty(),
-            cvChinese = cv?.stringOrEmpty("CHS").orEmpty(),
-            cvJapanese = cv?.stringOrEmpty("JP").orEmpty(),
+            cvChinese = TravelerIdResolver.sanitizeCvName(cv?.stringOrEmpty("CHS")),
+            cvJapanese = TravelerIdResolver.sanitizeCvName(cv?.stringOrEmpty("JP")),
             birthdayMonth = (birthday?.getOrNull(0) as? JsonPrimitive)?.intOrNull ?: 0,
             birthdayDay = (birthday?.getOrNull(1) as? JsonPrimitive)?.intOrNull ?: 0,
             baseProps = baseProps,
@@ -325,7 +327,7 @@ class YattaApiClient(
         val specialProp = obj.stringOrEmpty("specialProp")
         return WikiCharacter(
             id = id,
-            name = obj.stringOrEmpty("name"),
+            name = TravelerIdResolver.fallbackCharacterName(id, obj.stringOrEmpty("name")),
             element = parseElement(obj.stringOrEmpty("element")),
             weaponType = parseWeaponType(obj.stringOrEmpty("weaponType")),
             rarity = parseRarity(obj.intOrDefault("rank", 4)),

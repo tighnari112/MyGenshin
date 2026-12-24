@@ -11,6 +11,7 @@ import com.mygenshin.core.model.BuildPlanTargetType
 import com.mygenshin.core.model.MiyousheApiException
 import com.mygenshin.core.model.OwnedCharacter
 import com.mygenshin.core.model.PlayerDataRepository
+import com.mygenshin.core.model.TravelerIdResolver
 import com.mygenshin.core.model.WikiRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +45,7 @@ class CharacterDetailViewModel(
     private var receivedOwnedEmission: Boolean = false
     private var observedGameUid: String? = null
     private var autoDetailRequestedForId: Int? = null
+    private var resolvedWikiId: String = TravelerIdResolver.resolveWikiCharacterId(characterId)
 
     init {
         load(force = false)
@@ -164,7 +166,7 @@ class CharacterDetailViewModel(
     private fun observeOwnership() {
         val accountRepo = accountRepository ?: return
         val playerRepo = playerDataRepository ?: return
-        val ownedCharacterId = characterId.toIntOrNull() ?: return
+        val ownedCharacterId = TravelerIdResolver.numericCharacterId(characterId) ?: return
         viewModelScope.launch {
             accountRepo.observeActiveAccount().collect { account ->
                 val uid = account?.activeGameUid
@@ -211,6 +213,13 @@ class CharacterDetailViewModel(
                 ownedCharacter = owned,
                 selectedTab = targetTab,
             )
+        }
+        if (owned != null && TravelerIdResolver.isBareTravelerId(characterId)) {
+            val preferredWikiId = TravelerIdResolver.resolveWikiCharacterId(characterId, owned.element)
+            if (preferredWikiId != resolvedWikiId) {
+                resolvedWikiId = preferredWikiId
+                load(force = false)
+            }
         }
         if (owned != null && targetTab == 4) {
             maybeAutoLoadOwnedDetail(owned)
@@ -299,7 +308,7 @@ class CharacterDetailViewModel(
                     error = null,
                 )
             }
-            wikiRepository.getCharacterDetail(characterId, forceRefresh = force).fold(
+            wikiRepository.getCharacterDetail(resolvedWikiId, forceRefresh = force).fold(
                 onSuccess = { detail ->
                     val materialIds = buildSet {
                         addAll(detail.ascensionMaterialIds)

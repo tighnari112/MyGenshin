@@ -4,6 +4,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -308,7 +309,7 @@ private fun WeaponRefinementCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             (1..5).forEach { level ->
@@ -507,17 +508,21 @@ private fun WeaponPlanSheet(
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
                         text = "取消",
                         onClick = { onAction(WeaponDetailAction.DismissPlanSheet) },
+                        modifier = Modifier.weight(1f),
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         colors = ButtonDefaults.textButtonColors(),
                     )
                     TextButton(
                         text = if (state.planSaving) "保存中…" else "保存到养成计划",
                         onClick = { onAction(WeaponDetailAction.SavePlan) },
+                        modifier = Modifier.weight(1f),
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                     )
                 }

@@ -3,13 +3,22 @@ package com.mygenshin.app
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -26,6 +35,7 @@ import com.mygenshin.feature.profile.GachaRoute
 import com.mygenshin.feature.wiki.CharacterDetailRoute
 import com.mygenshin.feature.wiki.WeaponDetailRoute
 import kotlinx.serialization.Serializable
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Serializable
 data object MainDestination
@@ -66,6 +76,18 @@ data class WeaponDetailDestination(
 )
 
 @Composable
+private fun SecondaryScreenContainer(content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .shadow(elevation = 16.dp, clip = false)
+            .background(MiuixTheme.colorScheme.surface),
+    ) {
+        content()
+    }
+}
+
+@Composable
 fun AppNavHost(
     container: AppContainer,
     config: GsThemeConfig,
@@ -75,169 +97,204 @@ fun AppNavHost(
     var pendingCharacterContext by remember { mutableStateOf<Pair<String, String>?>(null) }
     var requestedTab by remember { mutableStateOf<GsTab?>(null) }
 
-    NavHost(
-        navController = navController,
-        startDestination = MainDestination,
-        enterTransition = {
-            slideInHorizontally(
-                initialOffsetX = { fullWidth -> fullWidth },
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-            )
-        },
-        exitTransition = {
-            slideOutHorizontally(
-                targetOffsetX = { fullWidth -> -fullWidth / 4 },
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-            )
-        },
-        popEnterTransition = {
-            slideInHorizontally(
-                initialOffsetX = { fullWidth -> -fullWidth / 4 },
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-            )
-        },
-        popExitTransition = {
-            slideOutHorizontally(
-                targetOffsetX = { fullWidth -> fullWidth },
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-            )
-        },
-        predictivePopEnterTransition = { _ ->
-            slideInHorizontally(
-                initialOffsetX = { fullWidth -> -fullWidth / 4 },
-                animationSpec = tween(durationMillis = 320, easing = LinearEasing),
-            )
-        },
-        predictivePopExitTransition = { _ ->
-            slideOutHorizontally(
-                targetOffsetX = { fullWidth -> fullWidth },
-                animationSpec = tween(durationMillis = 320, easing = LinearEasing),
-            )
-        },
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
     ) {
-        composable<MainDestination> {
-            MainShell(
-                container = container,
-                themeConfig = config,
-                onThemeConfigChange = onThemeConfigChange,
-                requestedTab = requestedTab,
-                onConsumeRequestedTab = { requestedTab = null },
-                pendingCharacterContext = pendingCharacterContext,
-                onConsumeCharacterContext = { pendingCharacterContext = null },
-                onOpenCatalog = { navController.navigate(CatalogDestination) },
-                onOpenBuildPlans = { navController.navigate(BuildPlansDestination) },
-                onOpenLogin = { navController.navigate(AccountLoginDestination) },
-                onOpenAccountManage = { navController.navigate(AccountManageDestination) },
-                onOpenBattleChronicle = { navController.navigate(BattleChronicleDestination) },
-                onOpenAiSettings = { navController.navigate(AiSettingsDestination) },
-                onOpenGacha = { navController.navigate(GachaDestination) },
-                onOpenEnka = { navController.navigate(EnkaShowcaseDestination) },
-                onOpenCharacter = { characterId, initialTab ->
-                    navController.navigate(
-                        CharacterDetailDestination(
-                            characterId = characterId,
-                            initialTab = initialTab,
-                        ),
+        NavHost(
+            navController = navController,
+            startDestination = MainDestination,
+            enterTransition = {
+                slideInHorizontally(
+                    initialOffsetX = { fullWidth -> fullWidth },
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                )
+            },
+            exitTransition = {
+                slideOutHorizontally(
+                    targetOffsetX = { fullWidth -> -fullWidth / 4 },
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                ) + fadeOut(
+                    targetAlpha = 0.86f,
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                )
+            },
+            popEnterTransition = {
+                slideInHorizontally(
+                    initialOffsetX = { fullWidth -> -fullWidth / 4 },
+                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                ) + fadeIn(
+                    initialAlpha = 0.86f,
+                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                )
+            },
+            popExitTransition = {
+                slideOutHorizontally(
+                    targetOffsetX = { fullWidth -> fullWidth },
+                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                )
+            },
+            predictivePopEnterTransition = { _ ->
+                slideInHorizontally(
+                    initialOffsetX = { fullWidth -> -fullWidth / 4 },
+                    animationSpec = tween(durationMillis = 320, easing = LinearEasing),
+                ) + fadeIn(
+                    initialAlpha = 0.85f,
+                    animationSpec = tween(durationMillis = 320, easing = LinearEasing),
+                )
+            },
+            predictivePopExitTransition = { _ ->
+                slideOutHorizontally(
+                    targetOffsetX = { fullWidth -> fullWidth },
+                    animationSpec = tween(durationMillis = 320, easing = LinearEasing),
+                )
+            },
+        ) {
+            composable<MainDestination> {
+                MainShell(
+                    container = container,
+                    themeConfig = config,
+                    onThemeConfigChange = onThemeConfigChange,
+                    requestedTab = requestedTab,
+                    onConsumeRequestedTab = { requestedTab = null },
+                    pendingCharacterContext = pendingCharacterContext,
+                    onConsumeCharacterContext = { pendingCharacterContext = null },
+                    onOpenCatalog = { navController.navigate(CatalogDestination) },
+                    onOpenBuildPlans = { navController.navigate(BuildPlansDestination) },
+                    onOpenLogin = { navController.navigate(AccountLoginDestination) },
+                    onOpenAccountManage = { navController.navigate(AccountManageDestination) },
+                    onOpenBattleChronicle = { navController.navigate(BattleChronicleDestination) },
+                    onOpenAiSettings = { navController.navigate(AiSettingsDestination) },
+                    onOpenGacha = { navController.navigate(GachaDestination) },
+                    onOpenEnka = { navController.navigate(EnkaShowcaseDestination) },
+                    onOpenCharacter = { characterId, initialTab ->
+                        navController.navigate(
+                            CharacterDetailDestination(
+                                characterId = characterId,
+                                initialTab = initialTab,
+                            ),
+                        )
+                    },
+                    onOpenWeapon = { weaponId ->
+                        navController.navigate(WeaponDetailDestination(weaponId = weaponId))
+                    },
+                )
+            }
+            composable<CatalogDestination> {
+                SecondaryScreenContainer {
+                    CatalogRoute(
+                        themeConfig = config,
+                        onThemeConfigChange = onThemeConfigChange,
+                        onBack = { navController.popBackStack() },
                     )
-                },
-                onOpenWeapon = { weaponId ->
-                    navController.navigate(WeaponDetailDestination(weaponId = weaponId))
-                },
-            )
-        }
-        composable<CatalogDestination> {
-            CatalogRoute(
-                themeConfig = config,
-                onThemeConfigChange = onThemeConfigChange,
-                onBack = { navController.popBackStack() },
-            )
-        }
-        composable<BuildPlansDestination> {
-            BuildPlanRoute(
-                buildPlanRepository = container.buildPlanRepository,
-                onBack = { navController.popBackStack() },
-                onOpenCharacter = { characterId ->
-                    navController.navigate(CharacterDetailDestination(characterId = characterId))
-                },
-                onOpenWeapon = { weaponId ->
-                    navController.navigate(WeaponDetailDestination(weaponId = weaponId))
-                },
-            )
-        }
-        composable<AccountLoginDestination> {
-            AccountLoginRoute(
-                accountRepository = container.accountRepository,
-                onBack = { navController.popBackStack() },
-                onLoginSuccess = { navController.popBackStack() },
-            )
-        }
-        composable<AccountManageDestination> {
-            AccountManageRoute(
-                accountRepository = container.accountRepository,
-                onBack = { navController.popBackStack() },
-                onAddAccount = { navController.navigate(AccountLoginDestination) },
-            )
-        }
-        composable<BattleChronicleDestination> {
-            BattleChronicleRoute(
-                accountRepository = container.accountRepository,
-                playerDataRepository = container.playerDataRepository,
-                onBack = { navController.popBackStack() },
-                onOpenLogin = { navController.navigate(AccountLoginDestination) },
-            )
-        }
-        composable<AiSettingsDestination> {
-            AiSettingsRoute(
-                aiConfigRepository = container.aiConfigRepository,
-                onBack = { navController.popBackStack() },
-            )
-        }
-        composable<GachaDestination> {
-            GachaRoute(
-                gachaRepository = container.gachaRepository,
-                onBack = { navController.popBackStack() },
-            )
-        }
-        composable<EnkaShowcaseDestination> {
-            EnkaShowcaseRoute(
-                enkaRepository = container.enkaRepository,
-                onBack = { navController.popBackStack() },
-                onOpenCharacterDetail = { characterId ->
-                    navController.navigate(
-                        CharacterDetailDestination(
-                            characterId = characterId,
-                            initialTab = 0,
-                        ),
+                }
+            }
+            composable<BuildPlansDestination> {
+                SecondaryScreenContainer {
+                    BuildPlanRoute(
+                        buildPlanRepository = container.buildPlanRepository,
+                        onBack = { navController.popBackStack() },
+                        onOpenCharacter = { characterId ->
+                            navController.navigate(CharacterDetailDestination(characterId = characterId))
+                        },
+                        onOpenWeapon = { weaponId ->
+                            navController.navigate(WeaponDetailDestination(weaponId = weaponId))
+                        },
                     )
-                },
-            )
-        }
-        composable<CharacterDetailDestination> { backStackEntry ->
-            val route = backStackEntry.toRoute<CharacterDetailDestination>()
-            CharacterDetailRoute(
-                characterId = route.characterId,
-                wikiRepository = container.wikiRepository,
-                buildPlanRepository = container.buildPlanRepository,
-                themeConfig = config,
-                onBack = { navController.popBackStack() },
-                initialTab = route.initialTab,
-                accountRepository = container.accountRepository,
-                playerDataRepository = container.playerDataRepository,
-                onAskAssistant = { characterId, characterName ->
-                    pendingCharacterContext = characterId to characterName
-                    requestedTab = GsTab.Assistant
-                    navController.popBackStack(MainDestination, inclusive = false)
-                },
-            )
-        }
-        composable<WeaponDetailDestination> { backStackEntry ->
-            val route = backStackEntry.toRoute<WeaponDetailDestination>()
-            WeaponDetailRoute(
-                weaponId = route.weaponId,
-                wikiRepository = container.wikiRepository,
-                buildPlanRepository = container.buildPlanRepository,
-                onBack = { navController.popBackStack() },
-            )
+                }
+            }
+            composable<AccountLoginDestination> {
+                SecondaryScreenContainer {
+                    AccountLoginRoute(
+                        accountRepository = container.accountRepository,
+                        onBack = { navController.popBackStack() },
+                        onLoginSuccess = { navController.popBackStack() },
+                    )
+                }
+            }
+            composable<AccountManageDestination> {
+                SecondaryScreenContainer {
+                    AccountManageRoute(
+                        accountRepository = container.accountRepository,
+                        onBack = { navController.popBackStack() },
+                        onAddAccount = { navController.navigate(AccountLoginDestination) },
+                    )
+                }
+            }
+            composable<BattleChronicleDestination> {
+                SecondaryScreenContainer {
+                    BattleChronicleRoute(
+                        accountRepository = container.accountRepository,
+                        playerDataRepository = container.playerDataRepository,
+                        onBack = { navController.popBackStack() },
+                        onOpenLogin = { navController.navigate(AccountLoginDestination) },
+                    )
+                }
+            }
+            composable<AiSettingsDestination> {
+                SecondaryScreenContainer {
+                    AiSettingsRoute(
+                        aiConfigRepository = container.aiConfigRepository,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+            composable<GachaDestination> {
+                SecondaryScreenContainer {
+                    GachaRoute(
+                        gachaRepository = container.gachaRepository,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+            composable<EnkaShowcaseDestination> {
+                SecondaryScreenContainer {
+                    EnkaShowcaseRoute(
+                        enkaRepository = container.enkaRepository,
+                        onBack = { navController.popBackStack() },
+                        onOpenCharacterDetail = { characterId ->
+                            navController.navigate(
+                                CharacterDetailDestination(
+                                    characterId = characterId,
+                                    initialTab = 0,
+                                ),
+                            )
+                        },
+                    )
+                }
+            }
+            composable<CharacterDetailDestination> { backStackEntry ->
+                val route = backStackEntry.toRoute<CharacterDetailDestination>()
+                SecondaryScreenContainer {
+                    CharacterDetailRoute(
+                        characterId = route.characterId,
+                        wikiRepository = container.wikiRepository,
+                        buildPlanRepository = container.buildPlanRepository,
+                        themeConfig = config,
+                        onBack = { navController.popBackStack() },
+                        initialTab = route.initialTab,
+                        accountRepository = container.accountRepository,
+                        playerDataRepository = container.playerDataRepository,
+                        onAskAssistant = { characterId, characterName ->
+                            pendingCharacterContext = characterId to characterName
+                            requestedTab = GsTab.Assistant
+                            navController.popBackStack(MainDestination, inclusive = false)
+                        },
+                    )
+                }
+            }
+            composable<WeaponDetailDestination> { backStackEntry ->
+                val route = backStackEntry.toRoute<WeaponDetailDestination>()
+                SecondaryScreenContainer {
+                    WeaponDetailRoute(
+                        weaponId = route.weaponId,
+                        wikiRepository = container.wikiRepository,
+                        buildPlanRepository = container.buildPlanRepository,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
         }
     }
 }

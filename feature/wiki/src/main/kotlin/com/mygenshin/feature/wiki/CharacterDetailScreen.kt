@@ -2,11 +2,13 @@ package com.mygenshin.feature.wiki
 
 import android.content.Intent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,10 +18,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +91,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val CharacterDetailTabs = listOf("概览", "天赋", "命座", "材料")
@@ -114,7 +121,9 @@ fun CharacterDetailRoute(
         ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val accentElement = state.detail?.summary?.element ?: themeConfig.accentElement
+    val accentElement = state.detail?.summary?.element
+        ?: state.ownedCharacter?.element
+        ?: themeConfig.accentElement
     GsTheme(config = themeConfig.copy(accentElement = accentElement)) {
         CharacterDetailScreen(
             state = state,
@@ -137,6 +146,10 @@ fun CharacterDetailScreen(
     onAskAssistant: ((characterId: String, characterName: String) -> Unit)? = null,
 ) {
     val detail = state.detail
+    val displayName = detail?.summary?.name?.ifBlank { null }
+        ?: state.ownedCharacter?.name?.ifBlank { null }
+        ?: "角色详情"
+    val displayElement = detail?.summary?.element ?: state.ownedCharacter?.element
     val tabs = if (state.ownedCharacter != null) {
         CharacterDetailTabs + OwnedCharacterDetailTabLabel
     } else {
@@ -146,7 +159,7 @@ fun CharacterDetailScreen(
     var showShareSheet by remember { mutableStateOf(false) }
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
         GsPage(
-            title = detail?.summary?.name ?: "角色详情",
+            title = displayName,
             subtitle = detail?.title.orEmpty(),
             navigationIcon = {
                 GsActionIcon(
@@ -202,20 +215,18 @@ fun CharacterDetailScreen(
                         CharacterHeaderCard(detail = detail)
                     }
                     item(key = "character_tabs") {
-                        Box(modifier = Modifier.padding(horizontal = 12.dp)) {
-                            TabRow(
-                                tabs = tabs,
-                                selectedTabIndex = selectedTab,
-                                onTabSelected = { index ->
-                                    onAction(CharacterDetailAction.SelectTab(index))
-                                },
-                            )
-                        }
+                        CharacterDetailTabBar(
+                            tabs = tabs,
+                            selectedIndex = selectedTab,
+                            onSelect = { index ->
+                                onAction(CharacterDetailAction.SelectTab(index))
+                            },
+                        )
                     }
                     when (selectedTab) {
                         0 -> characterOverviewItems(detail, state, onAction)
-                        1 -> characterTalentItems(detail, state, onAction)
-                        2 -> characterConstellationItems(detail)
+                        1 -> characterTalentItems(detail, displayElement, state, onAction)
+                        2 -> characterConstellationItems(detail, displayElement)
                         3 -> characterMaterialItems(detail, state, onAction)
                         else -> characterOwnedProgressionItems(
                             state = state,
@@ -249,6 +260,67 @@ fun CharacterDetailScreen(
                 curveTable = state.curveTable,
                 onDismiss = { showShareSheet = false },
             )
+        }
+    }
+}
+
+@Composable
+private fun CharacterDetailTabBar(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val shapes = GsTheme.shapes
+    val rowState = rememberLazyListState()
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex in tabs.indices) {
+            rowState.animateScrollToItem(selectedIndex)
+        }
+    }
+    LazyRow(
+        state = rowState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        itemsIndexed(tabs) { index, label ->
+            val selected = index == selectedIndex
+            Box(
+                modifier = Modifier
+                    .height(38.dp)
+                    .squircleBackground(
+                        color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
+                        cornerRadius = shapes.chip,
+                    )
+                    .then(
+                        if (selected) {
+                            Modifier
+                        } else {
+                            Modifier.squircleBorder(
+                                width = 1.dp,
+                                color = colorScheme.outline.copy(alpha = 0.55f),
+                                cornerRadius = shapes.chip,
+                            )
+                        },
+                    )
+                    .clickable { onSelect(index) }
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MiuixTheme.textStyles.body2.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }
@@ -443,6 +515,7 @@ private fun LazyListScope.characterOverviewItems(
 
 private fun LazyListScope.characterTalentItems(
     detail: WikiCharacterDetail,
+    element: ElementType?,
     state: CharacterDetailUiState,
     onAction: (CharacterDetailAction) -> Unit,
 ) {
@@ -457,7 +530,12 @@ private fun LazyListScope.characterTalentItems(
             items = detail.talents,
             key = { talent -> "talent_${talent.key}" },
         ) { talent ->
-            CharacterTalentCard(talent = talent, state = state, onAction = onAction)
+            CharacterTalentCard(
+                talent = talent,
+                element = element,
+                state = state,
+                onAction = onAction,
+            )
         }
     }
 }
@@ -465,6 +543,7 @@ private fun LazyListScope.characterTalentItems(
 @Composable
 private fun CharacterTalentCard(
     talent: CharacterTalent,
+    element: ElementType?,
     state: CharacterDetailUiState,
     onAction: (CharacterDetailAction) -> Unit,
 ) {
@@ -480,18 +559,19 @@ private fun CharacterTalentCard(
             FlatIconBox(
                 icon = talent.icon,
                 contentDescription = talent.name,
-                size = 40.dp,
+                size = 44.dp,
+                element = element,
             )
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 10.dp),
+                    .padding(start = 12.dp),
             ) {
                 Text(
                     text = talent.name,
                     style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
                     color = colorScheme.onSurface,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
@@ -501,9 +581,12 @@ private fun CharacterTalentCard(
                 )
             }
             if (combat) {
+                Spacer(modifier = Modifier.width(10.dp))
                 TextButton(
                     text = if (expanded) "收起倍率" else "展开倍率",
                     onClick = { onAction(CharacterDetailAction.ToggleTalentExpanded(talent.key)) },
+                    minHeight = 36.dp,
+                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     colors = ButtonDefaults.textButtonColors(),
                 )
             }
@@ -600,7 +683,10 @@ private fun CharacterTalentCard(
     }
 }
 
-private fun LazyListScope.characterConstellationItems(detail: WikiCharacterDetail) {
+private fun LazyListScope.characterConstellationItems(
+    detail: WikiCharacterDetail,
+    element: ElementType?,
+) {
     if (detail.constellations.isEmpty()) {
         item(key = "character_constellations_empty") {
             GsCard {
@@ -617,32 +703,64 @@ private fun LazyListScope.characterConstellationItems(detail: WikiCharacterDetai
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .squircleBackground(
-                                color = MiuixTheme.colorScheme.primaryContainer,
-                                cornerRadius = GsTheme.shapes.chip,
-                            )
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = "C${constellation.index}",
-                            style = GsTheme.typography.badge,
-                            color = MiuixTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
+                    if (constellation.icon.isNotBlank()) {
+                        FlatIconBox(
+                            icon = constellation.icon,
+                            contentDescription = constellation.name,
+                            size = 42.dp,
+                            element = element,
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .squircleBackground(
+                                    color = MiuixTheme.colorScheme.primaryContainer,
+                                    cornerRadius = GsTheme.shapes.chip,
+                                )
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = "C${constellation.index}",
+                                style = GsTheme.typography.badge,
+                                color = MiuixTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                            )
+                        }
                     }
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(start = 10.dp),
+                            .padding(start = 12.dp),
                     ) {
-                        Text(
-                            text = constellation.name,
-                            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .squircleBackground(
+                                        color = MiuixTheme.colorScheme.primaryContainer,
+                                        cornerRadius = GsTheme.shapes.tag,
+                                    )
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "C${constellation.index}",
+                                    style = GsTheme.typography.badge,
+                                    color = MiuixTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                )
+                            }
+                            Text(
+                                text = constellation.name,
+                                modifier = Modifier.weight(1f),
+                                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                                color = MiuixTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = GenshinTextFormatter.cleanDescription(constellation.description),
                             style = MiuixTheme.textStyles.body2,
@@ -802,17 +920,21 @@ private fun LazyListScope.characterOwnedProgressionItems(
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
                     text = "导出练度卡",
                     onClick = onOpenShareSheet,
+                    modifier = Modifier.weight(1f),
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                     colors = ButtonDefaults.textButtonColors(),
                 )
                 TextButton(
                     text = "加入养成计划",
                     onClick = { onAction(CharacterDetailAction.OpenPlanSheetFromOwned) },
+                    modifier = Modifier.weight(1f),
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
@@ -842,9 +964,12 @@ private fun OwnedOverviewCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CardSubtitle("实装面板", Modifier.weight(1f))
+            Spacer(modifier = Modifier.width(10.dp))
             TextButton(
                 text = if (state.ownedDetailLoading) "同步中…" else "刷新练度",
                 onClick = { onAction(CharacterDetailAction.RefreshOwnedDetail) },
+                minHeight = 36.dp,
+                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }
@@ -1260,17 +1385,21 @@ private fun CharacterPlanSheet(
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
                         text = "取消",
                         onClick = { onAction(CharacterDetailAction.DismissPlanSheet) },
+                        modifier = Modifier.weight(1f),
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         colors = ButtonDefaults.textButtonColors(),
                     )
                     TextButton(
                         text = if (state.planSaving) "保存中…" else "保存到养成计划",
                         onClick = { onAction(CharacterDetailAction.SavePlan) },
+                        modifier = Modifier.weight(1f),
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                     )
                 }
@@ -1532,6 +1661,8 @@ private fun CharacterShareSheet(
                                 }
                             }
                         },
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         colors = ButtonDefaults.textButtonColorsPrimary(),
                     )
                 }
@@ -1562,7 +1693,9 @@ private fun CharacterShareSheet(
                                 )
                             }
                         },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
             }

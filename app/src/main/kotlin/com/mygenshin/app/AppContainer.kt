@@ -38,13 +38,18 @@ import com.mygenshin.core.network.MiyousheDeviceIdentityStore
 import com.mygenshin.core.network.MiyousheDeviceProfile
 import com.mygenshin.core.network.OpenAiStreamClient
 import com.mygenshin.core.network.YattaApiClient
+import com.mygenshin.core.ui.gsPreloadAllIconsToDisk
 import com.mygenshin.core.ui.gsPreloadIcons
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Context) {
     val preferencesStore: AppPreferencesStore = AppPreferencesStore(context)
@@ -132,46 +137,83 @@ class AppContainer(context: Context) {
         apiClient = enkaApiClient,
     )
 
-    fun startWarmPreload(context: Context, scope: CoroutineScope) {
+    private val appContext: Context = context.applicationContext
+    private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
+    private var wikiPreloadJob: Job? = null
+
+    fun startWarmPreload(context: Context = appContext, scope: CoroutineScope = preloadScope) {
         scope.launch(Dispatchers.IO) {
-            // 1. Warm live CN event calendar + banner images immediately
+            // 1. Warm live CN event calendar + ALL banner images immediately
             launch {
                 wikiRepository.fetchGameEvents(forceRefresh = false).onSuccess { events ->
                     gsPreloadIcons(
                         context = context,
-                        icons = events.take(6).map { it.bannerUrl },
+                        icons = events.map { it.bannerUrl },
                     )
                 }
             }
-            // 2. Ensure wiki metadata is synced, then preload high-frequency icons into disk/memory cache
-            launch {
-                wikiRepository.syncMetadataIfEmpty()
-                val chars = runCatching { wikiRepository.observeCharacters().first() }.getOrDefault(emptyList())
-                val weapons = runCatching { wikiRepository.observeWeapons().first() }.getOrDefault(emptyList())
-                val artifacts = runCatching { wikiRepository.observeArtifacts().first() }.getOrDefault(emptyList())
-                val materials = runCatching { wikiRepository.observeMaterials().first() }.getOrDefault(emptyList())
-                val domains = runCatching { wikiRepository.observeAllDailyDomains().first() }.getOrDefault(emptyList())
-                val domainMatIds = domains.flatMap { it.rewardMaterialIds }.toSet()
-                val matById = materials.associateBy { it.id }
-
-                val preloadList = buildList {
-                    domainMatIds.mapNotNull { matById[it]?.icon }.take(36).forEach { add(it) }
-                    chars.take(24).forEach { add(it.icon) }
-                    weapons.take(18).forEach { add(it.icon) }
-                    artifacts.take(18).forEach { add(it.icon) }
-                }
-                gsPreloadIcons(context, preloadList)
-            }
-            // 3. Preload active account's owned Box character icons if already cached
+            // 2. Preload active account's ALL owned Box character + weapon icons if cached
             launch {
                 val active = runCatching { accountRepository.observeActiveAccount().first() }.getOrNull()
                 if (active != null) {
                     val owned = runCatching {
                         playerDataRepository.observeOwnedCharacters(active.activeGameUid).first()
                     }.getOrDefault(emptyList())
-                    gsPreloadIcons(context, owned.take(30).map { it.icon })
+                    val ownedIcons = buildList {
+                        owned.forEach { ch ->
+                            add(ch.icon)
+                            ch.weapon?.icon?.takeIf { it.isNotBlank() }?.let { add(it) }
+                        }
+                    }
+                    gsPreloadIcons(context, ownedIcons)
                 }
             }
+            // 3. Ensure wiki metadata is synced, then preload 100% of ALL Wiki icons to persistent disk cache
+            launch {
+                wikiRepository.syncMetadataIfEmpty()
+                preloadAllWikiAssets(context)
+            }
+        }
+    }
+
+    /**
+     * Preloads 100% of all Wiki characters, weapons, artifacts, materials, and daily domain icons
+     * into Coil's persistent 512MB disk cache (skipping already-cached entries with zero network cost).
+     */
+    fun preloadAllWikiAssets(context: Context = appContext) {
+        val existing = wikiPreloadJob
+        if (existing?.isActive == true) return
+        wikiPreloadJob = preloadScope.launch(Dispatchers.IO) {
+            val chars = runCatching { wikiRepository.observeCharacters().first() }.getOrDefault(emptyList())
+            val weapons = runCatching { wikiRepository.observeWeapons().first() }.getOrDefault(emptyList())
+            val artifacts = runCatching { wikiRepository.observeArtifacts().first() }.getOrDefault(emptyList())
+            val materials = runCatching { wikiRepository.observeMaterials().first() }.getOrDefault(emptyList())
+            val domains = runCatching { wikiRepository.observeAllDailyDomains().first() }.getOrDefault(emptyList())
+            val domainMatIds = domains.flatMap { it.rewardMaterialIds }.toSet()
+            val matById = materials.associateBy { it.id }
+
+            // Tier 1: High-frequency visible items warmed into RAM + Disk first
+            val tier1 = buildList {
+                domainMatIds.mapNotNull { matById[it]?.icon }.forEach { add(it) }
+                chars.take(48).forEach { add(it.icon) }
+                weapons.take(32).forEach { add(it.icon) }
+                artifacts.take(24).forEach { add(it.icon) }
+            }
+            gsPreloadIcons(context, tier1)
+
+            // Tier 2: 100% of entire Wiki catalog persisted to DiskCache with bounded concurrency
+            val allWikiIcons = buildList {
+                chars.forEach { add(it.icon) }
+                weapons.forEach { add(it.icon) }
+                artifacts.forEach { add(it.icon) }
+                materials.forEach { add(it.icon) }
+            }
+            gsPreloadAllIconsToDisk(
+                context = context,
+                icons = allWikiIcons,
+                concurrency = 8,
+            )
         }
     }
 }
@@ -189,9 +231,19 @@ class MyGenshinApplication : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
+        val imageHttpClient = OkHttpClient.Builder()
+            .dispatcher(
+                Dispatcher().apply {
+                    maxRequests = 32
+                    maxRequestsPerHost = 12
+                },
+            )
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .build()
         return ImageLoader.Builder(context)
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { YattaApiClient.defaultOkHttpClient() }))
+                add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }))
             }
             .memoryCache {
                 MemoryCache.Builder()
@@ -201,7 +253,7 @@ class MyGenshinApplication : Application(), SingletonImageLoader.Factory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(256L * 1024 * 1024)
+                    .maxSizeBytes(512L * 1024 * 1024)
                     .build()
             }
             .memoryCachePolicy(CachePolicy.ENABLED)

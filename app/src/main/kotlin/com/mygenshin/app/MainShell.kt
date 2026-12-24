@@ -172,6 +172,7 @@ fun MainShell(
                         onSyncWiki = {
                             coroutineScope.launch {
                                 container.wikiRepository.forceSyncMetadata()
+                                    .onSuccess { container.preloadAllWikiAssets() }
                             }
                         },
                         activeAccount = activeAccount,
