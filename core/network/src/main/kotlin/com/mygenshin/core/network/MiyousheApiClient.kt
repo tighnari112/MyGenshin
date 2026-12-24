@@ -1,0 +1,680 @@
+package com.mygenshin.core.network
+
+import com.mygenshin.core.model.AbyssFloorSummary
+import com.mygenshin.core.model.BattleChronicle
+import com.mygenshin.core.model.DailyNote
+import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.ExpeditionInfo
+import com.mygenshin.core.model.GenshinGameRole
+import com.mygenshin.core.model.MiyousheApiException
+import com.mygenshin.core.model.MiyousheCredentials
+import com.mygenshin.core.model.OwnedArtifact
+import com.mygenshin.core.model.OwnedArtifactSubStat
+import com.mygenshin.core.model.OwnedCharacter
+import com.mygenshin.core.model.OwnedSkillLevel
+import com.mygenshin.core.model.OwnedWeapon
+import com.mygenshin.core.model.QrLoginPollResult
+import com.mygenshin.core.model.QrLoginSession
+import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.model.SpiralAbyssRecord
+import com.mygenshin.core.model.WeaponType
+import com.mygenshin.core.model.WorldExplorationSummary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.UUID
+
+class MiyousheApiClient(
+    private val httpClient: OkHttpClient = YattaApiClient.defaultOkHttpClient(),
+    private val json: Json = YattaApiClient.defaultJson(),
+) {
+
+    // ======================== QR Login Flow (CN) ========================
+
+    suspend fun fetchQrCode(deviceId: String = UUID.randomUUID().toString()): QrLoginSession =
+        withContext(Dispatchers.IO) {
+            val payload = buildJsonObject {
+                put("app_id", "4")
+                put("device", deviceId)
+            }.toString()
+            val req = Request.Builder()
+                .url(URL_QR_FETCH)
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .header("User-Agent", USER_AGENT)
+                .build()
+            val data = executeAndUnwrap(req)
+            val url = data.str("url")
+            val ticket = url.toHttpUrl().queryParameter("ticket")
+                ?: throw MiyousheApiException(
+                    kind = MiyousheApiException.Kind.NETWORK_OR_API_ERROR,
+                    message = "无法从二维码链接中解析 ticket",
+                )
+            QrLoginSession(ticket = ticket, url = url, deviceId = deviceId)
+        }
+
+    suspend fun queryQrCode(session: QrLoginSession): QrLoginPollResult =
+        withContext(Dispatchers.IO) {
+            val payload = buildJsonObject {
+                put("app_id", "4")
+                put("device", session.deviceId)
+                put("ticket", session.ticket)
+            }.toString()
+            val req = Request.Builder()
+                .url(URL_QR_QUERY)
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .header("User-Agent", USER_AGENT)
+                .build()
+            try {
+                val root = executeRawJson(req)
+                val retcode = root.int("retcode")
+                if (retcode == -106) return@withContext QrLoginPollResult.Expired
+                if (retcode != 0) {
+                    return@withContext QrLoginPollResult.Failed(root.str("message").ifBlank { "扫码状态查询失败 ($retcode)" })
+                }
+                val data = root["data"] as? JsonObject ?: return@withContext QrLoginPollResult.WaitingForScan
+                when (data.str("stat")) {
+                    "Init" -> QrLoginPollResult.WaitingForScan
+                    "Scanned" -> QrLoginPollResult.ScannedWaitingConfirm
+                    "Confirmed" -> {
+                        val rawStr = (data["payload"] as? JsonObject)?.str("raw").orEmpty()
+                        val rawObj = runCatching { json.parseToJsonElement(rawStr).jsonObject }.getOrNull()
+                        val uid = rawObj?.str("uid").orEmpty()
+                        val token = rawObj?.str("token").orEmpty()
+                        if (uid.isNotBlank() && token.isNotBlank()) {
+                            QrLoginPollResult.Confirmed(accountId = uid, gameToken = token)
+                        } else {
+                            QrLoginPollResult.Failed("扫码确认成功，但未返回凭证")
+                        }
+                    }
+                    else -> QrLoginPollResult.WaitingForScan
+                }
+            } catch (e: Exception) {
+                QrLoginPollResult.Failed(e.message ?: "网络异常")
+            }
+        }
+
+    suspend fun exchangeGameTokenForCredentials(
+        accountId: String,
+        gameToken: String,
+    ): MiyousheCredentials = withContext(Dispatchers.IO) {
+        val aidLong = accountId.toLongOrNull()
+            ?: throw MiyousheApiException(MiyousheApiException.Kind.NETWORK_OR_API_ERROR, message = "无效账号 ID")
+        val body = buildJsonObject {
+            put("account_id", aidLong)
+            put("game_token", gameToken)
+        }.toString()
+        val req = Request.Builder()
+            .url(URL_GET_TOKEN_BY_GAME_TOKEN)
+            .post(body.toRequestBody(JSON_MEDIA_TYPE))
+            .header("x-rpc-app_id", MiyousheDsSigner.BBS_APP_ID)
+            .header("User-Agent", USER_AGENT)
+            .build()
+        val data = executeAndUnwrap(req)
+        val stoken = (data["token"] as? JsonObject)?.str("token").orEmpty()
+        val userInfo = data["user_info"] as? JsonObject
+        val aid = userInfo?.str("aid").orEmpty().ifBlank { accountId }
+        val mid = userInfo?.str("mid").orEmpty()
+        if (stoken.isBlank()) {
+            throw MiyousheApiException(MiyousheApiException.Kind.NETWORK_OR_API_ERROR, message = "获取 stoken 失败")
+        }
+
+        val ltoken = fetchLTokenBySToken(stoken, mid, aid).getOrDefault("")
+        val cookieToken = fetchCookieTokenBySToken(stoken, mid, aid).getOrDefault("")
+        val creds = MiyousheCredentials(
+            accountId = aid,
+            mid = mid,
+            stoken = stoken,
+            ltoken = ltoken,
+            cookieToken = cookieToken,
+        )
+        creds.copy(rawCookie = MiyousheCookieParser.buildRecordCookieHeader(creds))
+    }
+
+    suspend fun fetchLTokenBySToken(stoken: String, mid: String, uid: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cookie = MiyousheCookieParser.buildSTokenCookieHeader(stoken, mid, uid)
+                val req = Request.Builder()
+                    .url(URL_GET_LTOKEN_BY_STOKEN)
+                    .get()
+                    .header("Cookie", cookie)
+                    .header("x-rpc-app_id", MiyousheDsSigner.BBS_APP_ID)
+                    .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
+                    .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_ANDROID)
+                    .header("DS", MiyousheDsSigner.createDs2(salt = MiyousheDsSigner.SALT_6X))
+                    .header("User-Agent", USER_AGENT)
+                    .build()
+                executeAndUnwrap(req).str("ltoken")
+            }
+        }
+
+    suspend fun fetchCookieTokenBySToken(stoken: String, mid: String, uid: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val cookie = MiyousheCookieParser.buildSTokenCookieHeader(stoken, mid, uid)
+                val req = Request.Builder()
+                    .url(URL_GET_COOKIE_TOKEN_BY_STOKEN)
+                    .get()
+                    .header("Cookie", cookie)
+                    .header("x-rpc-app_id", MiyousheDsSigner.BBS_APP_ID)
+                    .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
+                    .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_ANDROID)
+                    .header("DS", MiyousheDsSigner.createDs2(salt = MiyousheDsSigner.SALT_6X))
+                    .header("User-Agent", USER_AGENT)
+                    .build()
+                executeAndUnwrap(req).str("cookie_token")
+            }
+        }
+
+    // ======================== Game Roles & Records ========================
+
+    suspend fun getUserGenshinRoles(credentials: MiyousheCredentials): List<GenshinGameRole> =
+        withContext(Dispatchers.IO) {
+            val cookie = MiyousheCookieParser.buildRecordCookieHeader(credentials)
+            val url = URL_USER_GAME_ROLES.toHttpUrl().newBuilder()
+                .addQueryParameter("game_biz", "hk4e_cn")
+                .build()
+            val req = Request.Builder()
+                .url(url)
+                .get()
+                .header("Cookie", cookie)
+                .header("Referer", REFERER_BBS)
+                .header("User-Agent", USER_AGENT)
+                .build()
+            val data = executeAndUnwrap(req)
+            val list = data["list"] as? JsonArray ?: return@withContext emptyList()
+            list.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val uid = obj.str("game_uid")
+                if (uid.isBlank()) return@mapNotNull null
+                val server = obj.str("region")
+                GenshinGameRole(
+                    gameUid = uid,
+                    server = server,
+                    serverName = obj.str("region_name").ifBlank { serverDisplayName(server) },
+                    nickname = obj.str("nickname"),
+                    level = obj.int("level"),
+                    isChosen = obj.bool("is_chosen"),
+                )
+            }
+        }
+
+    suspend fun getDailyNote(
+        credentials: MiyousheCredentials,
+        gameUid: String,
+        server: String,
+    ): DailyNote = withContext(Dispatchers.IO) {
+        val params = mapOf("role_id" to gameUid, "server" to server)
+        val data = executeRecordGet(URL_DAILY_NOTE, params, credentials)
+        val expeditions = (data["expeditions"] as? JsonArray)?.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            ExpeditionInfo(
+                avatarSideIcon = obj.str("avatar_side_icon"),
+                status = obj.str("status"),
+                remainedTimeSeconds = obj.long("remained_time"),
+            )
+        }.orEmpty()
+        val transformer = data["transformer"] as? JsonObject
+        val recoveryTime = transformer?.get("recovery_time") as? JsonObject
+        val transformerReached = recoveryTime?.bool("reached") ?: false
+        val transformerText = formatTransformerText(recoveryTime, transformerReached)
+
+        DailyNote(
+            gameUid = gameUid,
+            currentResin = data.int("current_resin"),
+            maxResin = data.int("max_resin", 200),
+            resinRecoveryTimeSeconds = data.long("resin_recovery_time"),
+            finishedTaskNum = data.int("finished_task_num"),
+            totalTaskNum = data.int("total_task_num", 4),
+            isExtraTaskRewardReceived = data.bool("is_extra_task_reward_received"),
+            remainResinDiscountNum = data.int("remain_resin_discount_num"),
+            resinDiscountNumLimit = data.int("resin_discount_num_limit", 3),
+            currentExpeditionNum = data.int("current_expedition_num"),
+            maxExpeditionNum = data.int("max_expedition_num", 5),
+            expeditions = expeditions,
+            currentHomeCoin = data.int("current_home_coin"),
+            maxHomeCoin = data.int("max_home_coin", 2400),
+            homeCoinRecoveryTimeSeconds = data.long("home_coin_recovery_time"),
+            transformerObtained = transformer?.bool("obtained") ?: false,
+            transformerReached = transformerReached,
+            transformerRecoveryText = transformerText,
+            fetchedAtMillis = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun getCharacterList(
+        credentials: MiyousheCredentials,
+        gameUid: String,
+        server: String,
+    ): List<OwnedCharacter> = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            put("role_id", gameUid)
+            put("server", server)
+        }.toString()
+        val data = executeRecordPost(URL_CHARACTER_LIST, body, credentials)
+        val list = (data["list"] as? JsonArray) ?: (data["avatars"] as? JsonArray) ?: return@withContext emptyList()
+        val now = System.currentTimeMillis()
+        list.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            parseCharacterSummary(gameUid, obj, now)
+        }
+    }
+
+    suspend fun getCharacterDetails(
+        credentials: MiyousheCredentials,
+        gameUid: String,
+        server: String,
+        characterIds: List<Int>,
+    ): List<OwnedCharacter> = withContext(Dispatchers.IO) {
+        if (characterIds.isEmpty()) return@withContext emptyList()
+        val body = buildJsonObject {
+            put("role_id", gameUid)
+            put("server", server)
+            put(
+                "character_ids",
+                buildJsonArray {
+                    characterIds.forEach { add(JsonPrimitive(it)) }
+                },
+            )
+        }.toString()
+        val data = executeRecordPost(URL_CHARACTER_DETAIL, body, credentials)
+        val list = data["list"] as? JsonArray ?: return@withContext emptyList()
+        val now = System.currentTimeMillis()
+        list.mapNotNull { el ->
+            val item = el as? JsonObject ?: return@mapNotNull null
+            val base = item["base"] as? JsonObject ?: item
+            val summary = parseCharacterSummary(gameUid, base, now) ?: return@mapNotNull null
+            val weaponObj = item["weapon"] as? JsonObject ?: base["weapon"] as? JsonObject
+            val weapon = weaponObj?.let { parseOwnedWeapon(it) }
+            val relics = ((item["relics"] as? JsonArray) ?: (base["reliquaries"] as? JsonArray))
+                ?.mapNotNull { relEl -> (relEl as? JsonObject)?.let { parseOwnedArtifact(it) } }
+                .orEmpty()
+            val skills = (item["skills"] as? JsonArray)?.mapNotNull { skEl ->
+                val sk = skEl as? JsonObject ?: return@mapNotNull null
+                OwnedSkillLevel(
+                    skillId = sk.int("skill_id"),
+                    name = sk.str("name"),
+                    icon = sk.str("icon"),
+                    level = sk.int("level"),
+                    isActive = sk.int("skill_type", 1) == 1,
+                )
+            }.orEmpty()
+            summary.copy(
+                weapon = weapon,
+                artifacts = relics,
+                skills = skills,
+                hasFullDetail = true,
+                fetchedAtMillis = now,
+            )
+        }
+    }
+
+    suspend fun getBattleChronicle(
+        credentials: MiyousheCredentials,
+        gameUid: String,
+        server: String,
+    ): BattleChronicle = withContext(Dispatchers.IO) {
+        val params = mapOf("role_id" to gameUid, "server" to server)
+        val indexData = executeRecordGet(URL_GAME_INDEX, params, credentials)
+        val stats = indexData["stats"] as? JsonObject
+        val explorations = (indexData["world_explorations"] as? JsonArray)?.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            WorldExplorationSummary(
+                id = obj.int("id"),
+                name = obj.str("name"),
+                explorationPercentage = obj.int("exploration_percentage"),
+                level = obj.int("level"),
+                icon = obj.str("icon"),
+            )
+        }.orEmpty()
+
+        val roleCombatSummary = (stats?.get("role_combat") as? JsonObject)?.let { rc ->
+            val hasData = rc.bool("has_data")
+            if (hasData) "第 ${rc.int("max_round_id")} 幕" else "暂未参与"
+        }.orEmpty()
+
+        val currentAbyss = runCatching { getSpiralAbyss(credentials, gameUid, server, 1) }.getOrNull()
+        val previousAbyss = runCatching { getSpiralAbyss(credentials, gameUid, server, 2) }.getOrNull()
+
+        BattleChronicle(
+            gameUid = gameUid,
+            activeDayNumber = stats?.int("active_day_number") ?: 0,
+            achievementNumber = stats?.int("achievement_number") ?: 0,
+            avatarNumber = stats?.int("avatar_number") ?: 0,
+            wayPointNumber = stats?.int("way_point_number") ?: 0,
+            domainNumber = stats?.int("domain_number") ?: 0,
+            spiralAbyssLabel = stats?.str("spiral_abyss").orEmpty(),
+            roleCombatSummary = roleCombatSummary,
+            worldExplorations = explorations,
+            currentAbyss = currentAbyss,
+            previousAbyss = previousAbyss,
+            fetchedAtMillis = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun getSpiralAbyss(
+        credentials: MiyousheCredentials,
+        gameUid: String,
+        server: String,
+        scheduleType: Int,
+    ): SpiralAbyssRecord = withContext(Dispatchers.IO) {
+        val params = mapOf(
+            "role_id" to gameUid,
+            "server" to server,
+            "schedule_type" to scheduleType.toString(),
+        )
+        val data = executeRecordGet(URL_SPIRAL_ABYSS, params, credentials)
+        val floors = (data["floors"] as? JsonArray)?.mapNotNull { el ->
+            val f = el as? JsonObject ?: return@mapNotNull null
+            AbyssFloorSummary(
+                index = f.int("index"),
+                star = f.int("star"),
+                maxStar = f.int("max_star", 9),
+                isUnlock = f.bool("is_unlock"),
+            )
+        }.orEmpty()
+        SpiralAbyssRecord(
+            scheduleId = data.int("schedule_id"),
+            scheduleType = scheduleType,
+            startTime = data.long("start_time"),
+            endTime = data.long("end_time"),
+            totalBattleTimes = data.int("total_battle_times"),
+            totalWinTimes = data.int("total_win_times"),
+            maxFloor = data.str("max_floor"),
+            totalStar = data.int("total_star"),
+            floors = floors,
+        )
+    }
+
+    // ======================== Internal HTTP Helpers ========================
+
+    private fun executeRecordGet(
+        baseUrl: String,
+        params: Map<String, String>,
+        credentials: MiyousheCredentials,
+    ): JsonObject {
+        val urlBuilder = baseUrl.toHttpUrl().newBuilder()
+        params.entries.sortedBy { it.key }.forEach { (k, v) ->
+            urlBuilder.addQueryParameter(k, v)
+        }
+        val ds = MiyousheDsSigner.createDs2(body = "", queryParams = params)
+        val req = Request.Builder()
+            .url(urlBuilder.build())
+            .get()
+            .header("Cookie", MiyousheCookieParser.buildRecordCookieHeader(credentials))
+            .header("DS", ds)
+            .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
+            .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
+            .header("Referer", REFERER_RECORD)
+            .header("Origin", ORIGIN_RECORD)
+            .header("User-Agent", USER_AGENT)
+            .build()
+        return executeAndUnwrap(req)
+    }
+
+    private fun executeRecordPost(
+        url: String,
+        bodyJson: String,
+        credentials: MiyousheCredentials,
+    ): JsonObject {
+        val ds = MiyousheDsSigner.createDs2(body = bodyJson, queryParams = emptyMap())
+        val req = Request.Builder()
+            .url(url)
+            .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Cookie", MiyousheCookieParser.buildRecordCookieHeader(credentials))
+            .header("DS", ds)
+            .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
+            .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
+            .header("Referer", REFERER_RECORD)
+            .header("Origin", ORIGIN_RECORD)
+            .header("User-Agent", USER_AGENT)
+            .build()
+        return executeAndUnwrap(req)
+    }
+
+    private fun executeRawJson(request: Request): JsonObject {
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw MiyousheApiException(
+                    kind = MiyousheApiException.Kind.NETWORK_OR_API_ERROR,
+                    retcode = response.code,
+                    message = "米游社接口 HTTP ${response.code}",
+                )
+            }
+            val text = response.body?.string().orEmpty()
+            return runCatching { json.parseToJsonElement(text).jsonObject }
+                .getOrElse { throw IOException("响应解析失败") }
+        }
+    }
+
+    private fun executeAndUnwrap(request: Request): JsonObject {
+        val root = executeRawJson(request)
+        val retcode = root.int("retcode")
+        if (retcode != 0) {
+            val msg = root.str("message").ifBlank { "请求失败 ($retcode)" }
+            val kind = when (retcode) {
+                -100, 10001 -> MiyousheApiException.Kind.COOKIE_EXPIRED
+                1034, -345, 5003, 10035 -> MiyousheApiException.Kind.VERIFICATION_REQUIRED
+                10101 -> MiyousheApiException.Kind.RATE_LIMITED
+                else -> MiyousheApiException.Kind.NETWORK_OR_API_ERROR
+            }
+            val friendlyMsg = when (kind) {
+                MiyousheApiException.Kind.COOKIE_EXPIRED -> "登录凭证已失效，请重新登录米游社"
+                MiyousheApiException.Kind.VERIFICATION_REQUIRED -> "米游社触发安全验证（$retcode），请在米游社 App 或内置网页完成一次验证后重试"
+                MiyousheApiException.Kind.RATE_LIMITED -> "请求过于频繁，请稍后再试"
+                else -> "$msg ($retcode)"
+            }
+            throw MiyousheApiException(kind = kind, retcode = retcode, message = friendlyMsg)
+        }
+        return (root["data"] as? JsonObject) ?: buildJsonObject {}
+    }
+
+    private fun parseCharacterSummary(gameUid: String, obj: JsonObject, now: Long): OwnedCharacter? {
+        val id = obj.int("id")
+        if (id == 0) return null
+        val weaponObj = obj["weapon"] as? JsonObject
+        return OwnedCharacter(
+            gameUid = gameUid,
+            id = id,
+            name = obj.str("name"),
+            element = parseElement(obj.str("element")),
+            weaponType = parseWeaponType(obj.int("weapon_type")),
+            rarity = parseRarity(obj.int("rarity", 4)),
+            level = obj.int("level", 1),
+            fetter = obj.int("fetter", 0),
+            activedConstellationNum = obj.int("actived_constellation_num", 0),
+            icon = obj.str("icon").ifBlank { obj.str("image") },
+            weapon = weaponObj?.let { parseOwnedWeapon(it) },
+            fetchedAtMillis = now,
+        )
+    }
+
+    private fun parseOwnedWeapon(obj: JsonObject): OwnedWeapon {
+        val mainProp = obj["main_property"] as? JsonObject
+        val subProp = obj["sub_property"] as? JsonObject
+        return OwnedWeapon(
+            id = obj.int("id"),
+            name = obj.str("name"),
+            icon = obj.str("icon"),
+            rarity = parseRarity(obj.int("rarity", 4)),
+            weaponType = parseWeaponType(obj.int("type")),
+            level = obj.int("level", 1),
+            promoteLevel = obj.int("promote_level", 0),
+            affixLevel = obj.int("affix_level", 1),
+            mainStatLabel = propertyTypeName(mainProp?.int("property_type") ?: 0),
+            mainStatValue = mainProp?.str("final").orEmpty(),
+            subStatLabel = propertyTypeName(subProp?.int("property_type") ?: 0),
+            subStatValue = subProp?.str("final").orEmpty(),
+        )
+    }
+
+    private fun parseOwnedArtifact(obj: JsonObject): OwnedArtifact {
+        val setObj = obj["set"] as? JsonObject
+        val mainProp = obj["main_property"] as? JsonObject
+        val subList = (obj["sub_property_list"] as? JsonArray)?.mapNotNull { el ->
+            val s = el as? JsonObject ?: return@mapNotNull null
+            OwnedArtifactSubStat(
+                propName = propertyTypeName(s.int("property_type")),
+                value = s.str("value"),
+                times = s.int("times"),
+            )
+        }.orEmpty()
+        val pos = obj.int("pos", 1)
+        return OwnedArtifact(
+            id = obj.int("id"),
+            pos = pos,
+            posName = obj.str("pos_name").ifBlank { artifactPosName(pos) },
+            name = obj.str("name"),
+            setName = setObj?.str("name").orEmpty(),
+            icon = obj.str("icon"),
+            rarity = parseRarity(obj.int("rarity", 5)),
+            level = obj.int("level"),
+            mainPropName = propertyTypeName(mainProp?.int("property_type") ?: 0),
+            mainPropValue = mainProp?.str("value").orEmpty(),
+            subStats = subList,
+        )
+    }
+
+    private fun formatTransformerText(recovery: JsonObject?, reached: Boolean): String {
+        if (recovery == null) return ""
+        if (reached) return "可使用"
+        val day = recovery.int("Day")
+        val hour = recovery.int("Hour")
+        val minute = recovery.int("Minute")
+        return when {
+            day > 0 -> "${day} 天 ${hour} 小时"
+            hour > 0 -> "${hour} 小时 ${minute} 分"
+            minute > 0 -> "${minute} 分钟"
+            else -> "即将就绪"
+        }
+    }
+
+    private fun serverDisplayName(server: String): String = when (server) {
+        "cn_gf01" -> "天空岛"
+        "cn_qd01" -> "世界树"
+        else -> server
+    }
+
+    private fun parseElement(raw: String): ElementType? = when (raw.lowercase()) {
+        "pyro", "fire" -> ElementType.PYRO
+        "hydro", "water" -> ElementType.HYDRO
+        "anemo", "wind" -> ElementType.ANEMO
+        "electro", "electric" -> ElementType.ELECTRO
+        "dendro", "grass" -> ElementType.DENDRO
+        "cryo", "ice" -> ElementType.CRYO
+        "geo", "rock" -> ElementType.GEO
+        else -> null
+    }
+
+    private fun parseWeaponType(code: Int): WeaponType = when (code) {
+        1 -> WeaponType.SWORD
+        10 -> WeaponType.CATALYST
+        11 -> WeaponType.CLAYMORE
+        12 -> WeaponType.BOW
+        13 -> WeaponType.POLEARM
+        else -> WeaponType.SWORD
+    }
+
+    private fun parseRarity(stars: Int): Rarity = when (stars) {
+        5, 105 -> Rarity.FIVE
+        4 -> Rarity.FOUR
+        3 -> Rarity.THREE
+        2 -> Rarity.TWO
+        else -> Rarity.ONE
+    }
+
+    private fun artifactPosName(pos: Int): String = when (pos) {
+        1 -> "生之花"
+        2 -> "死之羽"
+        3 -> "时之沙"
+        4 -> "空之杯"
+        5 -> "理之冠"
+        else -> "圣遗物"
+    }
+
+    private fun propertyTypeName(type: Int): String = when (type) {
+        1, 2 -> "生命值"
+        3 -> "生命值%"
+        4, 5 -> "攻击力"
+        6 -> "攻击力%"
+        7, 8 -> "防御力"
+        9 -> "防御力%"
+        20 -> "暴击率"
+        22 -> "暴击伤害"
+        23 -> "元素充能效率"
+        26 -> "治疗加成"
+        28 -> "元素精通"
+        30 -> "物理伤害加成"
+        40 -> "火元素伤害加成"
+        41 -> "雷元素伤害加成"
+        42 -> "水元素伤害加成"
+        43 -> "草元素伤害加成"
+        44 -> "风元素伤害加成"
+        45 -> "岩元素伤害加成"
+        46 -> "冰元素伤害加成"
+        else -> ""
+    }
+
+    private fun JsonObject.str(key: String): String {
+        val el: JsonElement = this[key] ?: return ""
+        if (el is JsonNull) return ""
+        return (el as? JsonPrimitive)?.content.orEmpty()
+    }
+
+    private fun JsonObject.int(key: String, default: Int = 0): Int =
+        (this[key] as? JsonPrimitive)?.intOrNull ?: default
+
+    private fun JsonObject.long(key: String, default: Long = 0L): Long =
+        (this[key] as? JsonPrimitive)?.longOrNull ?: default
+
+    private fun JsonObject.bool(key: String, default: Boolean = false): Boolean =
+        (this[key] as? JsonPrimitive)?.booleanOrNull ?: default
+
+    companion object {
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) miHoYoBBS/${MiyousheDsSigner.APP_VERSION}"
+        private const val REFERER_BBS = "https://app.mihoyo.com"
+        private const val REFERER_RECORD = "https://webstatic.mihoyo.com/"
+        private const val ORIGIN_RECORD = "https://webstatic.mihoyo.com"
+
+        private const val URL_QR_FETCH = "https://hk4e-sdk.mihoyo.com/hk4e_cn/combo/panda/qrcode/fetch"
+        private const val URL_QR_QUERY = "https://hk4e-sdk.mihoyo.com/hk4e_cn/combo/panda/qrcode/query"
+        private const val URL_GET_TOKEN_BY_GAME_TOKEN =
+            "https://api-takumi.mihoyo.com/account/ma-cn-session/app/getTokenByGameToken"
+        private const val URL_GET_LTOKEN_BY_STOKEN =
+            "https://passport-api.mihoyo.com/account/auth/api/getLTokenBySToken"
+        private const val URL_GET_COOKIE_TOKEN_BY_STOKEN =
+            "https://api-takumi.mihoyo.com/auth/api/getCookieAccountInfoBySToken"
+        private const val URL_USER_GAME_ROLES =
+            "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie"
+        private const val URL_DAILY_NOTE =
+            "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/dailyNote"
+        private const val URL_CHARACTER_LIST =
+            "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/character/list"
+        private const val URL_CHARACTER_DETAIL =
+            "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/character/detail"
+        private const val URL_GAME_INDEX =
+            "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/index"
+        private const val URL_SPIRAL_ABYSS =
+            "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/spiralAbyss"
+    }
+}

@@ -217,6 +217,23 @@ FloatingNavigationBar(
       onExpandedChange = onExpandedChange,
   ) { /* search results */ }
   ```
+- **`TextField`**:
+  ```kotlin
+  import top.yukonga.miuix.kmp.basic.TextField
+  import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+
+  TextField(
+      value = text,
+      onValueChange = { text = it },
+      modifier = Modifier.fillMaxWidth(),
+      label = "请输入内容",
+      useLabelAsPlaceholder = true,
+      singleLine = false,
+      minLines = 1,
+      maxLines = 6,
+      visualTransformation = VisualTransformation.None, // or PasswordVisualTransformation()
+  )
+  ```
 - **`LinearProgressIndicator` / `CircularProgressIndicator` / `InfiniteProgressIndicator`**:
   ```kotlin
   LinearProgressIndicator(progress = 0.75f, modifier = Modifier.fillMaxWidth())

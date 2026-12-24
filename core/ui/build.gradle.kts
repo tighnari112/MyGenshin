@@ -36,5 +36,6 @@ dependencies {
     api(project(":core:model"))
     api(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.zxing.core)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

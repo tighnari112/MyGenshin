@@ -1,0 +1,29 @@
+package com.mygenshin.core.model
+
+import kotlinx.coroutines.flow.Flow
+
+interface AccountRepository {
+    fun observeAccounts(): Flow<List<MiyousheAccount>>
+    fun observeActiveAccount(): Flow<MiyousheAccount?>
+
+    suspend fun startQrLogin(): Result<QrLoginSession>
+    suspend fun pollQrLogin(session: QrLoginSession): QrLoginPollResult
+    suspend fun completeQrLogin(accountId: String, gameToken: String): Result<MiyousheAccount>
+    suspend fun loginWithCookie(rawCookie: String): Result<MiyousheAccount>
+
+    suspend fun selectAccount(accountId: String)
+    suspend fun selectGameRole(accountId: String, gameUid: String)
+    suspend fun removeAccount(accountId: String)
+}
+
+interface PlayerDataRepository {
+    fun observeDailyNote(gameUid: String): Flow<DailyNote?>
+    fun observeOwnedCharacters(gameUid: String): Flow<List<OwnedCharacter>>
+    fun observeOwnedCharacter(gameUid: String, characterId: Int): Flow<OwnedCharacter?>
+    fun observeBattleChronicle(gameUid: String): Flow<BattleChronicle?>
+
+    suspend fun refreshDailyNote(force: Boolean = false): Result<DailyNote>
+    suspend fun refreshOwnedCharacters(force: Boolean = false): Result<List<OwnedCharacter>>
+    suspend fun refreshOwnedCharacterDetail(characterId: Int): Result<OwnedCharacter>
+    suspend fun refreshBattleChronicle(force: Boolean = false): Result<BattleChronicle>
+}

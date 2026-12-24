@@ -1,0 +1,57 @@
+package com.mygenshin.core.network
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MiyousheProtocolTest {
+
+    @Test
+    fun `ds2 signs sorted query parameters and body deterministically`() {
+        val dsA = MiyousheDsSigner.createDs2(
+            body = "",
+            queryParams = mapOf("server" to "cn_gf01", "role_id" to "100010001"),
+            salt = MiyousheDsSigner.SALT_4X,
+            timestampSeconds = 1_700_000_000L,
+            randomInt = 123_456,
+        )
+        val dsB = MiyousheDsSigner.createDs2(
+            body = "",
+            queryParams = mapOf("role_id" to "100010001", "server" to "cn_gf01"),
+            salt = MiyousheDsSigner.SALT_4X,
+            timestampSeconds = 1_700_000_000L,
+            randomInt = 123_456,
+        )
+        assertEquals(dsA, dsB)
+        val parts = dsA.split(',')
+        assertEquals(3, parts.size)
+        assertEquals("1700000000", parts[0])
+        assertEquals("123456", parts[1])
+        assertEquals(32, parts[2].length)
+    }
+
+    @Test
+    fun `cookie parser extracts v2 tokens and builds clean record header`() {
+        val raw = "ltuid_v2=123456; ltoken_v2=v2_abc123; cookie_token_v2=v2_def456; ltmid_v2=mid_xyz;"
+        val creds = MiyousheCookieParser.parseCredentials(raw)
+        assertNotNull(creds)
+        requireNotNull(creds)
+        assertEquals("123456", creds.accountId)
+        assertEquals("v2_abc123", creds.ltoken)
+        assertEquals("v2_def456", creds.cookieToken)
+        assertEquals("mid_xyz", creds.mid)
+
+        val header = MiyousheCookieParser.buildRecordCookieHeader(creds)
+        assertTrue(header.contains("ltoken_v2=v2_abc123"))
+        assertTrue(header.contains("cookie_token_v2=v2_def456"))
+        assertTrue(header.contains("mid=mid_xyz"))
+    }
+
+    @Test
+    fun `cookie parser rejects invalid or empty cookie strings`() {
+        assertNull(MiyousheCookieParser.parseCredentials(""))
+        assertNull(MiyousheCookieParser.parseCredentials("foo=bar; hello=world"))
+    }
+}

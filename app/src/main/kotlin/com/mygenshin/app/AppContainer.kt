@@ -2,27 +2,49 @@ package com.mygenshin.app
 
 import android.app.Application
 import android.content.Context
+import com.mygenshin.app.data.MiyousheAccountRepositoryImpl
+import com.mygenshin.app.data.MiyoushePlayerDataRepositoryImpl
 import com.mygenshin.app.data.OfflineFirstWikiRepository
 import com.mygenshin.app.data.RoomBuildPlanRepository
 import com.mygenshin.core.database.AppPreferencesStore
 import com.mygenshin.core.database.MyGenshinDatabase
+import com.mygenshin.core.database.security.SecureCredentialStore
+import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.BuildPlanRepository
+import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.WikiRepository
+import com.mygenshin.core.network.MiyousheApiClient
 import com.mygenshin.core.network.YattaApiClient
 
 class AppContainer(context: Context) {
     private val database: MyGenshinDatabase = MyGenshinDatabase.create(context)
-    private val apiClient: YattaApiClient = YattaApiClient()
+    private val yattaApiClient: YattaApiClient = YattaApiClient()
+    private val miyousheApiClient: MiyousheApiClient = MiyousheApiClient()
+    private val credentialStore: SecureCredentialStore = SecureCredentialStore(context)
+
     val preferencesStore: AppPreferencesStore = AppPreferencesStore(context)
 
     val wikiRepository: WikiRepository = OfflineFirstWikiRepository(
         wikiDao = database.wikiDao(),
-        apiClient = apiClient,
+        apiClient = yattaApiClient,
         prefsStore = preferencesStore,
     )
 
     val buildPlanRepository: BuildPlanRepository = RoomBuildPlanRepository(
         buildPlanDao = database.buildPlanDao(),
+    )
+
+    val accountRepository: AccountRepository = MiyousheAccountRepositoryImpl(
+        accountDao = database.accountDao(),
+        credentialStore = credentialStore,
+        apiClient = miyousheApiClient,
+    )
+
+    val playerDataRepository: PlayerDataRepository = MiyoushePlayerDataRepositoryImpl(
+        accountDao = database.accountDao(),
+        playerCacheDao = database.playerCacheDao(),
+        credentialStore = credentialStore,
+        apiClient = miyousheApiClient,
     )
 }
 
