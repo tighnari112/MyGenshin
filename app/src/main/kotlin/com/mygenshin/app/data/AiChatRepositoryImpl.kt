@@ -159,6 +159,7 @@ class AiChatRepositoryImpl(
                         tools = if (useTools) toolDefs else emptyList(),
                         maxOutputTokens = config.maxOutputTokens,
                         supportsReasoning = config.supportsReasoning,
+                        sessionId = sessionId,
                         onTextDelta = { delta ->
                             finalTextBuilder.append(delta)
                             emit(AiStreamEvent.TextDelta(delta))
@@ -177,6 +178,7 @@ class AiChatRepositoryImpl(
                             tools = emptyList(),
                             maxOutputTokens = config.maxOutputTokens,
                             supportsReasoning = config.supportsReasoning,
+                            sessionId = sessionId,
                             onTextDelta = { delta ->
                                 finalTextBuilder.append(delta)
                                 emit(AiStreamEvent.TextDelta(delta))

@@ -74,6 +74,27 @@ class OpenAiModelsParserTest {
     }
 
     @Test
+    fun `buildRequestHeaders includes User-Agent and x-opencode-session for OpenCode Go`() {
+        val opencodeHeaders = OpenAiStreamClient.buildRequestHeaders(
+            baseUrl = "https://opencode.ai/inference/go/openai/v1",
+            apiKey = "oc_sk_test",
+            sessionId = "conv-123",
+        )
+        assertEquals(OpenAiStreamClient.CLIENT_USER_AGENT, opencodeHeaders["User-Agent"])
+        assertEquals("Bearer oc_sk_test", opencodeHeaders["Authorization"])
+        assertEquals("conv-123", opencodeHeaders["x-opencode-session"])
+
+        val deepseekHeaders = OpenAiStreamClient.buildRequestHeaders(
+            baseUrl = "https://api.deepseek.com/v1",
+            apiKey = "sk-ds",
+            sessionId = "conv-123",
+        )
+        assertEquals(OpenAiStreamClient.CLIENT_USER_AGENT, deepseekHeaders["User-Agent"])
+        assertEquals("Bearer sk-ds", deepseekHeaders["Authorization"])
+        assertFalse(deepseekHeaders.containsKey("x-opencode-session"))
+    }
+
+    @Test
     fun `formatTokenCount formats K and M cleanly`() {
         assertEquals("8K", AiModelMetadataCatalog.formatTokenCount(8_192))
         assertEquals("128K", AiModelMetadataCatalog.formatTokenCount(128_000))

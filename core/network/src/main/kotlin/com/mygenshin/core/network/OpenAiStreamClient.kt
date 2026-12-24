@@ -65,9 +65,11 @@ class OpenAiStreamClient(
             .url(endpoint)
             .get()
             .header("Accept", "application/json")
-        if (apiKey.isNotBlank()) {
-            reqBuilder.header("Authorization", "Bearer $apiKey")
-        }
+        buildRequestHeaders(
+            baseUrl = baseUrl,
+            apiKey = apiKey,
+            sessionId = MODEL_DISCOVERY_SESSION_ID,
+        ).forEach { (k, v) -> reqBuilder.header(k, v) }
 
         val call = httpClient.newCall(reqBuilder.build())
         call.execute().use { response ->
@@ -94,6 +96,7 @@ class OpenAiStreamClient(
         tools: List<OpenAiToolDefinition>,
         maxOutputTokens: Int? = null,
         supportsReasoning: Boolean = false,
+        sessionId: String? = null,
         onTextDelta: suspend (String) -> Unit,
     ): OpenAiStreamRoundResult = withContext(Dispatchers.IO) {
         val endpoint = normalizeEndpoint(baseUrl)
@@ -123,9 +126,11 @@ class OpenAiStreamClient(
             .post(bodyObj.toString().toRequestBody(JSON_MEDIA_TYPE))
             .header("Accept", "text/event-stream")
             .header("Content-Type", "application/json")
-        if (apiKey.isNotBlank()) {
-            reqBuilder.header("Authorization", "Bearer $apiKey")
-        }
+        buildRequestHeaders(
+            baseUrl = baseUrl,
+            apiKey = apiKey,
+            sessionId = sessionId,
+        ).forEach { (k, v) -> reqBuilder.header(k, v) }
 
         val call = httpClient.newCall(reqBuilder.build())
         val contentBuilder = StringBuilder()
@@ -236,6 +241,33 @@ class OpenAiStreamClient(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
+        const val CLIENT_USER_AGENT = "MyGenshin/0.1.0"
+        private const val MODEL_DISCOVERY_SESSION_ID = "mygenshin-model-discovery"
+        private const val FALLBACK_SESSION_ID = "mygenshin-default-session"
+
+        fun isOpenCodeEndpoint(baseUrl: String): Boolean {
+            val host = baseUrl.trim()
+                .lowercase()
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .substringBefore('/')
+                .substringBefore(':')
+            return host == "opencode.ai" || host.endsWith(".opencode.ai")
+        }
+
+        fun buildRequestHeaders(
+            baseUrl: String,
+            apiKey: String,
+            sessionId: String? = null,
+        ): Map<String, String> = buildMap {
+            put("User-Agent", CLIENT_USER_AGENT)
+            if (apiKey.isNotBlank()) {
+                put("Authorization", "Bearer ${apiKey.trim()}")
+            }
+            if (isOpenCodeEndpoint(baseUrl)) {
+                put("x-opencode-session", sessionId?.trim()?.takeIf { it.isNotEmpty() } ?: FALLBACK_SESSION_ID)
+            }
+        }
 
         fun normalizeEndpoint(baseUrl: String): String {
             val trimmed = baseUrl.trim().trimEnd('/')
