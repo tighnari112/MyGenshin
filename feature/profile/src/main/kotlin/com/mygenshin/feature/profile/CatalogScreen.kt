@@ -235,7 +235,7 @@ fun CatalogScreen(
                     TextButton(
                         text = "取消",
                         onClick = { onAction(CatalogAction.DismissDialog) },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
                 Box(modifier = Modifier.weight(1f)) {

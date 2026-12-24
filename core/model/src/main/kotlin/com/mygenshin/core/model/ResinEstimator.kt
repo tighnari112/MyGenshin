@@ -73,6 +73,48 @@ object ResinEstimator {
         return "%02d:%02d:%02d".format(hours, minutes, seconds)
     }
 
+    /** Formats remaining time as HH:mm without seconds for resin/expedition displays. */
+    fun formatDurationHourMinute(remainingSeconds: Long): String {
+        val clamped = remainingSeconds.coerceAtLeast(0L)
+        val totalMinutes = (clamped + 59L) / 60L
+        val hours = totalMinutes / 60L
+        val minutes = totalMinutes % 60L
+        return "%02d:%02d".format(hours, minutes)
+    }
+
+    /** Compact Chinese remaining time without seconds, e.g. "2小时18分" / "35分" / "即将完成". */
+    fun formatExpeditionRemaining(remainingSeconds: Long): String {
+        if (remainingSeconds <= 0L) return "可领取"
+        val totalMinutes = (remainingSeconds + 59L) / 60L
+        val hours = totalMinutes / 60L
+        val minutes = totalMinutes % 60L
+        return when {
+            hours > 0L && minutes > 0L -> "${hours}小时${minutes}分"
+            hours > 0L -> "${hours}小时"
+            minutes > 0L -> "${minutes}分钟"
+            else -> "即将完成"
+        }
+    }
+
+    /** Formats the projected wall-clock time when resin reaches max, e.g. "预计 今日 18:45 回满". */
+    fun formatEstimatedFullTime(
+        fullAtMillis: Long,
+        nowMillis: Long,
+        zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    ): String {
+        val nowZdt = java.time.Instant.ofEpochMilli(nowMillis).atZone(zoneId)
+        val fullZdt = java.time.Instant.ofEpochMilli(fullAtMillis).atZone(zoneId)
+        val dayDiff = java.time.temporal.ChronoUnit.DAYS.between(nowZdt.toLocalDate(), fullZdt.toLocalDate())
+        val dayPrefix = when (dayDiff) {
+            0L -> "今日"
+            1L -> "明日"
+            2L -> "后日"
+            else -> "${fullZdt.monthValue}月${fullZdt.dayOfMonth}日"
+        }
+        val clock = "%02d:%02d".format(fullZdt.hour, fullZdt.minute)
+        return "预计 $dayPrefix $clock 回满"
+    }
+
     fun formatSyncedAgo(elapsedSeconds: Long): String = when {
         elapsedSeconds < 60L -> "刚刚同步"
         elapsedSeconds < 3600L -> "${elapsedSeconds / 60L} 分钟前同步"

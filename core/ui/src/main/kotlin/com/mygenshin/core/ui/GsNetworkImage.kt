@@ -1,5 +1,6 @@
 package com.mygenshin.core.ui
 
+import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -12,7 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 
@@ -26,6 +29,22 @@ fun gsIconUrl(icon: String): String {
         return "${GS_ICON_CDN_BASE}reliquary/$clean.png"
     }
     return "$GS_ICON_CDN_BASE$clean.png"
+}
+
+fun gsPreloadIcons(context: Context, icons: Collection<String>) {
+    val imageLoader = SingletonImageLoader.get(context)
+    icons.asSequence()
+        .map { gsIconUrl(it) }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .forEach { url ->
+            val request = ImageRequest.Builder(context)
+                .data(url)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .build()
+            imageLoader.enqueue(request)
+        }
 }
 
 @Composable
@@ -53,7 +72,9 @@ fun GsNetworkImage(
     val request = remember(url, context) {
         ImageRequest.Builder(context)
             .data(url)
-            .crossfade(true)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .crossfade(160)
             .build()
     }
 

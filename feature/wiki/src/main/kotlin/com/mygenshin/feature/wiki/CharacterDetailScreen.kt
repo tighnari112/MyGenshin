@@ -504,7 +504,7 @@ private fun CharacterTalentCard(
                 TextButton(
                     text = if (expanded) "收起倍率" else "展开倍率",
                     onClick = { onAction(CharacterDetailAction.ToggleTalentExpanded(talent.key)) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = ButtonDefaults.textButtonColors(),
                 )
             }
         }
@@ -732,8 +732,9 @@ private fun LazyListScope.characterMaterialItems(
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "选择当前与目标等级、天赋等级，预览所需材料并保存到养成计划。",
+                text = "自定义当前与目标等级，自动统计所需材料",
                 modifier = Modifier.fillMaxWidth(),
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -799,29 +800,25 @@ private fun LazyListScope.characterOwnedProgressionItems(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
-            Box(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                TextButton(
-                    text = "按当前等级加入养成计划",
-                    onClick = { onAction(CharacterDetailAction.OpenPlanSheetFromOwned) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
                     text = "导出练度卡",
                     onClick = onOpenShareSheet,
+                    colors = ButtonDefaults.textButtonColors(),
+                )
+                TextButton(
+                    text = "加入养成计划",
+                    onClick = { onAction(CharacterDetailAction.OpenPlanSheetFromOwned) },
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "将以当前 Lv.${owned.level} 与已同步的技能等级预填养成计划。",
+                text = "将按当前 Lv.${owned.level} 与已同步天赋预填计划",
                 modifier = Modifier.fillMaxWidth(),
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -1263,7 +1260,7 @@ private fun CharacterPlanSheet(
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(

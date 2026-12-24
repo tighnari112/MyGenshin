@@ -350,16 +350,21 @@ private fun CompareBar(
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
-            TextButton(
-                text = "取消",
-                onClick = { onAction(WikiAction.ExitCompareMode) },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
-            TextButton(
-                text = "对比 ($count/$MAX_COMPARE_SELECTION)",
-                onClick = { onAction(WikiAction.OpenCompareSheet) },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = { onAction(WikiAction.ExitCompareMode) },
+                    colors = ButtonDefaults.textButtonColors(),
+                )
+                TextButton(
+                    text = "对比 ($count/$MAX_COMPARE_SELECTION)",
+                    onClick = { onAction(WikiAction.OpenCompareSheet) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
         }
     }
 }
@@ -905,13 +910,13 @@ private fun WikiFilterSheet(
             Spacer(modifier = Modifier.height(16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
                     text = "重置",
                     onClick = { onAction(WikiAction.ResetFilters) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = ButtonDefaults.textButtonColors(),
                 )
                 TextButton(
                     text = "完成",
@@ -1005,7 +1010,7 @@ private fun WikiCompareSheet(
                 TextButton(
                     text = "关闭",
                     onClick = { onAction(WikiAction.DismissCompareSheet) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = ButtonDefaults.textButtonColors(),
                 )
             }
         }
@@ -1243,7 +1248,7 @@ private fun ArtifactDetailSheet(
                     TextButton(
                         text = "关闭",
                         onClick = { onAction(WikiAction.DismissArtifactSheet) },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
             }
@@ -1348,7 +1353,7 @@ private fun MaterialDetailSheet(
                     TextButton(
                         text = "关闭",
                         onClick = { onAction(WikiAction.DismissMaterialSheet) },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
             }

@@ -1,6 +1,7 @@
 package com.mygenshin.app
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -99,6 +100,18 @@ fun AppNavHost(
             slideOutHorizontally(
                 targetOffsetX = { fullWidth -> fullWidth },
                 animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+            )
+        },
+        predictivePopEnterTransition = { _ ->
+            slideInHorizontally(
+                initialOffsetX = { fullWidth -> -fullWidth / 4 },
+                animationSpec = tween(durationMillis = 320, easing = LinearEasing),
+            )
+        },
+        predictivePopExitTransition = { _ ->
+            slideOutHorizontally(
+                targetOffsetX = { fullWidth -> fullWidth },
+                animationSpec = tween(durationMillis = 320, easing = LinearEasing),
             )
         },
     ) {

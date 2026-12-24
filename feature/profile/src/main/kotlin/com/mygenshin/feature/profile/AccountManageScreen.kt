@@ -134,7 +134,7 @@ fun AccountManageScreen(
                     TextButton(
                         text = "取消",
                         onClick = { onAction(AccountManageAction.DismissRemove) },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
                 Box(modifier = Modifier.weight(1f)) {

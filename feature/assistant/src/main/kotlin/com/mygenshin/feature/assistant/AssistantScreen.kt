@@ -1,22 +1,37 @@
 package com.mygenshin.feature.assistant
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mygenshin.core.designsystem.effect.gsBackdropSource
+import com.mygenshin.core.designsystem.effect.gsProgressiveTopBarBlur
+import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.model.AiChatMessage
@@ -105,91 +120,125 @@ fun AssistantScreen(
         }
     }
 
+    val topBackdrop = rememberGsBackdrop()
+    val density = LocalDensity.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val compactTopInset = (statusBarTop - 6.dp).coerceAtLeast(0.dp)
+    var expandedTopBarHeightPx by remember { mutableIntStateOf(0) }
+    val topContentPadding = if (expandedTopBarHeightPx > 0) {
+        with(density) { expandedTopBarHeightPx.toDp() }
+    } else {
+        compactTopInset + 104.dp
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colorScheme.surface),
     ) {
-        TopAppBar(
-            title = "助手",
-            largeTitle = "助手",
-            subtitle = state.activeConfig?.let { "${it.name} · ${it.model}" } ?: "未配置模型",
-            expandable = true,
-            color = colorScheme.surface,
-            actions = {
-                GsActionIcon(
-                    symbol = GsIcons.Add,
-                    contentDescription = "历史会话与新建对话",
-                    onClick = { onAction(AssistantAction.OpenHistorySheet) },
-                )
-                GsActionIcon(
-                    symbol = GsIcons.Bookmark,
-                    contentDescription = "配队收藏",
-                    onClick = { onAction(AssistantAction.OpenSavedTeamsSheet) },
-                )
-                GsActionIcon(
-                    symbol = GsIcons.Settings,
-                    contentDescription = "AI 设置",
-                    onClick = onOpenAiSettings,
-                )
-            },
-            scrollBehavior = scrollBehavior,
-        )
-        LazyColumn(
-            state = listState,
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(top = spacing.sm, bottom = spacing.lg),
+                .fillMaxWidth(),
         ) {
-            if (state.activeConfig == null) {
-                item(key = "ai_config_banner") {
-                    AiConfigBanner(onOpenAiSettings = onOpenAiSettings)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .gsBackdropSource(topBackdrop)
+                    .background(colorScheme.surface)
+                    .overScrollVertical()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    top = topContentPadding + spacing.xs,
+                    bottom = spacing.lg,
+                ),
+            ) {
+                if (state.activeConfig == null) {
+                    item(key = "ai_config_banner") {
+                        AiConfigBanner(onOpenAiSettings = onOpenAiSettings)
+                    }
+                }
+                if (showEmptyState) {
+                    item(key = "quick_scenarios") {
+                        QuickScenarioGrid(onAction = onAction)
+                    }
+                }
+                items(
+                    items = state.messages,
+                    key = { message -> message.id },
+                ) { message ->
+                    when (message.role) {
+                        AiMessageRole.USER -> UserMessageBubble(message = message)
+                        AiMessageRole.ASSISTANT -> AssistantMessageCard(
+                            message = message,
+                            wikiCharacters = state.wikiCharacters,
+                            savedTeamKeys = state.savedTeamKeys,
+                            onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
+                            onRegenerate = { onAction(AssistantAction.Regenerate) },
+                            onOpenCharacterDetail = onOpenCharacterDetail,
+                        )
+                        AiMessageRole.SYSTEM -> Unit
+                    }
+                }
+                if (state.isStreaming) {
+                    item(key = "streaming_message") {
+                        StreamingMessageCard(
+                            content = state.streamingText,
+                            traces = state.streamingTraces,
+                            wikiCharacters = state.wikiCharacters,
+                            savedTeamKeys = state.savedTeamKeys,
+                            onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
+                            onOpenCharacterDetail = onOpenCharacterDetail,
+                        )
+                    }
+                }
+                if (errorMessage != null) {
+                    item(key = "assistant_error") {
+                        AssistantErrorCard(
+                            message = errorMessage,
+                            onDismiss = { onAction(AssistantAction.DismissError) },
+                        )
+                    }
                 }
             }
-            if (showEmptyState) {
-                item(key = "quick_scenarios") {
-                    QuickScenarioGrid(onAction = onAction)
-                }
-            }
-            items(
-                items = state.messages,
-                key = { message -> message.id },
-            ) { message ->
-                when (message.role) {
-                    AiMessageRole.USER -> UserMessageBubble(message = message)
-                    AiMessageRole.ASSISTANT -> AssistantMessageCard(
-                        message = message,
-                        wikiCharacters = state.wikiCharacters,
-                        savedTeamKeys = state.savedTeamKeys,
-                        onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
-                        onRegenerate = { onAction(AssistantAction.Regenerate) },
-                        onOpenCharacterDetail = onOpenCharacterDetail,
-                    )
-                    AiMessageRole.SYSTEM -> Unit
-                }
-            }
-            if (state.isStreaming) {
-                item(key = "streaming_message") {
-                    StreamingMessageCard(
-                        content = state.streamingText,
-                        traces = state.streamingTraces,
-                        wikiCharacters = state.wikiCharacters,
-                        savedTeamKeys = state.savedTeamKeys,
-                        onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
-                        onOpenCharacterDetail = onOpenCharacterDetail,
-                    )
-                }
-            }
-            if (errorMessage != null) {
-                item(key = "assistant_error") {
-                    AssistantErrorCard(
-                        message = errorMessage,
-                        onDismiss = { onAction(AssistantAction.DismissError) },
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .gsProgressiveTopBarBlur(topBackdrop)
+                    .onSizeChanged { size ->
+                        if (size.height > expandedTopBarHeightPx) {
+                            expandedTopBarHeightPx = size.height
+                        }
+                    }
+                    .padding(top = compactTopInset),
+            ) {
+                TopAppBar(
+                    title = "助手",
+                    largeTitle = "助手",
+                    subtitle = state.activeConfig?.let { "${it.name} · ${it.model}" } ?: "未配置模型",
+                    color = Color.Transparent,
+                    actions = {
+                        GsActionIcon(
+                            symbol = GsIcons.Add,
+                            contentDescription = "历史会话与新建对话",
+                            onClick = { onAction(AssistantAction.OpenHistorySheet) },
+                        )
+                        GsActionIcon(
+                            symbol = GsIcons.Bookmark,
+                            contentDescription = "配队收藏",
+                            onClick = { onAction(AssistantAction.OpenSavedTeamsSheet) },
+                        )
+                        GsActionIcon(
+                            symbol = GsIcons.Settings,
+                            contentDescription = "AI 设置",
+                            onClick = onOpenAiSettings,
+                        )
+                    },
+                    scrollBehavior = scrollBehavior,
+                    defaultWindowInsetsPadding = false,
+                )
             }
         }
         AssistantInputBar(

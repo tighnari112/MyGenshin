@@ -507,13 +507,13 @@ private fun WeaponPlanSheet(
                 Spacer(modifier = Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
                         text = "取消",
                         onClick = { onAction(WeaponDetailAction.DismissPlanSheet) },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        colors = ButtonDefaults.textButtonColors(),
                     )
                     TextButton(
                         text = if (state.planSaving) "保存中…" else "保存到养成计划",

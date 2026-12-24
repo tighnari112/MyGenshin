@@ -354,11 +354,18 @@ private fun LiveNoteResinCard(
     var nowMillis by remember(note) { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(note) {
         while (true) {
-            delay(1_000L)
+            delay(15_000L)
             nowMillis = System.currentTimeMillis()
         }
     }
     val live = remember(note, nowMillis) { ResinEstimator.estimate(note, nowMillis) }
+    val fullClockText = remember(live.isResinFull, live.estimatedFullAtMillis, nowMillis) {
+        if (live.isResinFull) {
+            "树脂已满，记得及时消耗"
+        } else {
+            ResinEstimator.formatEstimatedFullTime(live.estimatedFullAtMillis, nowMillis)
+        }
+    }
     GsCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -367,35 +374,43 @@ private fun LiveNoteResinCard(
             GsResinRing(
                 current = live.currentResin,
                 max = live.maxResin,
-                size = 104.dp,
+                size = 96.dp,
             )
             Spacer(Modifier.width(spacing.lg))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "原粹树脂",
-                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(spacing.xs))
-                if (live.isResinFull) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                     Text(
-                        text = "已回满",
-                        style = GsTheme.typography.numberTitle,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                } else {
-                    Text(
-                        text = ResinEstimator.formatDurationClock(live.remainingResinSeconds),
-                        style = GsTheme.typography.numberTitle,
+                        text = "原粹树脂",
+                        style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
                         color = MiuixTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
+                    Text(
+                        text = if (live.isResinFull) {
+                            "已回满"
+                        } else {
+                            ResinEstimator.formatDurationHourMinute(live.remainingResinSeconds)
+                        },
+                        style = GsTheme.typography.numberTitle,
+                        color = if (live.isResinFull) {
+                            MiuixTheme.colorScheme.primary
+                        } else {
+                            MiuixTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                    )
                 }
-                Spacer(Modifier.height(spacing.xxs))
+                Spacer(Modifier.height(spacing.xs))
                 Text(
-                    text = live.resinRecoverySummary,
+                    text = fullClockText,
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(spacing.xxs))
                 Text(
@@ -414,7 +429,7 @@ private fun LiveNoteStatGrid(note: DailyNote) {
     var nowMillis by remember(note) { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(note) {
         while (true) {
-            delay(1_000L)
+            delay(15_000L)
             nowMillis = System.currentTimeMillis()
         }
     }
@@ -517,11 +532,24 @@ private fun LiveNoteExpeditionCard(note: DailyNote) {
     var nowMillis by remember(note) { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(note) {
         while (true) {
-            delay(1_000L)
+            delay(15_000L)
             nowMillis = System.currentTimeMillis()
         }
     }
     val elapsedSeconds = ((nowMillis - note.fetchedAtMillis) / 1_000L).coerceAtLeast(0L)
+    val partitioned = remember(note.expeditions, elapsedSeconds) {
+        val ongoing = mutableListOf<Pair<ExpeditionInfo, Long>>()
+        val finished = mutableListOf<ExpeditionInfo>()
+        note.expeditions.forEach { exp ->
+            val rem = (exp.remainedTimeSeconds - elapsedSeconds).coerceAtLeast(0L)
+            if (exp.status.equals("Finished", ignoreCase = true) || rem == 0L) {
+                finished += exp
+            } else {
+                ongoing += exp to rem
+            }
+        }
+        ongoing to finished
+    }
     GsCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -539,7 +567,7 @@ private fun LiveNoteExpeditionCard(note: DailyNote) {
                 color = MiuixTheme.colorScheme.onSurface,
             )
         }
-        Spacer(Modifier.height(spacing.sm))
+        Spacer(Modifier.height(spacing.md))
         if (note.expeditions.isEmpty()) {
             Text(
                 text = "暂无探索派遣",
@@ -547,28 +575,84 @@ private fun LiveNoteExpeditionCard(note: DailyNote) {
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         } else {
-            note.expeditions.forEach { expedition ->
-                LiveNoteExpeditionRow(
-                    expedition = expedition,
-                    elapsedSeconds = elapsedSeconds,
-                )
+            val (ongoing, finished) = partitioned
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    Text(
+                        text = "进行中 (${ongoing.size})",
+                        style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    if (ongoing.isEmpty()) {
+                        Text(
+                            text = "全部完成",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(vertical = 6.dp),
+                        )
+                    } else {
+                        ongoing.forEach { (exp, remaining) ->
+                            LiveNoteExpeditionCompactRow(
+                                expedition = exp,
+                                statusText = ResinEstimator.formatExpeditionRemaining(remaining),
+                                highlighted = false,
+                            )
+                        }
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    Text(
+                        text = "已完成 (${finished.size})",
+                        style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    if (finished.isEmpty()) {
+                        Text(
+                            text = "暂无",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.padding(vertical = 6.dp),
+                        )
+                    } else {
+                        finished.forEach { exp ->
+                            LiveNoteExpeditionCompactRow(
+                                expedition = exp,
+                                statusText = "可领取",
+                                highlighted = true,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun LiveNoteExpeditionRow(
+private fun LiveNoteExpeditionCompactRow(
     expedition: ExpeditionInfo,
-    elapsedSeconds: Long,
+    statusText: String,
+    highlighted: Boolean,
 ) {
     val spacing = GsTheme.spacing
-    val remainingSeconds = (expedition.remainedTimeSeconds - elapsedSeconds).coerceAtLeast(0L)
-    val isFinished = expedition.status.equals("Finished", ignoreCase = true) || remainingSeconds == 0L
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = spacing.xs),
+            .squircleBackground(
+                color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                cornerRadius = GsTheme.shapes.cardInner,
+            )
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GsAvatar(
@@ -591,11 +675,21 @@ private fun LiveNoteExpeditionRow(
                 )
             },
         )
-        Spacer(Modifier.width(spacing.md))
+        Spacer(Modifier.width(spacing.sm))
         Text(
-            text = if (isFinished) "已完成" else "剩余 ${ResinEstimator.formatDurationClock(remainingSeconds)}",
-            style = GsTheme.typography.numberBody,
-            color = if (isFinished) MiuixTheme.colorScheme.onSurfaceVariantSummary else MiuixTheme.colorScheme.onSurface,
+            text = statusText,
+            style = if (highlighted) {
+                MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium)
+            } else {
+                GsTheme.typography.numberBody
+            },
+            color = if (highlighted) {
+                MiuixTheme.colorScheme.primary
+            } else {
+                MiuixTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
     }

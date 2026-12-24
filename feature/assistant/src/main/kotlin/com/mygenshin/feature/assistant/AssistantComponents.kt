@@ -74,10 +74,11 @@ internal fun AiConfigBanner(onOpenAiSettings: () -> Unit) {
         )
         Spacer(Modifier.height(GsTheme.spacing.xxs))
         Text(
-            text = "在「我的 → AI 服务商配置」填入自己的 API Key 后即可开始对话，Key 仅加密保存在本机。",
+            text = "前往「我的 → AI 服务商配置」填入 API Key 即可使用（本机加密存储）。",
             style = MiuixTheme.textStyles.body2,
             color = colorScheme.onSurfaceVariantSummary,
         )
+        Spacer(Modifier.height(GsTheme.spacing.md))
         Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.CenterEnd,
@@ -218,10 +219,10 @@ internal fun AssistantMessageCard(
                 onOpenCharacterDetail = onOpenCharacterDetail,
             )
         }
-        Spacer(Modifier.height(spacing.xxs))
+        Spacer(Modifier.height(spacing.md))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(
@@ -230,7 +231,7 @@ internal fun AssistantMessageCard(
                     clipboardManager.setText(AnnotatedString(message.content))
                     copied = true
                 },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                colors = ButtonDefaults.textButtonColors(),
             )
             TextButton(
                 text = "重新生成",
@@ -445,16 +446,16 @@ private fun TeamSuggestionSection(
             )
         }
 
-        Spacer(Modifier.height(spacing.xs))
+        Spacer(Modifier.height(spacing.md))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(
                 text = if (saved) "已收藏" else "收藏配队",
                 onClick = { if (!saved) onSave() },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                colors = if (saved) ButtonDefaults.textButtonColors() else ButtonDefaults.textButtonColorsPrimary(),
             )
         }
     }

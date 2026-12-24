@@ -50,5 +50,15 @@ class ResinEstimatorTest {
         assertTrue(est.isResinFull)
         assertEquals("刚刚同步", est.syncedAgoText)
         assertEquals("03:12:05", ResinEstimator.formatDurationClock(3 * 3600 + 12 * 60 + 5))
+        assertEquals("03:13", ResinEstimator.formatDurationHourMinute(3 * 3600 + 12 * 60 + 5))
+        assertEquals("2小时18分", ResinEstimator.formatExpeditionRemaining(2 * 3600 + 18 * 60))
+        assertEquals("可领取", ResinEstimator.formatExpeditionRemaining(0L))
+
+        val zone = java.time.ZoneId.of("Asia/Shanghai")
+        val base = java.time.ZonedDateTime.of(2026, 12, 24, 15, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val sameDay = base + 3L * 3600_000L + 20L * 60_000L
+        val nextDay = base + 12L * 3600_000L
+        assertEquals("预计 今日 18:20 回满", ResinEstimator.formatEstimatedFullTime(sameDay, base, zone))
+        assertEquals("预计 明日 03:00 回满", ResinEstimator.formatEstimatedFullTime(nextDay, base, zone))
     }
 }

@@ -638,13 +638,13 @@ private fun BoxFilterSheet(
             Spacer(Modifier.height(16.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
                     text = "重置",
                     onClick = { onAction(BoxAction.ResetFilters) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = ButtonDefaults.textButtonColors(),
                 )
                 TextButton(
                     text = "完成",

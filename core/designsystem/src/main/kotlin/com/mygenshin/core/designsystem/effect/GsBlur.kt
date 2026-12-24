@@ -7,12 +7,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import com.mygenshin.core.designsystem.theme.GsTheme
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -56,6 +60,27 @@ fun Modifier.gsFrostedSurface(backdrop: GsBackdrop, shape: Shape): Modifier {
     }
 }
 
+@Composable
+fun Modifier.gsProgressiveTopBarBlur(backdrop: GsBackdrop): Modifier {
+    val effects = GsTheme.effects
+    val layer = backdrop.layer
+    val surfaceColor = MiuixTheme.colorScheme.surface
+    val veilBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.0f to surfaceColor.copy(alpha = 0.92f),
+            0.62f to surfaceColor.copy(alpha = 0.72f),
+            0.88f to surfaceColor.copy(alpha = 0.28f),
+            1.0f to surfaceColor.copy(alpha = 0.0f),
+        ),
+    )
+    return if (effects.blurEnabled && layer != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        this.then(Api33Blur.progressiveTop(Modifier, layer))
+            .background(veilBrush)
+    } else {
+        this.background(veilBrush)
+    }
+}
+
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal object Api33Blur {
     @Composable
@@ -69,6 +94,16 @@ internal object Api33Blur {
             backdrop = l as LayerBackdrop,
             shape = shape,
             blurRadius = 28f,
+            noiseCoefficient = 0f,
+            colors = BlurColors(),
+        )
+
+    fun progressiveTop(m: Modifier, l: Any): Modifier =
+        m.progressiveTextureBlur(
+            backdrop = l as LayerBackdrop,
+            shape = RectangleShape,
+            blurRadius = 24f,
+            gradient = ProgressiveBlur.Top,
             noiseCoefficient = 0f,
             colors = BlurColors(),
         )

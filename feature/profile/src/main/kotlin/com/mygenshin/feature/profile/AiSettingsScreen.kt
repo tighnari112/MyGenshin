@@ -154,7 +154,7 @@ fun AiSettingsScreen(
                     TextButton(
                         text = "取消",
                         onClick = { onAction(AiSettingsAction.DismissDelete) },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
                 Box(modifier = Modifier.weight(1f)) {
@@ -262,10 +262,10 @@ private fun AiProviderConfigCard(
                 text = "API Key ${if (config.hasApiKey) "已保存" else "未填写"}",
             )
         }
-        Spacer(Modifier.height(spacing.xs))
+        Spacer(Modifier.height(spacing.md))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!isActive) {
@@ -278,12 +278,12 @@ private fun AiProviderConfigCard(
             TextButton(
                 text = "编辑",
                 onClick = { onAction(AiSettingsAction.OpenEdit(config)) },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                colors = ButtonDefaults.textButtonColors(),
             )
             TextButton(
                 text = "删除",
                 onClick = { onAction(AiSettingsAction.RequestDelete(config)) },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                colors = ButtonDefaults.textButtonColors(),
             )
         }
     }
@@ -422,6 +422,7 @@ private fun AiProviderEditorSheet(
                     PasswordVisualTransformation()
                 },
             )
+            Spacer(Modifier.height(spacing.sm))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -429,7 +430,7 @@ private fun AiProviderEditorSheet(
                 TextButton(
                     text = if (form.showApiKey) "隐藏 Key" else "显示 Key",
                     onClick = { onAction(AiSettingsAction.ToggleApiKeyVisibility) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = ButtonDefaults.textButtonColors(),
                 )
             }
             if (editing && state.editingHasExistingApiKey) {
@@ -473,13 +474,13 @@ private fun AiProviderEditorSheet(
             Spacer(Modifier.height(spacing.lg))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
                     text = "取消",
                     onClick = { onAction(AiSettingsAction.DismissEditor) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = ButtonDefaults.textButtonColors(),
                 )
                 TextButton(
                     text = if (state.isSaving) "保存中…" else "保存",

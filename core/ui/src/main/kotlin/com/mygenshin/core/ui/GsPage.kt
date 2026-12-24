@@ -1,22 +1,36 @@
 package com.mygenshin.core.ui
 
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.mygenshin.core.designsystem.effect.gsBackdropSource
+import com.mygenshin.core.designsystem.effect.gsProgressiveTopBarBlur
+import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.GsThemeConfig
-import com.mygenshin.core.designsystem.theme.GsThemeMode
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -41,30 +55,57 @@ fun GsPage(
 ) {
     val spacing = GsTheme.spacing
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
-    Column(modifier = Modifier.fillMaxSize().then(modifier)) {
-        TopAppBar(
-            title = title,
-            largeTitle = title,
-            subtitle = subtitle,
-            expandable = true,
-            color = MiuixTheme.colorScheme.surface,
-            navigationIcon = navigationIcon,
-            actions = actions,
-            scrollBehavior = scrollBehavior,
-        )
+    val topBackdrop = rememberGsBackdrop()
+    val density = LocalDensity.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // Trim excess whitespace between status bar and TopAppBar while never overlapping system icons
+    val compactTopInset = (statusBarTop - 6.dp).coerceAtLeast(0.dp)
+    var expandedTopBarHeightPx by remember { mutableIntStateOf(0) }
+    val topContentPadding = if (expandedTopBarHeightPx > 0) {
+        with(density) { expandedTopBarHeightPx.toDp() }
+    } else {
+        compactTopInset + 104.dp
+    }
+
+    Box(modifier = Modifier.fillMaxSize().then(modifier)) {
         LazyColumn(
             modifier = Modifier
-                .fillMaxHeight()
+                .fillMaxSize()
+                .gsBackdropSource(topBackdrop)
+                .background(MiuixTheme.colorScheme.surface)
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
                 start = 0.dp,
-                top = spacing.sm,
+                top = topContentPadding + spacing.xs,
                 end = 0.dp,
                 bottom = contentPadding.calculateBottomPadding() + spacing.xl,
             ),
             content = content,
         )
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .gsProgressiveTopBarBlur(topBackdrop)
+                .onSizeChanged { size ->
+                    if (size.height > expandedTopBarHeightPx) {
+                        expandedTopBarHeightPx = size.height
+                    }
+                }
+                .padding(top = compactTopInset),
+        ) {
+            TopAppBar(
+                title = title,
+                largeTitle = title,
+                subtitle = subtitle,
+                color = Color.Transparent,
+                navigationIcon = navigationIcon,
+                actions = actions,
+                scrollBehavior = scrollBehavior,
+                defaultWindowInsetsPadding = false,
+            )
+        }
     }
 }
 
@@ -100,7 +141,7 @@ private fun GsPagePreviewContent() {
                 )
                 Spacer(Modifier.height(GsTheme.spacing.sm))
                 Text(
-                    text = "大标题可折叠，列表可滚动。",
+                    text = "大标题可折叠，顶栏渐进式模糊。",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

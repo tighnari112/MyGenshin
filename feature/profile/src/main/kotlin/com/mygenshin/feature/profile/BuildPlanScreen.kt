@@ -174,7 +174,7 @@ fun BuildPlanScreen(
                     TextButton(
                         text = "取消",
                         onClick = { onAction(BuildPlanAction.DismissDelete) },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
                 Box(modifier = Modifier.weight(1f)) {
