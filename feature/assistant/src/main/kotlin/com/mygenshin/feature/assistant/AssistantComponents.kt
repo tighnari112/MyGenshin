@@ -1,0 +1,1078 @@
+package com.mygenshin.feature.assistant
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.mygenshin.core.designsystem.icon.GsIcons
+import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.model.AiChatMessage
+import com.mygenshin.core.model.AiChatSession
+import com.mygenshin.core.model.AiContextChip
+import com.mygenshin.core.model.AiMessageSegment
+import com.mygenshin.core.model.AiTeamCardParser
+import com.mygenshin.core.model.AiTeamMemberSuggestion
+import com.mygenshin.core.model.AiTeamSuggestion
+import com.mygenshin.core.model.AiToolCallTrace
+import com.mygenshin.core.model.SavedTeamPlan
+import com.mygenshin.core.model.WikiCharacter
+import com.mygenshin.core.ui.GsAvatar
+import com.mygenshin.core.ui.GsAvatarSize
+import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsNetworkImage
+import com.mygenshin.core.ui.GsSectionHeader
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+internal fun AiConfigBanner(onOpenAiSettings: () -> Unit) {
+    val colorScheme = MiuixTheme.colorScheme
+    GsCard {
+        Text(
+            text = "尚未配置 AI 服务商",
+            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+            color = colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(GsTheme.spacing.xxs))
+        Text(
+            text = "在「我的 → AI 服务商配置」填入自己的 API Key 后即可开始对话，Key 仅加密保存在本机。",
+            style = MiuixTheme.textStyles.body2,
+            color = colorScheme.onSurfaceVariantSummary,
+        )
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            TextButton(
+                text = "去配置 AI 服务商",
+                onClick = onOpenAiSettings,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun QuickScenarioGrid(onAction: (AssistantAction) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        GsSectionHeader(title = "快捷场景")
+        AssistantScenario.entries.chunked(2).forEach { rowScenarios ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+            ) {
+                rowScenarios.forEach { scenario ->
+                    ScenarioCard(
+                        scenario = scenario,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onAction(AssistantAction.ApplyScenario(scenario)) },
+                    )
+                }
+                if (rowScenarios.size == 1) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScenarioCard(
+    scenario: AssistantScenario,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    GsCard(modifier = modifier, onClick = onClick) {
+        Text(
+            text = scenario.title,
+            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+            color = colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(GsTheme.spacing.xxs))
+        Text(
+            text = scenario.description,
+            style = MiuixTheme.textStyles.body2,
+            color = colorScheme.onSurfaceVariantSummary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+internal fun UserMessageBubble(message: AiChatMessage) {
+    val colorScheme = MiuixTheme.colorScheme
+    val shapes = GsTheme.shapes
+    val spacing = GsTheme.spacing
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.pageHorizontal)
+            .padding(bottom = spacing.cardGap),
+        horizontalArrangement = Arrangement.End,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(0.86f),
+            horizontalAlignment = Alignment.End,
+        ) {
+            if (message.contextLabels.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.padding(bottom = spacing.xxs + 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    message.contextLabels.forEach { label ->
+                        LabelPill(
+                            text = label,
+                            container = colorScheme.surfaceContainerHigh,
+                            content = colorScheme.onSurfaceContainer,
+                        )
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .squircleBackground(colorScheme.primaryContainer, shapes.cardInner)
+                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+            ) {
+                Text(
+                    text = message.content,
+                    style = MiuixTheme.textStyles.body1,
+                    color = colorScheme.onPrimaryContainer,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AssistantMessageCard(
+    message: AiChatMessage,
+    wikiCharacters: List<WikiCharacter>,
+    savedTeamKeys: Set<String>,
+    onSaveTeam: (AiTeamSuggestion) -> Unit,
+    onRegenerate: () -> Unit,
+    onOpenCharacterDetail: (String) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+    val clipboardManager = LocalClipboardManager.current
+    var copied by remember(message.id) { mutableStateOf(false) }
+
+    val segments = remember(message.content, wikiCharacters) {
+        AiTeamCardParser.parseSegments(message.content, wikiCharacters, isStreaming = false)
+    }
+
+    GsCard {
+        if (message.toolTraces.isNotEmpty()) {
+            CollapsibleToolSteps(traces = message.toolTraces, stateKey = message.id)
+            Spacer(Modifier.height(spacing.sm))
+        }
+        if (segments.isNotEmpty()) {
+            AssistantSegments(
+                segments = segments,
+                savedTeamKeys = savedTeamKeys,
+                onSaveTeam = onSaveTeam,
+                onOpenCharacterDetail = onOpenCharacterDetail,
+            )
+        }
+        Spacer(Modifier.height(spacing.xxs))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                text = if (copied) "已复制" else "复制",
+                onClick = {
+                    clipboardManager.setText(AnnotatedString(message.content))
+                    copied = true
+                },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+            TextButton(
+                text = "重新生成",
+                onClick = onRegenerate,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun StreamingMessageCard(
+    content: String,
+    traces: List<AiToolCallTrace>,
+    wikiCharacters: List<WikiCharacter>,
+    savedTeamKeys: Set<String>,
+    onSaveTeam: (AiTeamSuggestion) -> Unit,
+    onOpenCharacterDetail: (String) -> Unit,
+) {
+    val spacing = GsTheme.spacing
+    val segments = remember(content, wikiCharacters) {
+        AiTeamCardParser.parseSegments(content, wikiCharacters, isStreaming = true)
+    }
+    GsCard {
+        if (traces.isNotEmpty()) {
+            CollapsibleToolSteps(traces = traces, stateKey = "streaming")
+            Spacer(Modifier.height(spacing.sm))
+        }
+        if (segments.isEmpty()) {
+            Text(
+                text = "正在思考…",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(spacing.xs))
+            InfiniteProgressIndicator(Modifier.fillMaxWidth())
+        } else {
+            AssistantSegments(
+                segments = segments,
+                savedTeamKeys = savedTeamKeys,
+                onSaveTeam = onSaveTeam,
+                onOpenCharacterDetail = onOpenCharacterDetail,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantSegments(
+    segments: List<AiMessageSegment>,
+    savedTeamKeys: Set<String>,
+    onSaveTeam: (AiTeamSuggestion) -> Unit,
+    onOpenCharacterDetail: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(GsTheme.spacing.sm),
+    ) {
+        segments.forEach { segment ->
+            when (segment) {
+                is AiMessageSegment.Text -> {
+                    val cleaned = remember(segment.markdown) {
+                        cleanAssistantMarkdown(segment.markdown)
+                    }
+                    if (cleaned.isNotBlank()) {
+                        Text(
+                            text = cleaned,
+                            style = MiuixTheme.textStyles.body1,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+
+                AiMessageSegment.TeamCardLoading -> TeamCardLoadingPlaceholder()
+
+                is AiMessageSegment.TeamCard -> {
+                    val suggestion = segment.suggestion
+                    val key = remember(suggestion.title, suggestion.members) {
+                        teamPlanKey(suggestion.title, suggestion.members.map { it.name })
+                    }
+                    TeamSuggestionSection(
+                        suggestion = suggestion,
+                        saved = key in savedTeamKeys,
+                        onSave = { onSaveTeam(suggestion) },
+                        onOpenCharacterDetail = onOpenCharacterDetail,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamCardLoadingPlaceholder() {
+    val colorScheme = MiuixTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .padding(GsTheme.spacing.md),
+    ) {
+        Text(
+            text = "正在生成配队方案卡片…",
+            style = MiuixTheme.textStyles.body2,
+            color = colorScheme.onSurfaceVariantSummary,
+        )
+        Spacer(Modifier.height(GsTheme.spacing.sm))
+        InfiniteProgressIndicator(Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun TeamSuggestionSection(
+    suggestion: AiTeamSuggestion,
+    saved: Boolean,
+    onSave: () -> Unit,
+    onOpenCharacterDetail: (String) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+    val shapes = GsTheme.shapes
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = suggestion.title,
+            style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+            color = colorScheme.onSurface,
+        )
+        if (suggestion.subtitle.isNotBlank()) {
+            Spacer(Modifier.height(spacing.xxs))
+            Text(
+                text = suggestion.subtitle,
+                style = MiuixTheme.textStyles.body2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        if (suggestion.tags.isNotEmpty()) {
+            Spacer(Modifier.height(spacing.sm))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                suggestion.tags.take(3).forEach { tag ->
+                    LabelPill(
+                        text = tag,
+                        container = colorScheme.surfaceContainerHigh,
+                        content = colorScheme.onSurfaceContainer,
+                    )
+                }
+            }
+        }
+        if (suggestion.hasUnverifiedMembers) {
+            Spacer(Modifier.height(spacing.sm))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .squircleBackground(colorScheme.primaryContainer, shapes.tag)
+                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+            ) {
+                Text(
+                    text = "含图鉴未识别角色，请以游戏实际为准",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.onPrimaryContainer,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(spacing.md))
+        TeamMemberSlots(
+            members = suggestion.members,
+            onOpenCharacterDetail = onOpenCharacterDetail,
+        )
+
+        val memberLines = suggestion.members.mapNotNull { memberSummaryLine(it) }
+        if (memberLines.isNotEmpty()) {
+            Spacer(Modifier.height(spacing.sm))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                memberLines.forEach { line ->
+                    Text(
+                        text = line,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        }
+
+        if (suggestion.rotation.isNotBlank()) {
+            Spacer(Modifier.height(spacing.sm))
+            Text(
+                text = "输出手法",
+                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                color = colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = suggestion.rotation,
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+        }
+
+        if (suggestion.substitutes.isNotBlank()) {
+            Spacer(Modifier.height(spacing.sm))
+            Text(
+                text = "替代方案",
+                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                color = colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = suggestion.substitutes,
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+        }
+
+        Spacer(Modifier.height(spacing.xs))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                text = if (saved) "已收藏" else "收藏配队",
+                onClick = { if (!saved) onSave() },
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TeamMemberSlots(
+    members: List<AiTeamMemberSuggestion>,
+    onOpenCharacterDetail: (String) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+    val shapes = GsTheme.shapes
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        verticalAlignment = Alignment.Top,
+    ) {
+        for (index in 0 until 4) {
+            val member = members.getOrNull(index)
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (member != null) {
+                    TeamMemberSlot(
+                        member = member,
+                        onOpenCharacterDetail = onOpenCharacterDetail,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(GsAvatarSize.Medium.size)
+                            .squircleBorder(
+                                width = 1.dp,
+                                color = colorScheme.outline,
+                                cornerRadius = shapes.avatarMedium,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(GsIcons.Add, weight = SymbolWeights.Regular),
+                            contentDescription = "空槽位",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(spacing.xs))
+                    Text(
+                        text = "空位",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TeamMemberSlot(
+    member: AiTeamMemberSuggestion,
+    onOpenCharacterDetail: (String) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+    val verifiedCharacterId = member.verifiedCharacterId
+    val clickableId = if (member.isVerified && verifiedCharacterId != null) verifiedCharacterId else null
+
+    GsAvatar(
+        name = member.name,
+        rarity = member.rarity,
+        element = member.element,
+        size = GsAvatarSize.Medium,
+        badgeText = if (member.isVerified) null else "未识别",
+        image = if (member.isVerified) {
+            {
+                GsNetworkImage(
+                    icon = member.icon,
+                    contentDescription = member.name,
+                    modifier = Modifier.matchParentSize(),
+                    fallback = {
+                        Text(
+                            text = member.name.take(1),
+                            style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
+                            color = GsTheme.colors.onRarity,
+                            maxLines = 1,
+                        )
+                    },
+                )
+            }
+        } else {
+            null
+        },
+        onClick = clickableId?.let { id -> { onOpenCharacterDetail(id) } },
+    )
+    Spacer(Modifier.height(spacing.xs))
+    Text(
+        text = member.name,
+        modifier = Modifier.fillMaxWidth(),
+        style = MiuixTheme.textStyles.footnote1,
+        color = colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+    )
+    if (member.roleLabel.isNotBlank()) {
+        Text(
+            text = member.roleLabel,
+            modifier = Modifier.fillMaxWidth(),
+            style = MiuixTheme.textStyles.footnote2,
+            color = colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun CollapsibleToolSteps(
+    traces: List<AiToolCallTrace>,
+    stateKey: String,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+    var expanded by rememberSaveable(stateKey) { mutableStateOf(false) }
+    val summary = remember(traces) { toolStepsSummary(traces) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .clickable { expanded = !expanded }
+            .padding(horizontal = spacing.sm + 2.dp, vertical = spacing.sm),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = summary,
+                modifier = Modifier.weight(1f),
+                style = MiuixTheme.textStyles.footnote1,
+                color = colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.size(spacing.sm))
+            Text(
+                text = if (expanded) "收起" else "展开",
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+            )
+        }
+        if (expanded) {
+            Spacer(Modifier.height(spacing.sm))
+            traces.forEachIndexed { index, trace ->
+                if (index > 0) Spacer(Modifier.height(spacing.sm))
+                Text(
+                    text = trace.displayTitle.ifBlank { trace.toolName },
+                    style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                    color = if (trace.isError) colorScheme.error else colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = when {
+                        trace.isRunning -> "正在调用…"
+                        trace.isError && trace.resultSummary.isBlank() -> "调用失败"
+                        trace.resultSummary.isNotBlank() -> trace.resultSummary
+                        else -> "已完成"
+                    },
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = if (trace.isError) colorScheme.error else colorScheme.onSurfaceVariantSummary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AssistantErrorCard(
+    message: String,
+    onDismiss: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    GsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Text(
+                text = message,
+                modifier = Modifier.weight(1f),
+                style = MiuixTheme.textStyles.body2,
+                color = colorScheme.error,
+            )
+            Spacer(Modifier.size(GsTheme.spacing.sm))
+            Text(
+                text = "关闭",
+                modifier = Modifier
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                style = MiuixTheme.textStyles.footnote1,
+                color = colorScheme.primary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AssistantInputBar(
+    state: AssistantUiState,
+    onAction: (AssistantAction) -> Unit,
+    contentPadding: PaddingValues,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colorScheme.surface)
+            .imePadding()
+            .padding(bottom = contentPadding.calculateBottomPadding()),
+    ) {
+        ContextChipRow(state = state, onAction = onAction)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.pageHorizontal, vertical = spacing.sm),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+        ) {
+            TextField(
+                value = state.input,
+                onValueChange = { onAction(AssistantAction.UpdateInput(it)) },
+                modifier = Modifier.weight(1f),
+                label = "问问配队、养成或机制…",
+                useLabelAsPlaceholder = true,
+                singleLine = false,
+                maxLines = 4,
+            )
+            Button(
+                onClick = {
+                    if (state.isStreaming) {
+                        onAction(AssistantAction.Stop)
+                    } else {
+                        onAction(AssistantAction.Send)
+                    }
+                },
+            ) {
+                Text(text = if (state.isStreaming) "停止" else "发送")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContextChipRow(
+    state: AssistantUiState,
+    onAction: (AssistantAction) -> Unit,
+) {
+    val characterChips = state.selectedContextChips.filterIsInstance<AiContextChip.Character>()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = GsTheme.spacing.pageHorizontal),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BaseContextChips.forEach { chip ->
+            val selected = state.selectedContextChips.any {
+                contextChipKey(it) == contextChipKey(chip)
+            }
+            ContextChipPill(
+                label = chip.label,
+                selected = selected,
+                onClick = { onAction(AssistantAction.ToggleContextChip(chip)) },
+            )
+        }
+        characterChips.forEach { chip ->
+            ContextChipPill(
+                label = chip.label,
+                selected = true,
+                onClick = { onAction(AssistantAction.RemoveContextChip(chip)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ContextChipPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val shapes = GsTheme.shapes
+    Box(
+        modifier = Modifier
+            .height(28.dp)
+            .squircleBackground(
+                color = if (selected) colorScheme.primary else colorScheme.surfaceContainer,
+                cornerRadius = shapes.chip,
+            )
+            .squircleBorder(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) colorScheme.primary else colorScheme.outline,
+                cornerRadius = shapes.chip,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote1,
+            color = if (selected) colorScheme.onPrimary else colorScheme.onSurfaceContainer,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun LabelPill(
+    text: String,
+    container: Color,
+    content: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .squircleBackground(container, GsTheme.shapes.tag)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.footnote2,
+            color = content,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+internal fun HistorySheet(
+    state: AssistantUiState,
+    onAction: (AssistantAction) -> Unit,
+) {
+    OverlayBottomSheet(
+        show = state.showHistorySheet,
+        title = "历史会话",
+        onDismissRequest = { onAction(AssistantAction.DismissHistorySheet) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 480.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "共 ${state.sessions.size} 个会话",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                TextButton(
+                    text = "新建对话",
+                    onClick = { onAction(AssistantAction.NewConversation) },
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+            if (state.sessions.isEmpty()) {
+                Text(
+                    text = "暂无历史会话，发送一条消息即可自动保存。",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = GsTheme.spacing.lg),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                state.sessions.forEach { session ->
+                    HistorySessionRow(
+                        session = session,
+                        selected = session.id == state.currentSessionId,
+                        onSelect = { onAction(AssistantAction.SelectSession(session.id)) },
+                        onDelete = { onAction(AssistantAction.DeleteSession(session.id)) },
+                    )
+                    Spacer(Modifier.height(GsTheme.spacing.sm))
+                }
+            }
+            Spacer(Modifier.height(GsTheme.spacing.md))
+        }
+    }
+}
+
+@Composable
+private fun HistorySessionRow(
+    session: AiChatSession,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .squircleBackground(
+                color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainer,
+                cornerRadius = GsTheme.shapes.cardInner,
+            )
+            .clickable(onClick = onSelect)
+            .padding(horizontal = spacing.md, vertical = spacing.sm + 2.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = session.title,
+                modifier = Modifier.weight(1f),
+                style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (selected) {
+                Spacer(Modifier.size(spacing.sm))
+                LabelPill(
+                    text = "当前",
+                    container = colorScheme.primary,
+                    content = colorScheme.onPrimary,
+                )
+            }
+        }
+        if (session.lastMessagePreview.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = session.lastMessagePreview,
+                style = MiuixTheme.textStyles.footnote2,
+                color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariantSummary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.height(spacing.xs))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
+            Text(
+                text = "删除",
+                modifier = Modifier
+                    .clickable(onClick = onDelete)
+                    .padding(horizontal = spacing.sm, vertical = spacing.xs),
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.error,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SavedTeamsSheet(
+    state: AssistantUiState,
+    onAction: (AssistantAction) -> Unit,
+    onOpenCharacterDetail: (String) -> Unit,
+) {
+    OverlayBottomSheet(
+        show = state.showSavedTeamsSheet,
+        title = "配队收藏",
+        onDismissRequest = { onAction(AssistantAction.DismissSavedTeamsSheet) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 480.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            if (state.savedTeams.isEmpty()) {
+                Text(
+                    text = "暂无收藏配队。与 AI 对话生成配队卡片后，点击卡片下方「收藏配队」即可保存到这里。",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = GsTheme.spacing.lg),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                state.savedTeams.forEach { plan ->
+                    SavedTeamRow(
+                        plan = plan,
+                        onDelete = { onAction(AssistantAction.DeleteSavedTeam(plan.id)) },
+                        onOpenCharacterDetail = onOpenCharacterDetail,
+                    )
+                    Spacer(Modifier.height(GsTheme.spacing.sm))
+                }
+            }
+            Spacer(Modifier.height(GsTheme.spacing.md))
+        }
+    }
+}
+
+@Composable
+private fun SavedTeamRow(
+    plan: SavedTeamPlan,
+    onDelete: () -> Unit,
+    onOpenCharacterDetail: (String) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .padding(spacing.md),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = plan.title,
+                    style = MiuixTheme.textStyles.main.copy(fontWeight = FontWeight.Medium),
+                    color = colorScheme.onSurface,
+                )
+                if (plan.subtitle.isNotBlank()) {
+                    Spacer(Modifier.height(spacing.xxs))
+                    Text(
+                        text = plan.subtitle,
+                        style = MiuixTheme.textStyles.body2,
+                        color = colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+            TextButton(
+                text = "删除",
+                onClick = onDelete,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+        if (plan.members.isNotEmpty()) {
+            Spacer(Modifier.height(spacing.sm))
+            TeamMemberSlots(
+                members = plan.members,
+                onOpenCharacterDetail = onOpenCharacterDetail,
+            )
+            val memberLines = plan.members.mapNotNull { memberSummaryLine(it) }
+            if (memberLines.isNotEmpty()) {
+                Spacer(Modifier.height(spacing.sm))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    memberLines.forEach { line ->
+                        Text(
+                            text = line,
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            }
+        }
+        if (plan.tags.isNotEmpty()) {
+            Spacer(Modifier.height(spacing.sm))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                plan.tags.take(3).forEach { tag ->
+                    LabelPill(
+                        text = tag,
+                        container = colorScheme.surfaceContainerHigh,
+                        content = colorScheme.onSurfaceContainer,
+                    )
+                }
+            }
+        }
+        if (plan.rotation.isNotBlank()) {
+            Spacer(Modifier.height(spacing.sm))
+            Text(
+                text = "输出手法",
+                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                color = colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = plan.rotation,
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        if (plan.substitutes.isNotBlank()) {
+            Spacer(Modifier.height(spacing.sm))
+            Text(
+                text = "替代方案",
+                style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                color = colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = plan.substitutes,
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+        }
+    }
+}

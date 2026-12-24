@@ -1,13 +1,475 @@
 package com.mygenshin.feature.assistant
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.mygenshin.core.model.AiChatMessage
+import com.mygenshin.core.model.AiChatRepository
+import com.mygenshin.core.model.AiConfigRepository
+import com.mygenshin.core.model.AiContextChip
+import com.mygenshin.core.model.AiMessageRole
+import com.mygenshin.core.model.AiStreamEvent
+import com.mygenshin.core.model.AiTeamSuggestion
+import com.mygenshin.core.model.WikiRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
-class AssistantViewModel : ViewModel() {
-    private val _uiState = MutableStateFlow(AssistantUiState())
+@OptIn(ExperimentalCoroutinesApi::class)
+class AssistantViewModel(
+    private val aiConfigRepository: AiConfigRepository,
+    private val aiChatRepository: AiChatRepository,
+    private val wikiRepository: WikiRepository,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(AssistantUiState(isLoadingMessages = true))
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
 
-    fun onAction(@Suppress("UNUSED_PARAMETER") action: AssistantAction) = Unit
+    private var streamJob: Job? = null
+    private var streamToken: Int = 0
+
+    init {
+        observeActiveConfig()
+        observeSessions()
+        observeCurrentMessages()
+        observeSavedTeams()
+        observeWikiCharacters()
+    }
+
+    private fun observeActiveConfig() {
+        viewModelScope.launch {
+            aiConfigRepository.observeActiveConfig().collect { config ->
+                _uiState.update { it.copy(activeConfig = config) }
+            }
+        }
+    }
+
+    private fun observeSessions() {
+        viewModelScope.launch {
+            aiChatRepository.observeSessions().collect { sessions ->
+                _uiState.update { state ->
+                    val currentStillExists = state.currentSessionId != null &&
+                        sessions.any { it.id == state.currentSessionId }
+                    val nextSessionId = if (currentStillExists) {
+                        state.currentSessionId
+                    } else {
+                        sessions.firstOrNull()?.id
+                    }
+                    val switched = nextSessionId != state.currentSessionId
+                    state.copy(
+                        sessions = sessions,
+                        currentSessionId = nextSessionId,
+                        messages = if (switched) emptyList() else state.messages,
+                        isLoadingMessages = when {
+                            nextSessionId == null -> false
+                            switched -> true
+                            else -> state.isLoadingMessages
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun observeCurrentMessages() {
+        viewModelScope.launch {
+            _uiState
+                .map { it.currentSessionId }
+                .distinctUntilChanged()
+                .flatMapLatest { sessionId ->
+                    if (sessionId == null) {
+                        flowOf(emptyList())
+                    } else {
+                        aiChatRepository.observeMessages(sessionId)
+                    }
+                }
+                .collect { messages ->
+                    _uiState.update { it.copy(messages = messages, isLoadingMessages = false) }
+                }
+        }
+    }
+
+    private fun observeSavedTeams() {
+        viewModelScope.launch {
+            aiChatRepository.observeSavedTeams().collect { teams ->
+                _uiState.update { state ->
+                    state.copy(
+                        savedTeams = teams,
+                        savedTeamKeys = teams
+                            .map { teamPlanKey(it.title, it.members.map { member -> member.name }) }
+                            .toSet(),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun observeWikiCharacters() {
+        viewModelScope.launch {
+            wikiRepository.observeCharacters().collect { characters ->
+                _uiState.update { it.copy(wikiCharacters = characters) }
+            }
+        }
+    }
+
+    fun onAction(action: AssistantAction) {
+        when (action) {
+            is AssistantAction.UpdateInput -> _uiState.update { it.copy(input = action.value) }
+
+            AssistantAction.Send -> {
+                val state = _uiState.value
+                sendMessage(state.input, state.selectedContextChips)
+            }
+
+            AssistantAction.Stop -> stopStreaming()
+
+            AssistantAction.Regenerate -> regenerateLastUserMessage()
+
+            is AssistantAction.ToggleContextChip -> _uiState.update { state ->
+                state.copy(
+                    selectedContextChips = toggleContextChip(state.selectedContextChips, action.chip),
+                )
+            }
+
+            is AssistantAction.RemoveContextChip -> _uiState.update { state ->
+                state.copy(
+                    selectedContextChips = removeContextChip(state.selectedContextChips, action.chip),
+                )
+            }
+
+            is AssistantAction.AddCharacterContext -> _uiState.update { state ->
+                state.copy(
+                    selectedContextChips = addCharacterContextChip(
+                        current = state.selectedContextChips,
+                        chip = AiContextChip.Character(action.characterId, action.characterName),
+                    ),
+                )
+            }
+
+            is AssistantAction.ApplyScenario -> applyScenario(action.scenario)
+
+            AssistantAction.OpenHistorySheet -> _uiState.update { it.copy(showHistorySheet = true) }
+            AssistantAction.DismissHistorySheet -> _uiState.update { it.copy(showHistorySheet = false) }
+
+            AssistantAction.NewConversation -> createNewConversation()
+
+            is AssistantAction.SelectSession -> selectSession(action.sessionId)
+
+            is AssistantAction.DeleteSession -> deleteSession(action.sessionId)
+
+            AssistantAction.OpenSavedTeamsSheet -> _uiState.update { it.copy(showSavedTeamsSheet = true) }
+            AssistantAction.DismissSavedTeamsSheet -> _uiState.update { it.copy(showSavedTeamsSheet = false) }
+
+            is AssistantAction.SaveTeamPlan -> saveTeamPlan(action.suggestion)
+
+            is AssistantAction.DeleteSavedTeam -> deleteSavedTeam(action.id)
+
+            AssistantAction.DismissError -> _uiState.update { it.copy(errorMessage = null) }
+        }
+    }
+
+    private fun applyScenario(scenario: AssistantScenario) {
+        val state = _uiState.value
+        val chips = applyScenarioContextChips(state.selectedContextChips, scenario)
+        val canSend = state.activeConfig != null
+        _uiState.update { current ->
+            current.copy(
+                selectedContextChips = chips,
+                input = if (canSend) current.input else scenario.prompt,
+            )
+        }
+        if (canSend) {
+            sendMessage(scenario.prompt, chips)
+        }
+    }
+
+    private fun sendMessage(text: String, chips: List<AiContextChip>) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || _uiState.value.isStreaming) return
+
+        if (_uiState.value.activeConfig == null) {
+            _uiState.update { state ->
+                state.copy(
+                    errorMessage = "尚未启用 AI 服务商，请先前往「我的 → AI 服务商配置」完成配置",
+                    input = trimmed,
+                )
+            }
+            return
+        }
+
+        val token = ++streamToken
+        _uiState.update { state ->
+            state.copy(
+                input = "",
+                isStreaming = true,
+                streamingText = "",
+                streamingTraces = emptyList(),
+                errorMessage = null,
+            )
+        }
+
+        val snapshotChips = chips.toList()
+        streamJob = viewModelScope.launch {
+            try {
+                val sessionId = ensureSession()
+                aiChatRepository.sendMessageStreaming(
+                    sessionId = sessionId,
+                    userText = trimmed,
+                    contextChips = snapshotChips,
+                ).collect { event ->
+                    if (streamToken == token) {
+                        handleStreamEvent(event)
+                    }
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
+                if (streamToken == token) {
+                    _uiState.update { state ->
+                        state.copy(
+                            errorMessage = error.message ?: "AI 请求失败，请检查网络与服务商配置",
+                        )
+                    }
+                }
+            } finally {
+                if (streamToken == token) {
+                    _uiState.update { state ->
+                        state.copy(
+                            isStreaming = false,
+                            streamingText = "",
+                            streamingTraces = emptyList(),
+                        )
+                    }
+                    streamJob = null
+                }
+            }
+        }
+    }
+
+    private suspend fun ensureSession(): String {
+        val existing = _uiState.value.currentSessionId
+        if (existing != null) return existing
+        val created = aiChatRepository.createSession("新对话")
+        _uiState.update { state ->
+            state.copy(
+                currentSessionId = created.id,
+                messages = emptyList(),
+                isLoadingMessages = true,
+            )
+        }
+        return created.id
+    }
+
+    private fun handleStreamEvent(event: AiStreamEvent) {
+        when (event) {
+            is AiStreamEvent.TextDelta -> _uiState.update { state ->
+                state.copy(streamingText = state.streamingText + event.delta)
+            }
+
+            is AiStreamEvent.ToolStarted -> _uiState.update { state ->
+                val trace = event.trace.copy(isRunning = true)
+                val traces = state.streamingTraces.filterNot { it.id == trace.id } + trace
+                state.copy(streamingTraces = traces)
+            }
+
+            is AiStreamEvent.ToolFinished -> _uiState.update { state ->
+                val updated = event.trace.copy(isRunning = false)
+                val traces = if (state.streamingTraces.any { it.id == updated.id }) {
+                    state.streamingTraces.map { if (it.id == updated.id) updated else it }
+                } else {
+                    state.streamingTraces + updated
+                }
+                state.copy(streamingTraces = traces)
+            }
+
+            is AiStreamEvent.Completed -> _uiState.update { state ->
+                state.copy(
+                    isStreaming = false,
+                    streamingText = "",
+                    streamingTraces = emptyList(),
+                )
+            }
+
+            is AiStreamEvent.Error -> _uiState.update { state ->
+                state.copy(
+                    isStreaming = false,
+                    streamingText = "",
+                    streamingTraces = emptyList(),
+                    errorMessage = event.message,
+                )
+            }
+        }
+    }
+
+    private fun stopStreaming() {
+        streamToken++
+        streamJob?.cancel()
+        streamJob = null
+        _uiState.update { state ->
+            state.copy(
+                isStreaming = false,
+                streamingText = "",
+                streamingTraces = emptyList(),
+            )
+        }
+    }
+
+    private fun regenerateLastUserMessage() {
+        val state = _uiState.value
+        if (state.isStreaming) return
+        val lastUser = state.messages.lastOrNull { it.role == AiMessageRole.USER } ?: return
+        val chips = deriveChipsFromLabels(lastUser.contextLabels)
+        sendMessage(lastUser.content, chips)
+    }
+
+    private fun deriveChipsFromLabels(labels: List<String>): List<AiContextChip> {
+        if (labels.isEmpty()) return emptyList()
+        val state = _uiState.value
+        val candidates = buildList {
+            addAll(BaseContextChips)
+            addAll(state.selectedContextChips.filterIsInstance<AiContextChip.Character>())
+            state.wikiCharacters.forEach { character ->
+                add(AiContextChip.Character(character.id, character.name))
+            }
+        }
+        val deduped = mutableListOf<AiContextChip>()
+        labels.forEach { label ->
+            val match = candidates.firstOrNull { it.label == label } ?: return@forEach
+            if (deduped.none { contextChipKey(it) == contextChipKey(match) }) {
+                deduped += match
+            }
+        }
+        return deduped
+    }
+
+    private fun createNewConversation() {
+        if (_uiState.value.isStreaming) stopStreaming()
+        viewModelScope.launch {
+            runCatching { aiChatRepository.createSession("新对话") }
+                .onSuccess { session ->
+                    _uiState.update { state ->
+                        state.copy(
+                            currentSessionId = session.id,
+                            messages = emptyList(),
+                            isLoadingMessages = true,
+                            showHistorySheet = false,
+                            input = "",
+                            errorMessage = null,
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(errorMessage = error.message ?: "新建对话失败，请重试")
+                    }
+                }
+        }
+    }
+
+    private fun selectSession(sessionId: String) {
+        if (_uiState.value.isStreaming) stopStreaming()
+        _uiState.update { state ->
+            if (state.currentSessionId == sessionId) {
+                state.copy(showHistorySheet = false, errorMessage = null)
+            } else {
+                state.copy(
+                    currentSessionId = sessionId,
+                    messages = emptyList(),
+                    isLoadingMessages = true,
+                    showHistorySheet = false,
+                    errorMessage = null,
+                )
+            }
+        }
+    }
+
+    private fun deleteSession(sessionId: String) {
+        val deletingCurrent = _uiState.value.currentSessionId == sessionId
+        if (deletingCurrent && _uiState.value.isStreaming) stopStreaming()
+        viewModelScope.launch {
+            runCatching { aiChatRepository.deleteSession(sessionId) }
+                .onSuccess {
+                    if (deletingCurrent) {
+                        _uiState.update { state ->
+                            if (state.currentSessionId != null && state.currentSessionId != sessionId) {
+                                state
+                            } else {
+                                val next = state.sessions
+                                    .filterNot { it.id == sessionId }
+                                    .firstOrNull()
+                                val switching = next?.id != state.currentSessionId
+                                state.copy(
+                                    currentSessionId = next?.id,
+                                    messages = if (switching) emptyList() else state.messages,
+                                    isLoadingMessages = switching && next != null,
+                                    errorMessage = null,
+                                )
+                            }
+                        }
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(errorMessage = error.message ?: "删除会话失败，请重试")
+                    }
+                }
+        }
+    }
+
+    private fun saveTeamPlan(suggestion: AiTeamSuggestion) {
+        viewModelScope.launch {
+            runCatching { aiChatRepository.saveTeamPlan(suggestion) }
+                .onSuccess {
+                    val key = teamPlanKey(suggestion.title, suggestion.members.map { it.name })
+                    _uiState.update { state ->
+                        state.copy(savedTeamKeys = state.savedTeamKeys + key)
+                    }
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(errorMessage = error.message ?: "收藏配队失败，请重试")
+                    }
+                }
+        }
+    }
+
+    private fun deleteSavedTeam(id: Long) {
+        viewModelScope.launch {
+            runCatching { aiChatRepository.deleteSavedTeam(id) }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(errorMessage = error.message ?: "删除收藏失败，请重试")
+                    }
+                }
+        }
+    }
+
+    companion object {
+        fun factory(
+            aiConfigRepository: AiConfigRepository,
+            aiChatRepository: AiChatRepository,
+            wikiRepository: WikiRepository,
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                require(modelClass.isAssignableFrom(AssistantViewModel::class.java)) {
+                    "Unknown ViewModel class: ${modelClass.name}"
+                }
+                return AssistantViewModel(
+                    aiConfigRepository = aiConfigRepository,
+                    aiChatRepository = aiChatRepository,
+                    wikiRepository = wikiRepository,
+                ) as T
+            }
+        }
+    }
 }
