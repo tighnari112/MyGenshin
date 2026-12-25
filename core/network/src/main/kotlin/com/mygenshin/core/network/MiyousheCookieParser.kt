@@ -111,48 +111,48 @@ object MiyousheCookieParser {
         )
     }
 
+    /**
+     * Builds a clean, Snap.Hutao-aligned Cookie header for `api-takumi-record.mihoyo.com`
+     * containing only the active `cookie_token` and `ltoken` pairs (v2 paired strictly with
+     * `*_v2` + `*_mid_v2`, v1 paired strictly with `account_id`/`ltuid`), without mixing stale
+     * browser cookies or `stoken`.
+     */
     fun buildRecordCookieHeader(
         credentials: MiyousheCredentials,
         deviceFp: String = "",
         deviceId: String = "",
     ): String {
         val parts = LinkedHashMap<String, String>()
-        parts.putAll(parseToMap(credentials.rawCookie))
 
-        if (credentials.accountId.isNotBlank()) {
-            parts.putIfAbsent("ltuid", credentials.accountId)
-            parts.putIfAbsent("ltuid_v2", credentials.accountId)
-            parts.putIfAbsent("account_id", credentials.accountId)
-            parts.putIfAbsent("account_id_v2", credentials.accountId)
-        }
-        if (credentials.mid.isNotBlank()) {
-            parts["mid"] = credentials.mid
-            parts.putIfAbsent("ltmid_v2", credentials.mid)
-            parts.putIfAbsent("account_mid_v2", credentials.mid)
-        }
-        if (credentials.ltoken.isNotBlank()) {
-            if (credentials.ltoken.startsWith("v2_")) {
-                parts["ltoken_v2"] = credentials.ltoken
-            } else {
-                parts["ltoken"] = credentials.ltoken
-            }
-        }
         if (credentials.cookieToken.isNotBlank()) {
             if (credentials.cookieToken.startsWith("v2_")) {
+                if (credentials.accountId.isNotBlank()) parts["account_id_v2"] = credentials.accountId
+                if (credentials.mid.isNotBlank()) parts["account_mid_v2"] = credentials.mid
                 parts["cookie_token_v2"] = credentials.cookieToken
             } else {
+                if (credentials.accountId.isNotBlank()) parts["account_id"] = credentials.accountId
                 parts["cookie_token"] = credentials.cookieToken
             }
         }
-        if (isValidDeviceFp(deviceFp)) {
-            parts["DEVICEFP"] = deviceFp
+
+        if (credentials.ltoken.isNotBlank()) {
+            if (credentials.ltoken.startsWith("v2_")) {
+                if (credentials.accountId.isNotBlank()) parts["ltuid_v2"] = credentials.accountId
+                if (credentials.mid.isNotBlank()) parts["ltmid_v2"] = credentials.mid
+                parts["ltoken_v2"] = credentials.ltoken
+            } else {
+                if (credentials.accountId.isNotBlank()) parts["ltuid"] = credentials.accountId
+                parts["ltoken"] = credentials.ltoken
+            }
         }
-        if (deviceId.isNotBlank()) {
-            parts.putIfAbsent("_MHYUUID", deviceId)
+
+        // Fallback if only rawCookie was provided with non-standard keys
+        if (parts.isEmpty() && credentials.rawCookie.isNotBlank()) {
+            parts.putAll(parseToMap(credentials.rawCookie))
+            parts.remove("stoken")
+            parts.remove("stoken_v2")
         }
-        // Keep stoken out of web game_record cookies (client_type=5) to avoid cross-client risk flags.
-        parts.remove("stoken")
-        parts.remove("stoken_v2")
+
         return buildCookieHeader(parts)
     }
 

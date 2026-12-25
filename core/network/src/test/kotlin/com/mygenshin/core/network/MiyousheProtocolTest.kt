@@ -49,7 +49,9 @@ class MiyousheProtocolTest {
         val header = MiyousheCookieParser.buildRecordCookieHeader(creds)
         assertTrue(header.contains("ltoken_v2=v2_abc123"))
         assertTrue(header.contains("cookie_token_v2=v2_def456"))
-        assertTrue(header.contains("mid=mid_xyz"))
+        assertTrue(header.contains("ltmid_v2=mid_xyz"))
+        assertTrue(header.contains("account_mid_v2=mid_xyz"))
+        assertFalse(header.contains("stoken"))
     }
 
     @Test
@@ -109,7 +111,7 @@ class MiyousheProtocolTest {
             ltoken = "v2_ltoken",
             cookieToken = "v2_cookie",
         )
-        val path = "/game_record/app/genshin/api/dailyNote"
+        val path = "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/dailyNote"
         val createReq = client.buildCreateCardVerificationRequest(
             credentials = creds,
             deviceId = "dev-1",
@@ -226,6 +228,7 @@ class MiyousheProtocolTest {
         )
         assertEquals("38d81ede0ecc5", req.header("x-rpc-device_fp"))
         assertEquals("cookie-uuid-99", req.header("x-rpc-device_id"))
-        assertTrue(req.header("Cookie").orEmpty().contains("DEVICEFP=38d81ede0ecc5"))
+        assertTrue(req.header("Cookie").orEmpty().contains("ltoken_v2=v2_lt"))
+        assertTrue(req.header("Cookie").orEmpty().contains("cookie_token_v2=v2_ct"))
     }
 }
