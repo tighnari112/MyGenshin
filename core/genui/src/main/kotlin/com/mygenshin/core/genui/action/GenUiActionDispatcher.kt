@@ -74,8 +74,8 @@ object GenUiActionValidator {
         val component = surface.componentsById[action.sourceComponentId]
             ?: return ActionVerificationResult.Rejected("来源组件不存在：${action.sourceComponentId}")
 
-        val declaredName = extractDeclaredEventName(component.props, component.component)
-        if (declaredName != action.name) {
+        val declaredNames = extractDeclaredEventNames(component.props, component.component)
+        if (action.name !in declaredNames) {
             return ActionVerificationResult.Rejected("组件 ${action.sourceComponentId} 未声明动作 ${action.name}")
         }
 
@@ -99,16 +99,30 @@ object GenUiActionValidator {
         return ActionVerificationResult.Valid
     }
 
-    private fun extractDeclaredEventName(props: JsonObject, componentType: String): String? {
+    private fun extractDeclaredEventNames(props: JsonObject, componentType: String): Set<String> {
+        val result = LinkedHashSet<String>()
         val actionObj = props["action"] as? JsonObject
         val eventName = ((actionObj?.get("event") as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull
-        if (!eventName.isNullOrBlank()) return eventName
+        if (!eventName.isNullOrBlank()) result += eventName
+        if (componentType == "CanvasView") {
+            collectCanvasLayerActionNames(props["layers"], result)
+        }
         // Implicit built-in safe read-only navigation on verified domain cards
-        return when (componentType) {
-            "GsCharacterBadge", "GsCharacterCard", "GsTeamRoster" -> "nav.character"
-            "GsWeaponBadge" -> "nav.weapon"
-            "ArtifactCard" -> "artifact.open"
-            else -> null
+        when (componentType) {
+            "GsCharacterBadge", "GsCharacterCard", "GsTeamRoster" -> result += "nav.character"
+            "GsWeaponBadge" -> result += "nav.weapon"
+            "ArtifactCard" -> result += "artifact.open"
+        }
+        return result
+    }
+
+    private fun collectCanvasLayerActionNames(layersEl: kotlinx.serialization.json.JsonElement?, out: MutableSet<String>) {
+        val arr = layersEl as? kotlinx.serialization.json.JsonArray ?: return
+        arr.forEach { el ->
+            val obj = el as? JsonObject ?: return@forEach
+            val evName = (((obj["action"] as? JsonObject)?.get("event") as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull
+            if (!evName.isNullOrBlank()) out += evName
+            collectCanvasLayerActionNames(obj["layers"], out)
         }
     }
 

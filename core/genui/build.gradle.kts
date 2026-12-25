@@ -34,9 +34,9 @@ kotlin {
 
 dependencies {
     api(project(":core:model"))
+    api(project(":core:ptc"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:ui"))
-    implementation(project(":core:ptc"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.kotlinx.coroutines.core)

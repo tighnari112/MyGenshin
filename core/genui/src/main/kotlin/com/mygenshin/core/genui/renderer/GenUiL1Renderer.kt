@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.genui.canvas.GenUiCanvasView
 import com.mygenshin.core.genui.protocol.JsonPointer
 import com.mygenshin.core.genui.state.DynamicValueEvaluator
 import com.mygenshin.core.genui.state.GenUiLiveSurfaceState
@@ -131,8 +132,17 @@ internal fun GenUiRenderNode(
         "GsArtifactStrip" -> RenderGsArtifactStrip(node, scopePrefix, ctx, modifier)
         "GsTeamRoster" -> RenderGsTeamRoster(node, scopePrefix, ctx, modifier)
         "GsMaterialList" -> RenderGsMaterialList(node, scopePrefix, ctx, modifier)
-        // ---------------- Reserved L3 / L4 Placeholders ----------------
-        "CanvasView" -> RenderCanvasPlaceholder(node, modifier)
+        // ---------------- L3 / L4 Renderers ----------------
+        "CanvasView" -> GenUiCanvasView(
+            node = node,
+            dataModel = ctx.surface.dataModel,
+            scopePrefix = scopePrefix,
+            budget = ctx.budget,
+            onTapAction = { actionName, context ->
+                ctx.onGestureAction(node.id, actionName, context)
+            },
+            modifier = modifier,
+        )
         "ArtifactCard" -> RenderArtifactCoverCard(node, scopePrefix, ctx, modifier)
         else -> RenderFallbackUnknownComponent(node, modifier)
     }

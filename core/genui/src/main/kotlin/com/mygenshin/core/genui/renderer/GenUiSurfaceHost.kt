@@ -30,12 +30,15 @@ import com.mygenshin.core.genui.action.GenUiActionDispatcher
 import com.mygenshin.core.genui.action.GenUiActionValidator
 import com.mygenshin.core.genui.action.GenUiWriteConfirmationRequest
 import com.mygenshin.core.genui.action.UserInteractionToken
+import com.mygenshin.core.genui.artifact.GenUiArtifactSheet
 import com.mygenshin.core.genui.catalog.GenUiCatalogRegistry
+import com.mygenshin.core.genui.protocol.JsonPointer
 import com.mygenshin.core.genui.runtime.SurfaceRuntimeController
 import com.mygenshin.core.genui.state.GenUiLiveSurfaceState
 import com.mygenshin.core.genui.state.PatchCommitResult
 import com.mygenshin.core.genui.state.SurfaceStateStore
 import com.mygenshin.core.genui.validation.GenUiWikiIndex
+import com.mygenshin.core.model.GenUiArtifactSpec
 import com.mygenshin.core.model.GenUiBudgetConfig
 import com.mygenshin.core.model.GenUiClientAction
 import com.mygenshin.core.model.GenUiSurfaceRecord
@@ -157,6 +160,7 @@ fun GenUiSurfaceHost(
     }
 
     var pendingConfirm by remember { mutableStateOf<GenUiWriteConfirmationRequest?>(null) }
+    var openedArtifact by remember(surface.surfaceId) { mutableStateOf<GenUiArtifactSpec?>(null) }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
     var localCompletedKeys by remember(surface.surfaceId) { mutableStateOf(emptySet<String>()) }
     var showDiagnostics by remember(surface.surfaceId) { mutableStateOf(false) }
@@ -182,6 +186,16 @@ fun GenUiSurfaceHost(
                 return
             }
             ActionVerificationResult.Valid -> Unit
+        }
+
+        if (actionName == "artifact.open") {
+            val spec = liveState.extensionMeta?.artifact
+            if (spec != null) {
+                openedArtifact = spec
+            } else {
+                actionFeedback = "未找到对应的隔离交互视图内容"
+            }
+            return
         }
 
         if (actionName in GenUiCatalogRegistry.WRITE_ACTION_NAMES) {
@@ -384,6 +398,21 @@ fun GenUiSurfaceHost(
             }
         }
     }
+
+    val artifactSnapshot = remember(openedArtifact, liveState.dataModel) {
+        val path = openedArtifact?.dataSnapshotPath
+        if (!path.isNullOrBlank()) {
+            (JsonPointer.get(liveState.dataModel, path) as? JsonObject) ?: liveState.dataModel
+        } else {
+            liveState.dataModel
+        }
+    }
+    GenUiArtifactSheet(
+        artifact = openedArtifact,
+        dataSnapshot = artifactSnapshot,
+        budget = budget,
+        onDismiss = { openedArtifact = null },
+    )
 }
 
 @Composable
