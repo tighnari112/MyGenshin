@@ -46,7 +46,7 @@ object GsIntentRouter {
         RegexOption.IGNORE_CASE,
     )
     private val MECHANIC_REACTION_REGEX = Regex(
-        """(元素反应|反应公式|反应系数|反应机制|伤害公式|乘区|内置\s*CD|元素附着|精通公式|减抗|减防|增伤|倍率|触发条件|计算规则|原理|机制)""",
+        """(元素反应|反应公式|反应系数|反应机制|伤害公式|乘区|内置\s*CD|元素附着|精通公式|减抗|减防|增伤|倍率|触发条件|计算规则|原理|机制|手法|排轴|循环|攻略|实测)""",
         RegexOption.IGNORE_CASE,
     )
     private val ARTIFACT_REGEX = Regex("""(独立网页|artifact|html交互|全屏模拟器)""", RegexOption.IGNORE_CASE)
@@ -80,9 +80,9 @@ object GsIntentRouter {
         if (SIMULATOR_REGEX.containsMatchIn(text)) {
             apis += "gs.wiki.getCharacterMultipliers(name)"
         }
-        if (MECHANIC_REACTION_REGEX.containsMatchIn(text) || SIMULATOR_REGEX.containsMatchIn(text)) {
+        if (MECHANIC_REACTION_REGEX.containsMatchIn(text) || SIMULATOR_REGEX.containsMatchIn(text) || TEAM_REGEX.containsMatchIn(text)) {
             apis += "gs.wiki.searchGlossary(term)"
-            apis += "gs.wiki.searchEncyclopedia(term)"
+            apis += "gs.community.searchAll(term)"
         }
         if (charChips.isNotEmpty() || CHECKUP_REGEX.containsMatchIn(text)) {
             if (needsPersonal) {
@@ -144,6 +144,7 @@ object GsIntentRouter {
                     "- 本轮无需强行生成复杂 UI 卡片，以清晰简明的中文 Markdown 回答即可。\n",
                 )
             }
+            append("- 若遇到任何未明写于技能原文的公式、附着/CD、触发判定或实战手法，先主动用 `gs.community.searchAll(词)` 联动检索 BWIKI（含角色攻略页）、观测枢与米游社实测帖并读取正文求证，勿轻易臆测或过早断言“数据缺失”。\n")
             append("- 无论是否调用工具或推送交互视图，最后务必输出一段简洁清晰的简体中文结论与建议给用户。")
         }
 

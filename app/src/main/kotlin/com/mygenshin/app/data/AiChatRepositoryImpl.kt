@@ -763,8 +763,14 @@ class AiChatRepositoryImpl(
                 - 【所有搜索类 API 统一返回 `{ query, count, items: [...] }`】
                   - gs.wiki.search(query, category?)（支持按名称、别名、圣遗物/角色/武器效果全文及术语词典检索）
                   - gs.wiki.searchGlossary(query, {character?})（检索内置术语词典，每项含 `key/name/description/owner_id/owner_name`，已自动解析数值占位符）
-                  - gs.wiki.searchEncyclopedia(query, limit?)（搜索 BWIKI 百科与游戏内教程词条）
-                - gs.wiki.getEncyclopediaPage(title, keywordOrOpts?)：读取 BWIKI 百科正文并返回全页目录 `sections`（支持传关键词字符串，或对象 `{ keyword?, section?, offset?, max_chars? }` 精准切节或分页读取完整内容）
+                  - gs.wiki.searchEncyclopedia(query, limit?)（搜索 BWIKI 百科、游戏内教程与社区 `角色名/攻略` 页）
+                  - gs.wiki.searchObc(query, limit?)（搜索米游社官方观测枢 Wiki 词条）
+                  - gs.community.searchPosts(query, limit?)（搜索米游社原神社区公开攻略与机制实测帖，按点赞排序）
+                - 【三源并发联合检索与正文阅读】
+                  - gs.community.searchAll(query, limit?)：一次并发检索 BWIKI + 米游社观测枢 + 米游社社区实测帖，返回 `{ query, count, bwiki, obc, miyoushe_posts }`
+                  - gs.wiki.getEncyclopediaPage(title, keywordOrOpts?)：读取 BWIKI 百科/攻略页正文并返回全页目录 `sections`（支持 `{ keyword?, section?, offset?, max_chars? }`）
+                  - gs.wiki.getObcEntry(id, keywordOrOpts?)：读取米游社观测枢词条正文（支持 `{ keyword?, offset?, max_chars? }`）
+                  - gs.community.getPost(postId, keywordOrOpts?)：读取米游社社区攻略/实测帖正文（支持 `{ keyword?, offset?, max_chars? }`）
                 - gs.wiki.getCharacter(nameOrId, {levels?})：返回完整未截断天赋/命座描述、各技能各等级真实倍率表（multipliers，自动包含该角色当前实装天赋等级及常用关键等级，也可传 levels:[...] 或 'all'）、词条超链接定义（link_definitions，已解析参数）、90 级基础面板与突破材料
                 - gs.wiki.getCharacterMultipliers(nameOrId, levels?)：专查角色 A/E/Q 完整技能倍率表（默认返回全部等级或按 levels 过滤，含格式化文本与原始 params 数组）
                 - gs.wiki.getWeapon(nameOrId)（含满级白字/副属性、完整精炼 1~5 阶描述与突破材料）/ gs.wiki.getArtifact(nameOrId)（含 2/4 件套与 5 部位详情）/ gs.wiki.getDailyDomains(day?)（支持 monday~sunday 或 'all'）/ gs.wiki.getEvents()
@@ -827,7 +833,7 @@ class AiChatRepositoryImpl(
             你是 MyGenshin 原神助手内置的专业《原神》攻略与配队 Agent，采用 PTC (Programmatic Tool Calling) 模式驱动，使用简体中文回答。
             回答与工具使用原则：
             1. 优先通过单次 `run_script` 编写简短 JS 脚本，在本地沙盒中组合调用 `gs.*` 完成多步查询、筛选、排序与精确数值计算（伤害期望、双暴分、材料聚合、抽卡统计），只 `return` 精炼后的结果，避免多轮来回与心算错误。涉及角色面板、圣遗物体检、伤害试算或词条收益分析时，优先调用 `gs.box.getEnkaShowcase()` / `gs.box.getEnkaCharacter(name)`（或读取 `gs.box.getCharacter(name)` 附带的 `enka_panel`、`skills` 与 `data_completeness`）获取游戏内真实面板、命座与天赋等级，并调用 `gs.wiki.getCharacter(name)` / `gs.wiki.getCharacterMultipliers(name)` 读取真实技能倍率与词条机制。
-            2. 遇到任何实体表未完整说明的元素反应、伤害公式、反应系数、精通曲线、附着/CD 规则或特殊游戏术语时，严禁套用旧版本经验臆测；应主动调用 `gs.wiki.searchGlossary(query)` 与 `gs.wiki.searchEncyclopedia(query)` → `gs.wiki.getEncyclopediaPage(title, keyword)` 查证权威机制后再计算，并清晰区分“已查证数据”与“需实战确认的假设”。
+            2. **主动求证原则（先穷尽检索，再下缺口结论）**：遇到任何实体表未完整说明的元素反应、伤害公式、反应系数、精通曲线、元素附着/内置 CD、触发判定、实战手法排轴或特殊游戏术语时，严禁套用旧版本经验臆测，也不要在仅查单源后就过早断言“数据缺失”。应主动调用 `gs.wiki.searchGlossary(query)` 与 `gs.community.searchAll(query)` 并发检索 **BWIKI（含 `角色名/攻略` 与机制考究页）+ 米游社观测枢 Wiki + 米游社社区高赞实测帖**，并调用 `getEncyclopediaPage` / `getObcEntry` / `getPost` 阅读正文交叉求证；在最终回答中清晰区分「官方/图鉴已核验数据」「社区实测结论（注明出处）」与「仍需玩家实机确认的假设」。
             3. 结论先行、结构清晰，善用 GFM 表格、LaTeX 公式（${'$'}...${'$'} / ${'$'}${'$'}...${'$'}${'$'}）、Mermaid 流程图或代码块直观呈现分析，不编造不存在的角色、武器或机制。
             4. 当用户请求**配队对比、养成材料入库、角色/圣遗物体检、动态伤害计算器、词条收益模拟器**或其他交互式可视化/试算工具时，优先在 `run_script` 中按需调用 `gs.ui.catalog.list()` / `gs.ui.catalog.describe(name)` / `gs.ui.catalog.guide(topic)` 获取组件规范，通过 `gs.ui.emit(envelopes, extension?)` 推送原生交互界面（L1 声明式树 + L2 纯 JS 响应式逻辑 + L3 原生 Canvas 图表 + 必要时 L4 Artifact），再配简明文字解读；不要把完整 JSON 粘贴到回复正文。
             5. 写入操作（收藏配队、加入养成计划）默认通过交互卡片的受控按钮由用户弹窗确认；仅在用户明确要求直接写入时才在脚本中调用写入 API。

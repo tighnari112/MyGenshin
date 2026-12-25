@@ -71,6 +71,23 @@ object GsPtcBootstrap {
               }
               return __call('wiki.getEncyclopediaPage', { title, keyword: keywordOrOpts || '' });
             },
+            searchObc: (query, limit) => __call('wiki.searchObc', { query, limit: limit || 6 }),
+            getObcEntry: (id, keywordOrOpts) => {
+              if (keywordOrOpts && typeof keywordOrOpts === 'object') {
+                return __call('wiki.getObcEntry', Object.assign({}, keywordOrOpts, { id: String(id) }));
+              }
+              return __call('wiki.getObcEntry', { id: String(id), keyword: keywordOrOpts || '' });
+            },
+          }),
+          community: Object.freeze({
+            searchAll: (query, limit) => __call('community.searchAll', { query, limit: limit || 5 }),
+            searchPosts: (query, limit) => __call('community.searchPosts', { query, limit: limit || 6 }),
+            getPost: (postId, keywordOrOpts) => {
+              if (keywordOrOpts && typeof keywordOrOpts === 'object') {
+                return __call('community.getPost', Object.assign({}, keywordOrOpts, { post_id: String(postId) }));
+              }
+              return __call('community.getPost', { post_id: String(postId), keyword: keywordOrOpts || '' });
+            },
           }),
           calc: Object.freeze({
             characterStats: (nameOrId, level, ascended) =>

@@ -44,11 +44,14 @@ import com.mygenshin.core.model.WikiCharacterDetail
 import com.mygenshin.core.model.WikiLinkDefinition
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.network.BwikiApiClient
+import com.mygenshin.core.network.MiyousheCommunityClient
 import com.mygenshin.core.network.SnapMetadataApiClient
 import com.mygenshin.core.ptc.GsPtcCalculators
 import com.mygenshin.core.ptc.GsPtcWritePolicy
 import com.mygenshin.core.ptc.PtcHostToolOutcome
 import com.mygenshin.core.ptc.PtcToolBridge
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -87,6 +90,7 @@ class GenshinPtcToolHost(
     private val playerDataRepository: PlayerDataRepository,
     private val snapClient: SnapMetadataApiClient = SnapMetadataApiClient(),
     private val bwikiClient: BwikiApiClient = BwikiApiClient(),
+    private val communityClient: MiyousheCommunityClient = MiyousheCommunityClient(),
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -127,6 +131,7 @@ class GenshinPtcToolHost(
                     toolName.startsWith("account.") ||
                         toolName.startsWith("box.") ||
                         toolName.startsWith("wiki.") ||
+                        toolName.startsWith("community.") ||
                         toolName.startsWith("chronicle.") ||
                         toolName == "plan.list" ||
                         toolName == "gacha.getStats" ||
@@ -365,6 +370,11 @@ class GenshinPtcToolHost(
         "wiki.searchGlossary" -> wikiSearchGlossary(args)
         "wiki.searchEncyclopedia" -> wikiSearchEncyclopedia(args)
         "wiki.getEncyclopediaPage" -> wikiGetEncyclopediaPage(args)
+        "wiki.searchObc" -> wikiSearchObc(args)
+        "wiki.getObcEntry" -> wikiGetObcEntry(args)
+        "community.searchAll" -> communitySearchAll(args)
+        "community.searchPosts" -> communitySearchPosts(args)
+        "community.getPost" -> communityGetPost(args)
         "calc.characterStats" -> calcCharacterStats(args)
         "calc.weaponStats" -> calcWeaponStats(args)
         "calc.buildMaterials" -> calcBuildMaterials(args)
@@ -1936,6 +1946,241 @@ class GenshinPtcToolHost(
                 }.toString(),
                 "读取百科失败",
             )
+        }
+    }
+
+    private suspend fun wikiSearchObc(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "term", "title")
+        val limit = (args.intOrNull("limit") ?: 6).coerceIn(1, 10)
+        if (query.isBlank()) {
+            return PtcHostToolOutcome("""{"query":"","count":0,"items":[]}""", "空观测枢查询")
+        }
+        return runCatching {
+            val hits = communityClient.searchObcWiki(query, limit)
+            val payload = buildJsonObject {
+                put("source", "米游社观测枢 Wiki")
+                put("query", query)
+                put("count", hits.size)
+                put(
+                    "items",
+                    buildJsonArray {
+                        hits.forEach { hit ->
+                            add(
+                                buildJsonObject {
+                                    put("id", hit.id)
+                                    put("title", hit.title)
+                                    if (hit.summary.isNotBlank()) put("summary", hit.summary)
+                                    if (hit.channel.isNotBlank()) put("channel", hit.channel)
+                                },
+                            )
+                        }
+                    },
+                )
+            }.toString()
+            PtcHostToolOutcome(payload, "观测枢命中 ${hits.size} 条")
+        }.getOrElse { err ->
+            PtcHostToolOutcome(
+                buildJsonObject {
+                    put("status", "fetch_failed")
+                    put("query", query)
+                    put("count", 0)
+                    put("error", err.message ?: "观测枢搜索失败")
+                    put("items", buildJsonArray {})
+                }.toString(),
+                "观测枢搜索失败",
+            )
+        }
+    }
+
+    private suspend fun wikiGetObcEntry(args: JsonObject?): PtcHostToolOutcome {
+        val id = args.str("id", "entry_id", "entryId")
+        val keyword = args.str("keyword")
+        val offset = (args.intOrNull("offset") ?: 0).coerceAtLeast(0)
+        val maxChars = args.intOrNull("max_chars", "maxChars") ?: 10_000
+        if (id.isBlank()) {
+            return PtcHostToolOutcome("""{"__ptc_error":"请提供观测枢词条 id"}""", "缺少词条 ID", isError = true)
+        }
+        return runCatching {
+            val excerpt = communityClient.fetchObcEntry(
+                entryId = id,
+                keyword = keyword,
+                offset = offset,
+                maxChars = maxChars,
+            )
+            val payload = buildJsonObject {
+                put("source", "米游社观测枢 Wiki")
+                put("id", excerpt.id)
+                put("title", excerpt.title)
+                if (excerpt.desc.isNotBlank()) put("desc", excerpt.desc)
+                put("offset", excerpt.offset)
+                excerpt.nextOffset?.let { put("next_offset", it) }
+                put("total_chars", excerpt.totalChars)
+                put("truncated", excerpt.truncated)
+                put("content", excerpt.content)
+            }.toString()
+            PtcHostToolOutcome(payload, "观测枢：${excerpt.title}")
+        }.getOrElse { err ->
+            PtcHostToolOutcome(
+                buildJsonObject {
+                    put("status", "fetch_failed")
+                    put("id", id)
+                    put("error", err.message ?: "读取观测枢词条失败")
+                }.toString(),
+                "读取观测枢失败",
+            )
+        }
+    }
+
+    private suspend fun communitySearchPosts(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "keyword", "term")
+        val limit = (args.intOrNull("limit") ?: 6).coerceIn(1, 10)
+        if (query.isBlank()) {
+            return PtcHostToolOutcome("""{"query":"","count":0,"items":[]}""", "空社区查询")
+        }
+        return runCatching {
+            val hits = communityClient.searchCommunityPosts(query, limit)
+            val payload = buildJsonObject {
+                put("source", "米游社原神社区")
+                put("query", query)
+                put("count", hits.size)
+                put(
+                    "items",
+                    buildJsonArray {
+                        hits.forEach { hit ->
+                            add(
+                                buildJsonObject {
+                                    put("post_id", hit.postId)
+                                    put("title", hit.title)
+                                    if (hit.author.isNotBlank()) put("author", hit.author)
+                                    put("likes", hit.likes)
+                                    put("replies", hit.replies)
+                                    if (hit.snippet.isNotBlank()) put("snippet", hit.snippet)
+                                },
+                            )
+                        }
+                    },
+                )
+            }.toString()
+            PtcHostToolOutcome(payload, "社区命中 ${hits.size} 帖")
+        }.getOrElse { err ->
+            PtcHostToolOutcome(
+                buildJsonObject {
+                    put("status", "fetch_failed")
+                    put("query", query)
+                    put("count", 0)
+                    put("error", err.message ?: "米游社帖子搜索失败")
+                    put("items", buildJsonArray {})
+                }.toString(),
+                "社区搜索失败",
+            )
+        }
+    }
+
+    private suspend fun communityGetPost(args: JsonObject?): PtcHostToolOutcome {
+        val postId = args.str("post_id", "postId", "id")
+        val keyword = args.str("keyword")
+        val offset = (args.intOrNull("offset") ?: 0).coerceAtLeast(0)
+        val maxChars = args.intOrNull("max_chars", "maxChars") ?: 10_000
+        if (postId.isBlank()) {
+            return PtcHostToolOutcome("""{"__ptc_error":"请提供米游社帖子 post_id"}""", "缺少帖子 ID", isError = true)
+        }
+        return runCatching {
+            val excerpt = communityClient.fetchCommunityPost(
+                postId = postId,
+                keyword = keyword,
+                offset = offset,
+                maxChars = maxChars,
+            )
+            val payload = buildJsonObject {
+                put("source", "米游社原神社区")
+                put("post_id", excerpt.postId)
+                put("title", excerpt.title)
+                if (excerpt.author.isNotBlank()) put("author", excerpt.author)
+                put("likes", excerpt.likes)
+                put("replies", excerpt.replies)
+                put("offset", excerpt.offset)
+                excerpt.nextOffset?.let { put("next_offset", it) }
+                put("total_chars", excerpt.totalChars)
+                put("truncated", excerpt.truncated)
+                put("content", excerpt.content)
+            }.toString()
+            PtcHostToolOutcome(payload, "帖子：${excerpt.title.take(18)}")
+        }.getOrElse { err ->
+            PtcHostToolOutcome(
+                buildJsonObject {
+                    put("status", "fetch_failed")
+                    put("post_id", postId)
+                    put("error", err.message ?: "读取米游社帖子失败")
+                }.toString(),
+                "读取帖子失败",
+            )
+        }
+    }
+
+    private suspend fun communitySearchAll(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "keyword", "term")
+        val limit = (args.intOrNull("limit") ?: 5).coerceIn(1, 8)
+        if (query.isBlank()) {
+            return PtcHostToolOutcome("""{"query":"","count":0,"bwiki":[],"obc":[],"miyoushe_posts":[]}""", "空联合检索")
+        }
+        return coroutineScope {
+            val bwikiDef = async { runCatching { bwikiClient.searchPages(query, limit) }.getOrDefault(emptyList()) }
+            val obcDef = async { runCatching { communityClient.searchObcWiki(query, limit) }.getOrDefault(emptyList()) }
+            val postsDef = async { runCatching { communityClient.searchCommunityPosts(query, limit) }.getOrDefault(emptyList()) }
+            val bwikiHits = bwikiDef.await()
+            val obcHits = obcDef.await()
+            val postHits = postsDef.await()
+            val total = bwikiHits.size + obcHits.size + postHits.size
+            val payload = buildJsonObject {
+                put("query", query)
+                put("count", total)
+                put(
+                    "bwiki",
+                    buildJsonArray {
+                        bwikiHits.forEach { hit ->
+                            add(
+                                buildJsonObject {
+                                    put("title", hit.title)
+                                    put("snippet", hit.snippet)
+                                },
+                            )
+                        }
+                    },
+                )
+                put(
+                    "obc",
+                    buildJsonArray {
+                        obcHits.forEach { hit ->
+                            add(
+                                buildJsonObject {
+                                    put("id", hit.id)
+                                    put("title", hit.title)
+                                    if (hit.summary.isNotBlank()) put("summary", hit.summary)
+                                    if (hit.channel.isNotBlank()) put("channel", hit.channel)
+                                },
+                            )
+                        }
+                    },
+                )
+                put(
+                    "miyoushe_posts",
+                    buildJsonArray {
+                        postHits.forEach { hit ->
+                            add(
+                                buildJsonObject {
+                                    put("post_id", hit.postId)
+                                    put("title", hit.title)
+                                    if (hit.author.isNotBlank()) put("author", hit.author)
+                                    put("likes", hit.likes)
+                                    put("replies", hit.replies)
+                                    if (hit.snippet.isNotBlank()) put("snippet", hit.snippet)
+                                },
+                            )
+                        }
+                    },
+                )
+            }.toString()
+            PtcHostToolOutcome(payload, "三源联合命中 $total 条")
         }
     }
 
