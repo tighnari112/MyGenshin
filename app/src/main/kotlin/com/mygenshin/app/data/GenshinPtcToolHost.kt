@@ -9,6 +9,11 @@ import com.mygenshin.core.database.dao.PlayerCacheDao
 import com.mygenshin.core.database.dao.WikiDao
 import com.mygenshin.core.database.mapper.toDomain
 import com.mygenshin.core.database.mapper.toEntity
+import com.mygenshin.core.genui.catalog.GenUiCatalogRegistry
+import com.mygenshin.core.genui.protocol.A2uiProtocolAdapter
+import com.mygenshin.core.genui.state.SurfaceLifecycleManager
+import com.mygenshin.core.genui.validation.GenUiValidator
+import com.mygenshin.core.genui.validation.GenUiWikiIndex
 import com.mygenshin.core.model.AiTeamMemberSuggestion
 import com.mygenshin.core.model.BuildPlan
 import com.mygenshin.core.model.BuildPlanCalculator
@@ -16,6 +21,12 @@ import com.mygenshin.core.model.BuildPlanRepository
 import com.mygenshin.core.model.BuildPlanTargetType
 import com.mygenshin.core.model.DayOfWeekKey
 import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.GenUiBudgetConfig
+import com.mygenshin.core.model.GenUiEnvelope
+import com.mygenshin.core.model.GenUiProvenanceRecord
+import com.mygenshin.core.model.GenUiProvenanceSource
+import com.mygenshin.core.model.GenUiTier
+import com.mygenshin.core.model.GenUiValidationSeverity
 import com.mygenshin.core.model.GenshinStatCalculator
 import com.mygenshin.core.model.GenshinTextFormatter
 import com.mygenshin.core.model.Rarity
@@ -64,7 +75,18 @@ class GenshinPtcToolHost(
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    fun createBridge(allowWrite: Boolean): PtcToolBridge = object : PtcToolBridge {
+    suspend fun loadWikiIndex(): GenUiWikiIndex = GenUiWikiIndex(
+        characters = wikiDao.observeCharacters().first().map { it.toDomain() },
+        weapons = wikiDao.observeWeapons().first().map { it.toDomain() },
+    )
+
+    fun createBridge(
+        allowWrite: Boolean,
+        budget: GenUiBudgetConfig = GenUiBudgetConfig.DEFAULT,
+        onUiEnvelope: suspend (GenUiEnvelope, GenUiProvenanceRecord) -> Unit = { _, _ -> },
+    ): PtcToolBridge = object : PtcToolBridge {
+        private val hostRecordedSources = LinkedHashSet<GenUiProvenanceSource>()
+
         override suspend fun invoke(toolName: String, argsJson: String): PtcHostToolOutcome {
             val args = runCatching { json.parseToJsonElement(argsJson).jsonObject }.getOrNull()
             if (GsPtcWritePolicy.isWriteTool(toolName) && !allowWrite) {
@@ -72,7 +94,7 @@ class GenshinPtcToolHost(
                     jsonResult = buildJsonObject {
                         put(
                             "__ptc_error",
-                            "写入被拒绝：用户本次对话未明确要求写入本地数据。请保持只读，改用结构化建议或 gs-team 卡片由用户手动确认。",
+                            "写入被拒绝：用户本次对话未明确要求写入本地数据。请保持只读，改用 gs.ui.emit() 输出交互卡片由用户手动确认写入。",
                         )
                     }.toString(),
                     summary = "已拦截未授权写入 ($toolName)",
@@ -80,8 +102,182 @@ class GenshinPtcToolHost(
                     isError = true,
                 )
             }
-            return dispatch(toolName, args)
+            if (toolName.startsWith("ui.")) {
+                return dispatchUiTool(toolName, args, hostRecordedSources, budget, onUiEnvelope)
+            }
+            val outcome = dispatch(toolName, args)
+            if (!outcome.isError) {
+                when {
+                    toolName.startsWith("calc.") -> hostRecordedSources += GenUiProvenanceSource.DETERMINISTIC_COMPUTED
+                    toolName.startsWith("account.") ||
+                        toolName.startsWith("box.") ||
+                        toolName.startsWith("wiki.") ||
+                        toolName.startsWith("chronicle.") ||
+                        toolName == "plan.list" ||
+                        toolName == "gacha.getStats" ||
+                        toolName == "team.listSaved" -> hostRecordedSources += GenUiProvenanceSource.REAL_DB_DATA
+                }
+            }
+            return outcome
         }
+    }
+
+    private suspend fun dispatchUiTool(
+        toolName: String,
+        args: JsonObject?,
+        hostRecordedSources: Set<GenUiProvenanceSource>,
+        budget: GenUiBudgetConfig,
+        onUiEnvelope: suspend (GenUiEnvelope, GenUiProvenanceRecord) -> Unit,
+    ): PtcHostToolOutcome = when (toolName) {
+        "ui.catalog.list" -> {
+            val tierRaw = args.str("tier").uppercase()
+            val tierFilter = runCatching { GenUiTier.valueOf(tierRaw) }.getOrNull()
+            val catalogJson = GenUiCatalogRegistry.listAsJson(tierFilter).toString()
+            PtcHostToolOutcome(catalogJson, "查询组件目录")
+        }
+        "ui.catalog.describe" -> {
+            val comp = args.str("component", "name")
+            val descJson = GenUiCatalogRegistry.describeAsJson(comp).toString()
+            PtcHostToolOutcome(descJson, "查询组件规范：$comp")
+        }
+        "ui.validate" -> {
+            val (envelopes, issues, summary) = parseAndValidateUiArgs(args, budget)
+            val hasErrors = issues.any { it.severity == GenUiValidationSeverity.ERROR }
+            val receipt = buildJsonObject {
+                put("valid", !hasErrors && envelopes.isNotEmpty())
+                put("envelope_count", envelopes.size)
+                put(
+                    "issues",
+                    buildJsonArray {
+                        issues.take(12).forEach { i ->
+                            add(
+                                buildJsonObject {
+                                    put("code", i.code)
+                                    put("severity", i.severity.name)
+                                    put("path", i.path)
+                                    put("message", i.message)
+                                },
+                            )
+                        }
+                    },
+                )
+            }.toString()
+            PtcHostToolOutcome(receipt, summary, isError = hasErrors)
+        }
+        "ui.emit" -> {
+            val (envelopes, issues, _, verifiedEntities, unverifiedEntities) = parseAndValidateUiArgs(args, budget)
+            val errors = issues.filter { it.severity == GenUiValidationSeverity.ERROR }
+            if (envelopes.isEmpty() || errors.isNotEmpty()) {
+                val errPayload = buildJsonObject {
+                    put("ok", false)
+                    put(
+                        "errors",
+                        buildJsonArray {
+                            if (envelopes.isEmpty()) add(JsonPrimitive("未解析到有效的 A2UI v0.9 信封"))
+                            errors.forEach { add(JsonPrimitive("[${it.code}] ${it.message}")) }
+                        },
+                    )
+                }.toString()
+                PtcHostToolOutcome(errPayload, "UI 校验未通过", isError = true)
+            } else {
+                // Host-recorded provenance: never blindly trust LLM self-claims
+                val effectiveSources = if (hostRecordedSources.isEmpty()) {
+                    setOf(GenUiProvenanceSource.MODEL_ASSUMED)
+                } else {
+                    hostRecordedSources.toSet()
+                }
+                val provenance = GenUiProvenanceRecord(
+                    sources = effectiveSources,
+                    verifiedEntities = verifiedEntities,
+                    unverifiedEntities = unverifiedEntities,
+                    recordedByHost = true,
+                )
+                val emittedIds = LinkedHashSet<String>()
+                for (env in envelopes) {
+                    emittedIds += env.surfaceId
+                    onUiEnvelope(env, provenance)
+                }
+                val warnings = issues.filter { it.severity == GenUiValidationSeverity.WARNING }
+                val receipt = buildJsonObject {
+                    put("ok", true)
+                    put("emitted_surfaces", buildJsonArray { emittedIds.forEach { add(JsonPrimitive(it)) } })
+                    put("provenance", provenance.displayLabel)
+                    if (warnings.isNotEmpty()) {
+                        put(
+                            "warnings",
+                            buildJsonArray { warnings.take(8).forEach { add(JsonPrimitive("[${it.code}] ${it.message}")) } },
+                        )
+                    }
+                }.toString()
+                PtcHostToolOutcome(receipt, "已发送 ${emittedIds.size} 个交互视图")
+            }
+        }
+        else -> PtcHostToolOutcome(
+            jsonResult = buildJsonObject { put("__ptc_error", "未知 UI 工具: $toolName") }.toString(),
+            summary = "未知工具 $toolName",
+            isError = true,
+        )
+    }
+
+    private data class ParsedUiValidationBundle(
+        val envelopes: List<GenUiEnvelope>,
+        val issues: List<com.mygenshin.core.model.GenUiValidationIssue>,
+        val summary: String,
+        val verifiedEntities: List<String> = emptyList(),
+        val unverifiedEntities: List<String> = emptyList(),
+    )
+
+    private suspend fun parseAndValidateUiArgs(
+        args: JsonObject?,
+        budget: GenUiBudgetConfig,
+    ): ParsedUiValidationBundle {
+        val payloadEl = args?.get("payload")
+        val rawPayload = when (payloadEl) {
+            is JsonPrimitive -> payloadEl.contentOrNull.orEmpty()
+            null -> ""
+            else -> payloadEl.toString()
+        }
+        val parsed = A2uiProtocolAdapter.parseWirePayload(rawPayload, strictA2uiV09 = true)
+        val allEnvelopes = mutableListOf<GenUiEnvelope>()
+        allEnvelopes += parsed.envelopes
+        val allIssues = mutableListOf<com.mygenshin.core.model.GenUiValidationIssue>()
+        allIssues += parsed.issues
+
+        // Optional separated MyGenshin extension sidecar
+        val extEl = args?.get("extension")
+        if (extEl is JsonObject && extEl.isNotEmpty()) {
+            val wrappedExt = buildJsonObject { put("mygenshinExtension", extEl) }.toString()
+            val extParsed = A2uiProtocolAdapter.parseWirePayload(wrappedExt, strictA2uiV09 = true)
+            allEnvelopes += extParsed.envelopes
+            allIssues += extParsed.issues
+        }
+
+        val wikiIndex = loadWikiIndex()
+        val lifecycle = SurfaceLifecycleManager(budget)
+        val surfaceIds = LinkedHashSet<String>()
+        for (env in allEnvelopes) {
+            lifecycle.applyEnvelope(env)
+            if (env !is GenUiEnvelope.DeleteSurface) surfaceIds += env.surfaceId else surfaceIds.remove(env.surfaceId)
+        }
+
+        val verified = LinkedHashSet<String>()
+        val unverified = LinkedHashSet<String>()
+        for (sid in surfaceIds) {
+            val rec = lifecycle.get(sid)?.state?.value?.toPersistableRecord() ?: continue
+            val report = GenUiValidator.validate(rec, wikiIndex, budget)
+            allIssues += report.issues
+            verified += report.verifiedEntities
+            unverified += report.unverifiedEntities
+        }
+        val errCount = allIssues.count { it.severity == GenUiValidationSeverity.ERROR }
+        val summary = if (errCount == 0) "UI 校验通过 (${surfaceIds.size} 个视图)" else "UI 校验失败 ($errCount 项错误)"
+        return ParsedUiValidationBundle(
+            envelopes = allEnvelopes,
+            issues = allIssues.distinct(),
+            summary = summary,
+            verifiedEntities = verified.toList(),
+            unverifiedEntities = unverified.toList(),
+        )
     }
 
     private suspend fun dispatch(toolName: String, args: JsonObject?): PtcHostToolOutcome = when (toolName) {

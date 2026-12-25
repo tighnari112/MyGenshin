@@ -21,12 +21,19 @@ interface AiConfigRepository {
 interface AiChatRepository {
     fun observeSessions(): Flow<List<AiChatSession>>
     fun observeMessages(sessionId: String): Flow<List<AiChatMessage>>
+    fun observeSurfaces(sessionId: String): Flow<List<GenUiSurfaceRecord>>
     fun observeSavedTeams(): Flow<List<SavedTeamPlan>>
 
     suspend fun createSession(title: String = "新对话"): AiChatSession
     suspend fun deleteSession(sessionId: String)
     suspend fun saveTeamPlan(suggestion: AiTeamSuggestion): Long
     suspend fun deleteSavedTeam(id: Long)
+    suspend fun updateSurfaceUserState(
+        surfaceId: String,
+        userDataModel: kotlinx.serialization.json.JsonObject,
+        stateRevision: Long,
+        computedRevision: Long,
+    )
 
     fun sendMessageStreaming(
         sessionId: String,

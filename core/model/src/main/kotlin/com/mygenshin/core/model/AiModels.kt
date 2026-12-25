@@ -117,11 +117,44 @@ data class AiChatSession(
 )
 
 @Serializable
+sealed interface AiContentBlock {
+    @Serializable
+    data class Markdown(val text: String) : AiContentBlock
+
+    @Serializable
+    data class Reasoning(
+        val text: String,
+        val collapsedByDefault: Boolean = true,
+    ) : AiContentBlock
+
+    @Serializable
+    data class ToolCall(val traceId: String) : AiContentBlock
+
+    @Serializable
+    data class ToolResult(
+        val traceId: String,
+        val summary: String,
+        val isError: Boolean = false,
+    ) : AiContentBlock
+
+    @Serializable
+    data class SurfaceRef(val surfaceId: String) : AiContentBlock
+
+    @Serializable
+    data class ArtifactRef(
+        val artifactId: String,
+        val title: String,
+        val summary: String = "",
+    ) : AiContentBlock
+}
+
+@Serializable
 data class AiChatMessage(
     val id: String,
     val sessionId: String,
     val role: AiMessageRole,
     val content: String,
+    val blocks: List<AiContentBlock> = emptyList(),
     val toolTraces: List<AiToolCallTrace> = emptyList(),
     val contextLabels: List<String> = emptyList(),
     val promptTokens: Int? = null,
@@ -178,6 +211,7 @@ data class SavedTeamPlan(
 
 sealed interface AiStreamEvent {
     data class TextDelta(val delta: String) : AiStreamEvent
+    data class ReasoningDelta(val delta: String) : AiStreamEvent
     data class MetricsUpdate(
         val completionTokens: Int,
         val tokensPerSecond: Float?,
@@ -185,8 +219,13 @@ sealed interface AiStreamEvent {
     ) : AiStreamEvent
     data class ToolStarted(val trace: AiToolCallTrace) : AiStreamEvent
     data class ToolFinished(val trace: AiToolCallTrace) : AiStreamEvent
+    data class UiEnvelope(
+        val envelope: GenUiEnvelope,
+        val provenance: GenUiProvenanceRecord? = null,
+    ) : AiStreamEvent
     data class Completed(
         val assistantMessage: AiChatMessage,
+        val surfaces: List<GenUiSurfaceRecord> = emptyList(),
     ) : AiStreamEvent
     data class Error(val message: String) : AiStreamEvent
 }

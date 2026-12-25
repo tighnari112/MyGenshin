@@ -8,6 +8,7 @@ import androidx.room.Transaction
 import com.mygenshin.core.database.entity.AiChatMessageEntity
 import com.mygenshin.core.database.entity.AiChatSessionEntity
 import com.mygenshin.core.database.entity.AiProviderConfigEntity
+import com.mygenshin.core.database.entity.AiUiSurfaceEntity
 import com.mygenshin.core.database.entity.SavedTeamPlanEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -73,8 +74,45 @@ interface AiDao {
     @Query("DELETE FROM ai_chat_messages WHERE sessionId = :sessionId")
     suspend fun deleteMessagesForSession(sessionId: String)
 
+    @Query("SELECT * FROM ai_ui_surfaces WHERE sessionId = :sessionId ORDER BY orderIndex ASC, updatedAtMillis ASC")
+    fun observeSurfaces(sessionId: String): Flow<List<AiUiSurfaceEntity>>
+
+    @Query("SELECT * FROM ai_ui_surfaces WHERE messageId = :messageId ORDER BY orderIndex ASC")
+    suspend fun getSurfacesForMessage(messageId: String): List<AiUiSurfaceEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSurface(entity: AiUiSurfaceEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSurfaces(entities: List<AiUiSurfaceEntity>)
+
+    @Query(
+        """
+        UPDATE ai_ui_surfaces
+        SET userDataModelJson = :userDataModelJson,
+            stateRevision = :stateRevision,
+            computedRevision = :computedRevision,
+            updatedAtMillis = :updatedAtMillis
+        WHERE surfaceId = :surfaceId
+        """,
+    )
+    suspend fun updateSurfaceUserState(
+        surfaceId: String,
+        userDataModelJson: String,
+        stateRevision: Long,
+        computedRevision: Long,
+        updatedAtMillis: Long,
+    )
+
+    @Query("DELETE FROM ai_ui_surfaces WHERE sessionId = :sessionId")
+    suspend fun deleteSurfacesForSession(sessionId: String)
+
+    @Query("DELETE FROM ai_ui_surfaces WHERE surfaceId = :surfaceId")
+    suspend fun deleteSurfaceById(surfaceId: String)
+
     @Transaction
     suspend fun deleteSessionWithMessages(sessionId: String) {
+        deleteSurfacesForSession(sessionId)
         deleteMessagesForSession(sessionId)
         deleteSessionById(sessionId)
     }

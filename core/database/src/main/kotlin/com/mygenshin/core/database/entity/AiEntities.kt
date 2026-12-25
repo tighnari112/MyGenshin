@@ -1,6 +1,7 @@
 package com.mygenshin.core.database.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "ai_provider_configs")
@@ -35,6 +36,7 @@ data class AiChatMessageEntity(
     val sessionId: String,
     val role: String,
     val content: String,
+    val blocksJson: String = "[]",
     val toolTracesJson: String,
     val contextLabelsJson: String,
     val promptTokens: Int? = null,
@@ -43,6 +45,31 @@ data class AiChatMessageEntity(
     val isUsageEstimated: Boolean = false,
     val tokensPerSecond: Float? = null,
     val createdAtMillis: Long,
+)
+
+@Entity(
+    tableName = "ai_ui_surfaces",
+    indices = [
+        Index(value = ["sessionId"]),
+        Index(value = ["messageId"]),
+    ],
+)
+data class AiUiSurfaceEntity(
+    @PrimaryKey val surfaceId: String,
+    val messageId: String,
+    val sessionId: String,
+    val catalogId: String,
+    val tier: String,
+    val componentsJson: String,
+    val initialDataModelJson: String,
+    val userDataModelJson: String,
+    val stateRevision: Long = 0L,
+    val computedRevision: Long = 0L,
+    val extensionMetaJson: String? = null,
+    val provenanceJson: String = "{}",
+    val validationIssuesJson: String = "[]",
+    val orderIndex: Int = 0,
+    val updatedAtMillis: Long = 0L,
 )
 
 @Entity(tableName = "saved_team_plans")

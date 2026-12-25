@@ -16,6 +16,7 @@ import com.mygenshin.core.database.dao.WikiDao
 import com.mygenshin.core.database.entity.AiChatMessageEntity
 import com.mygenshin.core.database.entity.AiChatSessionEntity
 import com.mygenshin.core.database.entity.AiProviderConfigEntity
+import com.mygenshin.core.database.entity.AiUiSurfaceEntity
 import com.mygenshin.core.database.entity.ArtifactEntity
 import com.mygenshin.core.database.entity.BattleChronicleCacheEntity
 import com.mygenshin.core.database.entity.BuildPlanEntity
@@ -47,11 +48,12 @@ import com.mygenshin.core.database.entity.WeaponEntity
         AiProviderConfigEntity::class,
         AiChatSessionEntity::class,
         AiChatMessageEntity::class,
+        AiUiSurfaceEntity::class,
         SavedTeamPlanEntity::class,
         GachaRecordEntity::class,
         EnkaProfileEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class MyGenshinDatabase : RoomDatabase() {
@@ -82,12 +84,41 @@ abstract class MyGenshinDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ai_chat_messages ADD COLUMN blocksJson TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS ai_ui_surfaces (
+                        surfaceId TEXT NOT NULL PRIMARY KEY,
+                        messageId TEXT NOT NULL,
+                        sessionId TEXT NOT NULL,
+                        catalogId TEXT NOT NULL,
+                        tier TEXT NOT NULL,
+                        componentsJson TEXT NOT NULL,
+                        initialDataModelJson TEXT NOT NULL,
+                        userDataModelJson TEXT NOT NULL,
+                        stateRevision INTEGER NOT NULL DEFAULT 0,
+                        computedRevision INTEGER NOT NULL DEFAULT 0,
+                        extensionMetaJson TEXT,
+                        provenanceJson TEXT NOT NULL DEFAULT '{}',
+                        validationIssuesJson TEXT NOT NULL DEFAULT '[]',
+                        orderIndex INTEGER NOT NULL DEFAULT 0,
+                        updatedAtMillis INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ai_ui_surfaces_sessionId ON ai_ui_surfaces(sessionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_ai_ui_surfaces_messageId ON ai_ui_surfaces(messageId)")
+            }
+        }
+
         fun create(context: Context): MyGenshinDatabase = Room.databaseBuilder(
             context.applicationContext,
             MyGenshinDatabase::class.java,
             "mygenshin.db",
         )
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
     }

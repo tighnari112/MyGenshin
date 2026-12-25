@@ -73,6 +73,14 @@ object GsPtcBootstrap {
             listSaved: () => __call('team.listSaved', {}),
             save: (plan) => __call('team.save', plan || {}),
           }),
+          ui: Object.freeze({
+            catalog: Object.freeze({
+              list: (tier) => __call('ui.catalog.list', { tier: tier || '' }),
+              describe: (component) => __call('ui.catalog.describe', { component: component || '' }),
+            }),
+            validate: (payload, extension) => __call('ui.validate', { payload, extension: extension || null }),
+            emit: (payload, extension) => __call('ui.emit', { payload, extension: extension || null }),
+          }),
         });
     """.trimIndent()
 }

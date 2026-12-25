@@ -15,6 +15,7 @@ import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import com.mygenshin.app.data.AiChatRepositoryImpl
 import com.mygenshin.app.data.AiConfigRepositoryImpl
+import com.mygenshin.app.data.AppGenUiActionDispatcher
 import com.mygenshin.app.data.EnkaRepositoryImpl
 import com.mygenshin.app.data.GachaRepositoryImpl
 import com.mygenshin.app.data.GenshinPtcToolHost
@@ -202,6 +203,25 @@ class AppContainer(context: Context) {
      * Preloads 100% of all Wiki characters, weapons, artifacts, materials, and daily domain icons
      * into Coil's persistent 512MB disk cache (skipping already-cached entries with zero network cost).
      */
+    fun createGenUiActionDispatcher(
+        onOpenCharacterDetail: (characterId: String) -> Unit,
+        onOpenWeaponDetail: (weaponId: Int) -> Unit,
+        onOpenBuildPlans: () -> Unit,
+        onOpenGacha: () -> Unit,
+        onSendFollowUpPrompt: (prompt: String) -> Unit,
+    ): com.mygenshin.core.genui.action.GenUiActionDispatcher = AppGenUiActionDispatcher(
+        wikiDao = database.wikiDao(),
+        buildPlanDao = database.buildPlanDao(),
+        wikiRepository = wikiRepository,
+        buildPlanRepository = buildPlanRepository,
+        aiChatRepository = aiChatRepository,
+        onOpenCharacterDetail = onOpenCharacterDetail,
+        onOpenWeaponDetail = onOpenWeaponDetail,
+        onOpenBuildPlans = onOpenBuildPlans,
+        onOpenGacha = onOpenGacha,
+        onSendFollowUpPrompt = onSendFollowUpPrompt,
+    )
+
     fun preloadAllWikiAssets(context: Context = appContext) {
         val existing = wikiPreloadJob
         if (existing?.isActive == true) return

@@ -53,6 +53,7 @@ dependencies {
     implementation(project(":core:database"))
     implementation(project(":core:network"))
     implementation(project(":core:ptc"))
+    implementation(project(":core:genui"))
     implementation(project(":feature:today"))
     implementation(project(":feature:box"))
     implementation(project(":feature:wiki"))

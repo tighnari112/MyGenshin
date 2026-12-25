@@ -3,6 +3,7 @@ package com.mygenshin.feature.assistant
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.mygenshin.core.genui.state.SurfaceLifecycleManager
 import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatRepository
 import com.mygenshin.core.model.AiConfigRepository
@@ -10,6 +11,7 @@ import com.mygenshin.core.model.AiContextChip
 import com.mygenshin.core.model.AiMessageRole
 import com.mygenshin.core.model.AiStreamEvent
 import com.mygenshin.core.model.AiTeamSuggestion
+import com.mygenshin.core.model.GenUiEnvelope
 import com.mygenshin.core.model.WikiRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,13 +38,17 @@ class AssistantViewModel(
 
     private var streamJob: Job? = null
     private var streamToken: Int = 0
+    private val streamingSurfaceLifecycle = SurfaceLifecycleManager()
+    private val streamingSurfaceOrder = mutableListOf<String>()
 
     init {
         observeActiveConfig()
         observeSessions()
         observeCurrentMessages()
+        observeCurrentSurfaces()
         observeSavedTeams()
         observeWikiCharacters()
+        observeWikiWeapons()
     }
 
     private fun observeActiveConfig() {
@@ -95,6 +101,32 @@ class AssistantViewModel(
                 .collect { messages ->
                     _uiState.update { it.copy(messages = messages, isLoadingMessages = false) }
                 }
+        }
+    }
+
+    private fun observeCurrentSurfaces() {
+        viewModelScope.launch {
+            _uiState
+                .map { it.currentSessionId }
+                .distinctUntilChanged()
+                .flatMapLatest { sessionId ->
+                    if (sessionId == null) {
+                        flowOf(emptyList())
+                    } else {
+                        aiChatRepository.observeSurfaces(sessionId)
+                    }
+                }
+                .collect { surfaces ->
+                    _uiState.update { it.copy(surfacesById = surfaces.associateBy { s -> s.surfaceId }) }
+                }
+        }
+    }
+
+    private fun observeWikiWeapons() {
+        viewModelScope.launch {
+            wikiRepository.observeWeapons().collect { weapons ->
+                _uiState.update { it.copy(wikiWeapons = weapons) }
+            }
         }
     }
 
@@ -173,6 +205,22 @@ class AssistantViewModel(
 
             is AssistantAction.DeleteSavedTeam -> deleteSavedTeam(action.id)
 
+            is AssistantAction.PersistSurfaceState -> viewModelScope.launch {
+                runCatching {
+                    aiChatRepository.updateSurfaceUserState(
+                        surfaceId = action.surfaceId,
+                        userDataModel = action.userDataModel,
+                        stateRevision = action.stateRevision,
+                        computedRevision = action.computedRevision,
+                    )
+                }
+            }
+
+            is AssistantAction.SendFollowUpPrompt -> {
+                val state = _uiState.value
+                sendMessage(action.prompt, state.selectedContextChips)
+            }
+
             AssistantAction.DismissError -> _uiState.update { it.copy(errorMessage = null) }
         }
     }
@@ -207,12 +255,15 @@ class AssistantViewModel(
         }
 
         val token = ++streamToken
+        streamingSurfaceLifecycle.releaseAll()
+        streamingSurfaceOrder.clear()
         _uiState.update { state ->
             state.copy(
                 input = "",
                 isStreaming = true,
                 streamingText = "",
                 streamingTraces = emptyList(),
+                streamingSurfaces = emptyList(),
                 streamingCompletionTokens = 0,
                 streamingTokensPerSecond = null,
                 errorMessage = null,
@@ -244,11 +295,14 @@ class AssistantViewModel(
                 }
             } finally {
                 if (streamToken == token) {
+                    streamingSurfaceLifecycle.releaseAll()
+                    streamingSurfaceOrder.clear()
                     _uiState.update { state ->
                         state.copy(
                             isStreaming = false,
                             streamingText = "",
                             streamingTraces = emptyList(),
+                            streamingSurfaces = emptyList(),
                             streamingCompletionTokens = 0,
                             streamingTokensPerSecond = null,
                         )
@@ -279,6 +333,26 @@ class AssistantViewModel(
                 state.copy(streamingText = state.streamingText + event.delta)
             }
 
+            is AiStreamEvent.ReasoningDelta -> Unit
+
+            is AiStreamEvent.UiEnvelope -> {
+                val env = event.envelope
+                streamingSurfaceLifecycle.applyEnvelope(
+                    envelope = env,
+                    sessionId = _uiState.value.currentSessionId.orEmpty(),
+                    provenance = event.provenance,
+                )
+                if (env is GenUiEnvelope.DeleteSurface) {
+                    streamingSurfaceOrder.remove(env.surfaceId)
+                } else if (env.surfaceId !in streamingSurfaceOrder) {
+                    streamingSurfaceOrder += env.surfaceId
+                }
+                val snapshot = streamingSurfaceOrder.mapIndexedNotNull { idx, sid ->
+                    streamingSurfaceLifecycle.get(sid)?.state?.value?.toPersistableRecord(orderIndex = idx)
+                }
+                _uiState.update { it.copy(streamingSurfaces = snapshot) }
+            }
+
             is AiStreamEvent.MetricsUpdate -> _uiState.update { state ->
                 state.copy(
                     streamingCompletionTokens = event.completionTokens,
@@ -302,38 +376,57 @@ class AssistantViewModel(
                 state.copy(streamingTraces = traces)
             }
 
-            is AiStreamEvent.Completed -> _uiState.update { state ->
-                state.copy(
-                    isStreaming = false,
-                    streamingText = "",
-                    streamingTraces = emptyList(),
-                    streamingCompletionTokens = 0,
-                    streamingTokensPerSecond = null,
-                )
+            is AiStreamEvent.Completed -> {
+                streamingSurfaceLifecycle.releaseAll()
+                streamingSurfaceOrder.clear()
+                _uiState.update { state ->
+                    state.copy(
+                        isStreaming = false,
+                        streamingText = "",
+                        streamingTraces = emptyList(),
+                        streamingSurfaces = emptyList(),
+                        streamingCompletionTokens = 0,
+                        streamingTokensPerSecond = null,
+                    )
+                }
             }
 
-            is AiStreamEvent.Error -> _uiState.update { state ->
-                state.copy(
-                    isStreaming = false,
-                    streamingText = "",
-                    streamingTraces = emptyList(),
-                    streamingCompletionTokens = 0,
-                    streamingTokensPerSecond = null,
-                    errorMessage = event.message,
-                )
+            is AiStreamEvent.Error -> {
+                streamingSurfaceLifecycle.releaseAll()
+                streamingSurfaceOrder.clear()
+                _uiState.update { state ->
+                    state.copy(
+                        isStreaming = false,
+                        streamingText = "",
+                        streamingTraces = emptyList(),
+                        streamingSurfaces = emptyList(),
+                        streamingCompletionTokens = 0,
+                        streamingTokensPerSecond = null,
+                        errorMessage = event.message,
+                    )
+                }
             }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        streamingSurfaceLifecycle.releaseAll()
+        streamingSurfaceOrder.clear()
     }
 
     private fun stopStreaming() {
         streamToken++
         streamJob?.cancel()
         streamJob = null
+        streamingSurfaceLifecycle.releaseAll()
+        streamingSurfaceOrder.clear()
         _uiState.update { state ->
             state.copy(
                 isStreaming = false,
                 streamingText = "",
                 streamingTraces = emptyList(),
+                streamingSurfaces = emptyList(),
                 streamingCompletionTokens = 0,
                 streamingTokensPerSecond = null,
             )

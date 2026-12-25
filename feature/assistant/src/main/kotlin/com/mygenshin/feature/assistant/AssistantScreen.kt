@@ -29,6 +29,7 @@ import com.mygenshin.core.designsystem.effect.gsBackdropSource
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.genui.action.GenUiActionDispatcher
 import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatRepository
 import com.mygenshin.core.model.AiConfigRepository
@@ -59,6 +60,7 @@ fun AssistantRoute(
     onConsumeCharacterContext: () -> Unit = {},
     onOpenAiSettings: () -> Unit,
     onOpenCharacterDetail: (characterId: String) -> Unit,
+    genUiActionDispatcherFactory: ((onSendFollowUpPrompt: (String) -> Unit) -> GenUiActionDispatcher)? = null,
 ) {
     val viewModel: AssistantViewModel = viewModel(
         factory = AssistantViewModel.factory(
@@ -68,6 +70,11 @@ fun AssistantRoute(
         ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val genUiActionDispatcher = remember(genUiActionDispatcherFactory, viewModel) {
+        genUiActionDispatcherFactory?.invoke { prompt ->
+            viewModel.onAction(AssistantAction.SendFollowUpPrompt(prompt))
+        }
+    }
 
     LaunchedEffect(pendingCharacterContext) {
         val pending = pendingCharacterContext ?: return@LaunchedEffect
@@ -81,6 +88,7 @@ fun AssistantRoute(
         contentPadding = contentPadding,
         onOpenAiSettings = onOpenAiSettings,
         onOpenCharacterDetail = onOpenCharacterDetail,
+        genUiActionDispatcher = genUiActionDispatcher,
     )
 }
 
@@ -91,6 +99,7 @@ fun AssistantScreen(
     contentPadding: PaddingValues,
     onOpenAiSettings: () -> Unit = {},
     onOpenCharacterDetail: (String) -> Unit = {},
+    genUiActionDispatcher: GenUiActionDispatcher? = null,
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
@@ -160,9 +169,15 @@ fun AssistantScreen(
                     AiMessageRole.USER -> UserMessageBubble(message = message)
                     AiMessageRole.ASSISTANT -> AssistantMessageCard(
                         message = message,
+                        surfacesById = state.surfacesById,
                         wikiCharacters = state.wikiCharacters,
+                        wikiWeapons = state.wikiWeapons,
                         savedTeamKeys = state.savedTeamKeys,
+                        genUiActionDispatcher = genUiActionDispatcher,
                         onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
+                        onPersistSurfaceState = { sid, model, rev, compRev ->
+                            onAction(AssistantAction.PersistSurfaceState(sid, model, rev, compRev))
+                        },
                         onRegenerate = { onAction(AssistantAction.Regenerate) },
                         onOpenCharacterDetail = onOpenCharacterDetail,
                     )
@@ -174,10 +189,13 @@ fun AssistantScreen(
                     StreamingMessageCard(
                         content = state.streamingText,
                         traces = state.streamingTraces,
+                        streamingSurfaces = state.streamingSurfaces,
                         completionTokens = state.streamingCompletionTokens,
                         tokensPerSecond = state.streamingTokensPerSecond,
                         wikiCharacters = state.wikiCharacters,
+                        wikiWeapons = state.wikiWeapons,
                         savedTeamKeys = state.savedTeamKeys,
+                        genUiActionDispatcher = genUiActionDispatcher,
                         onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
                         onOpenCharacterDetail = onOpenCharacterDetail,
                     )

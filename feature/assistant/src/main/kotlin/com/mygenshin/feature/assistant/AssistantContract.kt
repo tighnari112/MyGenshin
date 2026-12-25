@@ -7,8 +7,11 @@ import com.mygenshin.core.model.AiContextChip
 import com.mygenshin.core.model.AiProviderConfig
 import com.mygenshin.core.model.AiTeamSuggestion
 import com.mygenshin.core.model.AiToolCallTrace
+import com.mygenshin.core.model.GenUiSurfaceRecord
 import com.mygenshin.core.model.SavedTeamPlan
 import com.mygenshin.core.model.WikiCharacter
+import com.mygenshin.core.model.WikiWeapon
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Quick-start prompt presets shown when the current conversation has no messages yet.
@@ -52,7 +55,9 @@ data class AssistantUiState(
     val sessions: List<AiChatSession> = emptyList(),
     val currentSessionId: String? = null,
     val messages: List<AiChatMessage> = emptyList(),
+    val surfacesById: Map<String, GenUiSurfaceRecord> = emptyMap(),
     val wikiCharacters: List<WikiCharacter> = emptyList(),
+    val wikiWeapons: List<WikiWeapon> = emptyList(),
     val savedTeams: List<SavedTeamPlan> = emptyList(),
     val savedTeamKeys: Set<String> = emptySet(),
     val selectedContextChips: List<AiContextChip> = emptyList(),
@@ -60,6 +65,7 @@ data class AssistantUiState(
     val isStreaming: Boolean = false,
     val streamingText: String = "",
     val streamingTraces: List<AiToolCallTrace> = emptyList(),
+    val streamingSurfaces: List<GenUiSurfaceRecord> = emptyList(),
     val streamingCompletionTokens: Int = 0,
     val streamingTokensPerSecond: Float? = null,
     val isLoadingMessages: Boolean = false,
@@ -86,5 +92,12 @@ sealed interface AssistantAction {
     data object DismissSavedTeamsSheet : AssistantAction
     data class SaveTeamPlan(val suggestion: AiTeamSuggestion) : AssistantAction
     data class DeleteSavedTeam(val id: Long) : AssistantAction
+    data class PersistSurfaceState(
+        val surfaceId: String,
+        val userDataModel: JsonObject,
+        val stateRevision: Long,
+        val computedRevision: Long,
+    ) : AssistantAction
+    data class SendFollowUpPrompt(val prompt: String) : AssistantAction
     data object DismissError : AssistantAction
 }

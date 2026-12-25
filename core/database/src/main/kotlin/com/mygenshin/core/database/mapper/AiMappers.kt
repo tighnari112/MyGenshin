@@ -3,19 +3,30 @@ package com.mygenshin.core.database.mapper
 import com.mygenshin.core.database.entity.AiChatMessageEntity
 import com.mygenshin.core.database.entity.AiChatSessionEntity
 import com.mygenshin.core.database.entity.AiProviderConfigEntity
+import com.mygenshin.core.database.entity.AiUiSurfaceEntity
 import com.mygenshin.core.database.entity.SavedTeamPlanEntity
 import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatSession
+import com.mygenshin.core.model.AiContentBlock
 import com.mygenshin.core.model.AiMessageRole
 import com.mygenshin.core.model.AiProviderConfig
 import com.mygenshin.core.model.AiProviderPreset
 import com.mygenshin.core.model.AiTeamMemberSuggestion
 import com.mygenshin.core.model.AiToolCallTrace
+import com.mygenshin.core.model.GenUiComponentNode
+import com.mygenshin.core.model.GenUiExtensionMeta
+import com.mygenshin.core.model.GenUiProvenanceRecord
+import com.mygenshin.core.model.GenUiSurfaceRecord
+import com.mygenshin.core.model.GenUiTier
+import com.mygenshin.core.model.GenUiValidationIssue
 import com.mygenshin.core.model.SavedTeamPlan
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 
-private val aiMapperJson = Json { ignoreUnknownKeys = true }
+private val aiMapperJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
 fun AiProviderConfigEntity.toDomain(): AiProviderConfig = AiProviderConfig(
     id = id,
@@ -70,6 +81,8 @@ fun AiChatMessageEntity.toDomain(): AiChatMessage = AiChatMessage(
     sessionId = sessionId,
     role = runCatching { AiMessageRole.valueOf(role) }.getOrDefault(AiMessageRole.ASSISTANT),
     content = content,
+    blocks = runCatching { aiMapperJson.decodeFromString<List<AiContentBlock>>(blocksJson) }
+        .getOrDefault(emptyList()),
     toolTraces = runCatching { aiMapperJson.decodeFromString<List<AiToolCallTrace>>(toolTracesJson) }
         .getOrDefault(emptyList()),
     contextLabels = runCatching { aiMapperJson.decodeFromString<List<String>>(contextLabelsJson) }
@@ -87,6 +100,7 @@ fun AiChatMessage.toEntity(): AiChatMessageEntity = AiChatMessageEntity(
     sessionId = sessionId,
     role = role.name,
     content = content,
+    blocksJson = aiMapperJson.encodeToString(blocks),
     toolTracesJson = aiMapperJson.encodeToString(toolTraces),
     contextLabelsJson = aiMapperJson.encodeToString(contextLabels),
     promptTokens = promptTokens,
@@ -95,6 +109,49 @@ fun AiChatMessage.toEntity(): AiChatMessageEntity = AiChatMessageEntity(
     isUsageEstimated = isUsageEstimated,
     tokensPerSecond = tokensPerSecond,
     createdAtMillis = createdAtMillis,
+)
+
+fun AiUiSurfaceEntity.toDomain(): GenUiSurfaceRecord = GenUiSurfaceRecord(
+    surfaceId = surfaceId,
+    messageId = messageId,
+    sessionId = sessionId,
+    catalogId = catalogId,
+    tier = runCatching { GenUiTier.valueOf(tier) }.getOrDefault(GenUiTier.L1),
+    components = runCatching { aiMapperJson.decodeFromString<List<GenUiComponentNode>>(componentsJson) }
+        .getOrDefault(emptyList()),
+    initialDataModel = runCatching { aiMapperJson.parseToJsonElement(initialDataModelJson).jsonObject }
+        .getOrDefault(buildJsonObject {}),
+    userDataModel = runCatching { aiMapperJson.parseToJsonElement(userDataModelJson).jsonObject }
+        .getOrDefault(buildJsonObject {}),
+    stateRevision = stateRevision,
+    computedRevision = computedRevision,
+    extensionMeta = extensionMetaJson?.let { raw ->
+        runCatching { aiMapperJson.decodeFromString<GenUiExtensionMeta>(raw) }.getOrNull()
+    },
+    provenance = runCatching { aiMapperJson.decodeFromString<GenUiProvenanceRecord>(provenanceJson) }
+        .getOrDefault(GenUiProvenanceRecord()),
+    validationIssues = runCatching { aiMapperJson.decodeFromString<List<GenUiValidationIssue>>(validationIssuesJson) }
+        .getOrDefault(emptyList()),
+    orderIndex = orderIndex,
+    updatedAtMillis = updatedAtMillis,
+)
+
+fun GenUiSurfaceRecord.toEntity(): AiUiSurfaceEntity = AiUiSurfaceEntity(
+    surfaceId = surfaceId,
+    messageId = messageId,
+    sessionId = sessionId,
+    catalogId = catalogId,
+    tier = tier.name,
+    componentsJson = aiMapperJson.encodeToString(components),
+    initialDataModelJson = initialDataModel.toString(),
+    userDataModelJson = userDataModel.toString(),
+    stateRevision = stateRevision,
+    computedRevision = computedRevision,
+    extensionMetaJson = extensionMeta?.let { aiMapperJson.encodeToString(it) },
+    provenanceJson = aiMapperJson.encodeToString(provenance),
+    validationIssuesJson = aiMapperJson.encodeToString(validationIssues),
+    orderIndex = orderIndex,
+    updatedAtMillis = updatedAtMillis,
 )
 
 fun SavedTeamPlanEntity.toDomain(): SavedTeamPlan = SavedTeamPlan(

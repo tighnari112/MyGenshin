@@ -4,9 +4,13 @@ import com.mygenshin.core.database.dao.AiDao
 import com.mygenshin.core.database.mapper.toDomain
 import com.mygenshin.core.database.mapper.toEntity
 import com.mygenshin.core.database.security.SecureCredentialStore
+import com.mygenshin.core.genui.protocol.GenUiMarkdownExtractor
+import com.mygenshin.core.genui.state.SurfaceLifecycleManager
+import com.mygenshin.core.genui.validation.GenUiValidator
 import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatRepository
 import com.mygenshin.core.model.AiChatSession
+import com.mygenshin.core.model.AiContentBlock
 import com.mygenshin.core.model.AiContextChip
 import com.mygenshin.core.model.AiMessageRole
 import com.mygenshin.core.model.AiModelMetadataCatalog
@@ -14,6 +18,10 @@ import com.mygenshin.core.model.AiStreamEvent
 import com.mygenshin.core.model.AiTeamSuggestion
 import com.mygenshin.core.model.AiTokenMeter
 import com.mygenshin.core.model.AiToolCallTrace
+import com.mygenshin.core.model.GenUiBudgetConfig
+import com.mygenshin.core.model.GenUiEnvelope
+import com.mygenshin.core.model.GenUiProvenanceRecord
+import com.mygenshin.core.model.GenUiSurfaceRecord
 import com.mygenshin.core.model.SavedTeamPlan
 import com.mygenshin.core.network.OpenAiChatRequestMessage
 import com.mygenshin.core.network.OpenAiHttpException
@@ -56,8 +64,26 @@ class AiChatRepositoryImpl(
     override fun observeMessages(sessionId: String): Flow<List<AiChatMessage>> =
         aiDao.observeMessages(sessionId).map { list -> list.map { it.toDomain() } }
 
+    override fun observeSurfaces(sessionId: String): Flow<List<GenUiSurfaceRecord>> =
+        aiDao.observeSurfaces(sessionId).map { list -> list.map { it.toDomain() } }
+
     override fun observeSavedTeams(): Flow<List<SavedTeamPlan>> =
         aiDao.observeSavedTeams().map { list -> list.map { it.toDomain() } }
+
+    override suspend fun updateSurfaceUserState(
+        surfaceId: String,
+        userDataModel: kotlinx.serialization.json.JsonObject,
+        stateRevision: Long,
+        computedRevision: Long,
+    ) {
+        aiDao.updateSurfaceUserState(
+            surfaceId = surfaceId,
+            userDataModelJson = userDataModel.toString(),
+            stateRevision = stateRevision,
+            computedRevision = computedRevision,
+            updatedAtMillis = System.currentTimeMillis(),
+        )
+    }
 
     override suspend fun createSession(title: String): AiChatSession {
         val session = AiChatSession(
@@ -167,12 +193,38 @@ class AiChatRepositoryImpl(
             apiMessages += OpenAiChatRequestMessage(role = role, content = msg.content)
         }
 
+        val assistantMessageId = UUID.randomUUID().toString()
+        val budget = GenUiBudgetConfig.DEFAULT
         val allTraces = mutableListOf<AiToolCallTrace>()
+        val preTextBlocks = mutableListOf<AiContentBlock>()
+        val ptcLifecycle = SurfaceLifecycleManager(budget)
+        val ptcSurfaceOrder = mutableListOf<String>()
         val finalTextBuilder = StringBuilder()
         var useTools = config.enableToolCalling
         var includeUsage = true
         val toolDefs = if (useTools) ptcToolDefinitions() else emptyList()
-        val ptcBridge = ptcToolHost.createBridge(allowWrite = allowWrite)
+        val ptcBridge = ptcToolHost.createBridge(
+            allowWrite = allowWrite,
+            budget = budget,
+            onUiEnvelope = { env, prov ->
+                val namespacedId = "${assistantMessageId}_${env.surfaceId}"
+                val remapped = remapSurfaceId(env, namespacedId)
+                ptcLifecycle.applyEnvelope(
+                    envelope = remapped,
+                    messageId = assistantMessageId,
+                    sessionId = sessionId,
+                    provenance = prov,
+                )
+                if (remapped is GenUiEnvelope.DeleteSurface) {
+                    ptcSurfaceOrder.remove(namespacedId)
+                    preTextBlocks.removeAll { it is AiContentBlock.SurfaceRef && it.surfaceId == namespacedId }
+                } else if (namespacedId !in ptcSurfaceOrder && ptcSurfaceOrder.size < budget.maxSurfacesPerMessage) {
+                    ptcSurfaceOrder += namespacedId
+                    preTextBlocks += AiContentBlock.SurfaceRef(namespacedId)
+                }
+                emit(AiStreamEvent.UiEnvelope(remapped, prov))
+            },
+        )
 
         var serverPromptTokens = 0
         var serverCompletionTokens = 0
@@ -293,6 +345,7 @@ class AiChatRepositoryImpl(
                             isRunning = true,
                         )
                         allTraces += runningTrace
+                        preTextBlocks += AiContentBlock.ToolCall(tc.id)
                         emit(AiStreamEvent.ToolStarted(runningTrace))
 
                         val exec = ptcRuntime.execute(script = script, bridge = ptcBridge)
@@ -357,7 +410,47 @@ class AiChatRepositoryImpl(
             }
 
             val completedAt = System.currentTimeMillis()
-            val assistantText = finalTextBuilder.toString().ifBlank { "已完成查询，但模型未返回文字回复。" }
+            val assistantText = finalTextBuilder.toString().ifBlank {
+                if (ptcSurfaceOrder.isNotEmpty()) "" else "已完成查询，但模型未返回文字回复。"
+            }
+
+            // Build unified ordered ContentBlocks & validated Surface records
+            val wikiIndex = ptcToolHost.loadWikiIndex()
+            val finalSurfaces = mutableListOf<GenUiSurfaceRecord>()
+            for (sid in ptcSurfaceOrder) {
+                val raw = ptcLifecycle.get(sid)?.state?.value?.toPersistableRecord(
+                    orderIndex = finalSurfaces.size,
+                    nowMillis = completedAt,
+                ) ?: continue
+                val report = GenUiValidator.validate(raw, wikiIndex, budget)
+                finalSurfaces += raw.copy(
+                    provenance = raw.provenance.copy(
+                        verifiedEntities = report.verifiedEntities,
+                        unverifiedEntities = report.unverifiedEntities,
+                    ),
+                    validationIssues = (raw.validationIssues + report.issues).distinct(),
+                )
+            }
+            val mdExtracted = GenUiMarkdownExtractor.extract(
+                content = assistantText,
+                messageId = assistantMessageId,
+                sessionId = sessionId,
+                wikiIndex = wikiIndex,
+                isStreaming = false,
+                budget = budget,
+            )
+            for (mdSurface in mdExtracted.surfaces) {
+                if (finalSurfaces.size < budget.maxSurfacesPerMessage &&
+                    finalSurfaces.none { it.surfaceId == mdSurface.surfaceId }
+                ) {
+                    finalSurfaces += mdSurface.copy(orderIndex = finalSurfaces.size, updatedAtMillis = completedAt)
+                }
+            }
+            val finalBlocks = buildList {
+                addAll(preTextBlocks)
+                addAll(mdExtracted.blocks)
+            }
+
             val promptTokens = if (hasServerUsage && serverPromptTokens > 0) {
                 serverPromptTokens
             } else {
@@ -390,10 +483,11 @@ class AiChatRepositoryImpl(
             )
 
             val assistantMsg = AiChatMessage(
-                id = UUID.randomUUID().toString(),
+                id = assistantMessageId,
                 sessionId = sessionId,
                 role = AiMessageRole.ASSISTANT,
                 content = assistantText,
+                blocks = finalBlocks,
                 toolTraces = allTraces.toList(),
                 promptTokens = promptTokens,
                 completionTokens = completionTokens,
@@ -403,15 +497,18 @@ class AiChatRepositoryImpl(
                 createdAtMillis = completedAt,
             )
             aiDao.upsertMessage(assistantMsg.toEntity())
+            if (finalSurfaces.isNotEmpty()) {
+                aiDao.upsertSurfaces(finalSurfaces.map { it.toEntity() })
+            }
             aiDao.upsertSession(
                 AiChatSession(
                     id = sessionId,
                     title = sessionTitle,
-                    lastMessagePreview = assistantText.replace("\n", " ").take(45),
+                    lastMessagePreview = assistantText.ifBlank { "生成交互视图" }.replace("\n", " ").take(45),
                     updatedAtMillis = completedAt,
                 ).toEntity(),
             )
-            emit(AiStreamEvent.Completed(assistantMsg))
+            emit(AiStreamEvent.Completed(assistantMsg, finalSurfaces))
         } catch (cancel: CancellationException) {
             // Persist partial response if user manually stopped generation mid-stream
             val partial = finalTextBuilder.toString().trim()
@@ -471,6 +568,8 @@ class AiChatRepositoryImpl(
                 - gs.calc.damageExpectation({base_stat, multiplier_pct, flat_bonus?, dmg_bonus_pct?, crit_rate_pct?, crit_dmg_pct?, reaction?, em?, char_level?, enemy_level?, def_reduction_pct?, def_ignore_pct?, enemy_res_pct?, res_shred_pct?})
                 - gs.chronicle.getOverview() / gs.chronicle.getAbyss('current'|'previous')
                 - gs.plan.list() / gs.gacha.getStats(uid?) / gs.team.listSaved()
+                - 【生成式 UI (A2UI v0.9)】gs.ui.catalog.list(tier?) / gs.ui.catalog.describe(componentName) / gs.ui.validate(envelopes, extension?) / gs.ui.emit(envelopes, extension?)
+                  （需要构建配队对比、养成材料入库、角色/圣遗物体检等交互视图时，先按需调用 catalog.list/describe 获取组件规范，再用 gs.ui.emit 发送标准 A2UI v0.9 信封数组）
                 - 【仅在用户明确要求写入时允许】gs.plan.addCharacterPlan({query, from_level, to_level, from_normal?, to_normal?, from_skill?, to_skill?, from_burst?, to_burst?}) / gs.plan.addWeaponPlan({query, from_level, to_level}) / gs.team.save({title, subtitle?, members:[{name, role?, weapon?, artifact?}], rotation?, substitutes?, tags?})
             """.trimIndent(),
             parametersSchema = buildJsonObject {
@@ -498,6 +597,14 @@ class AiChatRepositoryImpl(
             },
         ),
     )
+
+    private fun remapSurfaceId(env: GenUiEnvelope, newId: String): GenUiEnvelope = when (env) {
+        is GenUiEnvelope.CreateSurface -> env.copy(surfaceId = newId)
+        is GenUiEnvelope.UpdateComponents -> env.copy(surfaceId = newId)
+        is GenUiEnvelope.UpdateDataModel -> env.copy(surfaceId = newId)
+        is GenUiEnvelope.DeleteSurface -> env.copy(surfaceId = newId)
+        is GenUiEnvelope.ExtensionMetaUpdate -> env.copy(surfaceId = newId)
+    }
 
     companion object {
         private const val MAX_TOOL_ROUNDS = 4

@@ -49,8 +49,15 @@ import com.mygenshin.core.designsystem.effect.GsBackdrop
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.genui.action.GenUiActionDispatcher
+import com.mygenshin.core.genui.protocol.AiMessageBlockMigrator
+import com.mygenshin.core.genui.protocol.GenUiMarkdownExtractor
+import com.mygenshin.core.genui.renderer.GenUiSurfaceHost
+import com.mygenshin.core.genui.renderer.GenUiSurfaceLoadingSkeleton
+import com.mygenshin.core.genui.validation.GenUiWikiIndex
 import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatSession
+import com.mygenshin.core.model.AiContentBlock
 import com.mygenshin.core.model.AiContextChip
 import com.mygenshin.core.model.AiMessageSegment
 import com.mygenshin.core.model.AiTeamCardParser
@@ -58,8 +65,15 @@ import com.mygenshin.core.model.AiTeamMemberSuggestion
 import com.mygenshin.core.model.AiTeamSuggestion
 import com.mygenshin.core.model.AiTokenMeter
 import com.mygenshin.core.model.AiToolCallTrace
+import com.mygenshin.core.model.GenUiActionOutcome
+import com.mygenshin.core.model.GenUiClientAction
+import com.mygenshin.core.model.GenUiSurfaceRecord
 import com.mygenshin.core.model.SavedTeamPlan
 import com.mygenshin.core.model.WikiCharacter
+import com.mygenshin.core.model.WikiWeapon
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
@@ -224,14 +238,19 @@ internal fun UserMessageBubble(message: AiChatMessage) {
 @Composable
 internal fun AssistantMessageCard(
     message: AiChatMessage,
+    surfacesById: Map<String, GenUiSurfaceRecord> = emptyMap(),
     wikiCharacters: List<WikiCharacter>,
+    wikiWeapons: List<WikiWeapon> = emptyList(),
     savedTeamKeys: Set<String>,
+    genUiActionDispatcher: GenUiActionDispatcher? = null,
     onSaveTeam: (AiTeamSuggestion) -> Unit,
+    onPersistSurfaceState: (String, JsonObject, Long, Long) -> Unit = { _, _, _, _ -> },
     onRegenerate: () -> Unit,
     onOpenCharacterDetail: (String) -> Unit,
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
+    @Suppress("DEPRECATION")
     val clipboardManager = LocalClipboardManager.current
     var copied by remember(message.id) { mutableStateOf(false) }
     var showTokenDetail by remember(message.id) { mutableStateOf(false) }
@@ -243,8 +262,23 @@ internal fun AssistantMessageCard(
         }
     }
 
-    val segments = remember(message.content, wikiCharacters) {
-        AiTeamCardParser.parseSegments(message.content, wikiCharacters, isStreaming = false)
+    val wikiIndex = remember(wikiCharacters, wikiWeapons) {
+        GenUiWikiIndex(characters = wikiCharacters, weapons = wikiWeapons)
+    }
+    val (resolvedBlocks, resolvedSurfaces) = remember(message, surfacesById, wikiIndex) {
+        AiMessageBlockMigrator.resolveBlocksAndSurfaces(message, surfacesById, wikiIndex)
+    }
+    val effectiveDispatcher = remember(genUiActionDispatcher, onOpenCharacterDetail, onSaveTeam) {
+        genUiActionDispatcher ?: FallbackPreviewGenUiDispatcher(onOpenCharacterDetail)
+    }
+    val completedWriteKeys = remember(savedTeamKeys) {
+        savedTeamKeys.map { "write.save_team:$it" }.toSet()
+    }
+    val hasExplicitToolBlocks = remember(resolvedBlocks) {
+        resolvedBlocks.any { it is AiContentBlock.ToolCall }
+    }
+    val tracesById = remember(message.toolTraces) {
+        message.toolTraces.associateBy { it.id }
     }
 
     val fallbackEstimatedCompletion = remember(message.content, message.totalTokens, message.completionTokens) {
@@ -291,18 +325,66 @@ internal fun AssistantMessageCard(
     }
 
     GsCard {
-        if (message.toolTraces.isNotEmpty()) {
+        if (message.toolTraces.isNotEmpty() && !hasExplicitToolBlocks) {
             CollapsibleToolSteps(traces = message.toolTraces, stateKey = message.id)
             Spacer(Modifier.height(spacing.sm))
         }
-        if (segments.isNotEmpty()) {
-            AssistantSegments(
-                segments = segments,
-                isStreaming = false,
-                savedTeamKeys = savedTeamKeys,
-                onSaveTeam = onSaveTeam,
-                onOpenCharacterDetail = onOpenCharacterDetail,
-            )
+        if (resolvedBlocks.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                resolvedBlocks.forEachIndexed { idx, block ->
+                    when (block) {
+                        is AiContentBlock.Markdown -> {
+                            if (block.text.isNotBlank()) {
+                                RichMarkdownContent(
+                                    markdown = block.text,
+                                    isStreaming = false,
+                                )
+                            }
+                        }
+                        is AiContentBlock.Reasoning -> {
+                            if (block.text.isNotBlank()) {
+                                Text(
+                                    text = block.text,
+                                    style = MiuixTheme.textStyles.footnote1,
+                                    color = colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        }
+                        is AiContentBlock.ToolCall -> {
+                            val trace = tracesById[block.traceId]
+                            if (trace != null) {
+                                CollapsibleToolSteps(
+                                    traces = listOf(trace),
+                                    stateKey = "${message.id}_tool_${block.traceId}_$idx",
+                                )
+                            }
+                        }
+                        is AiContentBlock.ToolResult -> Unit
+                        is AiContentBlock.SurfaceRef -> {
+                            val surfaceRecord = resolvedSurfaces[block.surfaceId]
+                            if (surfaceRecord != null) {
+                                GenUiSurfaceHost(
+                                    surface = surfaceRecord,
+                                    wikiIndex = wikiIndex,
+                                    actionDispatcher = effectiveDispatcher,
+                                    completedActionKeys = completedWriteKeys,
+                                    onPersistUserState = onPersistSurfaceState,
+                                )
+                            }
+                        }
+                        is AiContentBlock.ArtifactRef -> {
+                            Text(
+                                text = "交互视图：${block.title}",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(spacing.sm))
         Row(
@@ -384,17 +466,31 @@ private fun MessageFooterIconAction(
 internal fun StreamingMessageCard(
     content: String,
     traces: List<AiToolCallTrace>,
+    streamingSurfaces: List<GenUiSurfaceRecord> = emptyList(),
     completionTokens: Int,
     tokensPerSecond: Float?,
     wikiCharacters: List<WikiCharacter>,
+    wikiWeapons: List<WikiWeapon> = emptyList(),
     savedTeamKeys: Set<String>,
+    genUiActionDispatcher: GenUiActionDispatcher? = null,
     onSaveTeam: (AiTeamSuggestion) -> Unit,
     onOpenCharacterDetail: (String) -> Unit,
 ) {
     val spacing = GsTheme.spacing
     val colorScheme = MiuixTheme.colorScheme
-    val segments = remember(content, wikiCharacters) {
-        AiTeamCardParser.parseSegments(content, wikiCharacters, isStreaming = true)
+    val wikiIndex = remember(wikiCharacters, wikiWeapons) {
+        GenUiWikiIndex(characters = wikiCharacters, weapons = wikiWeapons)
+    }
+    val mdExtracted = remember(content, wikiIndex) {
+        GenUiMarkdownExtractor.extract(
+            content = content,
+            messageId = "streaming",
+            wikiIndex = wikiIndex,
+            isStreaming = true,
+        )
+    }
+    val effectiveDispatcher = remember(genUiActionDispatcher, onOpenCharacterDetail) {
+        genUiActionDispatcher ?: FallbackPreviewGenUiDispatcher(onOpenCharacterDetail)
     }
     val liveMetrics = remember(completionTokens, tokensPerSecond) {
         AiTokenMeter.formatCompactSummary(
@@ -409,7 +505,22 @@ internal fun StreamingMessageCard(
             CollapsibleToolSteps(traces = traces, stateKey = "streaming")
             Spacer(Modifier.height(spacing.sm))
         }
-        if (segments.isEmpty()) {
+        if (streamingSurfaces.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                streamingSurfaces.forEach { surfaceRecord ->
+                    GenUiSurfaceHost(
+                        surface = surfaceRecord,
+                        wikiIndex = wikiIndex,
+                        actionDispatcher = effectiveDispatcher,
+                    )
+                }
+            }
+            Spacer(Modifier.height(spacing.sm))
+        }
+        if (mdExtracted.blocks.isEmpty() && !mdExtracted.hasPendingStreamingSurface && streamingSurfaces.isEmpty()) {
             Text(
                 text = "正在思考…",
                 style = MiuixTheme.textStyles.body2,
@@ -418,13 +529,34 @@ internal fun StreamingMessageCard(
             Spacer(Modifier.height(spacing.xs))
             InfiniteProgressIndicator(Modifier.fillMaxWidth())
         } else {
-            AssistantSegments(
-                segments = segments,
-                isStreaming = true,
-                savedTeamKeys = savedTeamKeys,
-                onSaveTeam = onSaveTeam,
-                onOpenCharacterDetail = onOpenCharacterDetail,
-            )
+            val mdSurfacesById = remember(mdExtracted.surfaces) {
+                mdExtracted.surfaces.associateBy { it.surfaceId }
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                mdExtracted.blocks.forEach { block ->
+                    when (block) {
+                        is AiContentBlock.Markdown -> if (block.text.isNotBlank()) {
+                            RichMarkdownContent(markdown = block.text, isStreaming = true)
+                        }
+                        is AiContentBlock.SurfaceRef -> {
+                            mdSurfacesById[block.surfaceId]?.let { surfaceRecord ->
+                                GenUiSurfaceHost(
+                                    surface = surfaceRecord,
+                                    wikiIndex = wikiIndex,
+                                    actionDispatcher = effectiveDispatcher,
+                                )
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+                if (mdExtracted.hasPendingStreamingSurface) {
+                    GenUiSurfaceLoadingSkeleton()
+                }
+            }
             if (liveMetrics.isNotEmpty()) {
                 Spacer(Modifier.height(spacing.sm))
                 Text(
@@ -439,6 +571,21 @@ internal fun StreamingMessageCard(
                 )
             }
         }
+    }
+}
+
+private class FallbackPreviewGenUiDispatcher(
+    private val onOpenCharacterDetail: (String) -> Unit,
+) : GenUiActionDispatcher {
+    override suspend fun dispatchVerified(
+        action: GenUiClientAction,
+        confirmedByUser: Boolean,
+    ): GenUiActionOutcome {
+        if (action.name == "nav.character") {
+            val id = (action.context["characterId"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            if (id.isNotBlank()) onOpenCharacterDetail(id)
+        }
+        return GenUiActionOutcome(ok = true)
     }
 }
 

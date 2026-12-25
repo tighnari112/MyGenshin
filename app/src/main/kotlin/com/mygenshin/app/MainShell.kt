@@ -167,6 +167,15 @@ fun MainShell(
                         onConsumeCharacterContext = onConsumeCharacterContext,
                         onOpenAiSettings = onOpenAiSettings,
                         onOpenCharacterDetail = { id -> onOpenCharacter(id, 0) },
+                        genUiActionDispatcherFactory = { onSendFollowUp ->
+                            container.createGenUiActionDispatcher(
+                                onOpenCharacterDetail = { id -> onOpenCharacter(id, 0) },
+                                onOpenWeaponDetail = onOpenWeapon,
+                                onOpenBuildPlans = onOpenBuildPlans,
+                                onOpenGacha = onOpenGacha,
+                                onSendFollowUpPrompt = onSendFollowUp,
+                            )
+                        },
                     )
                     GsTab.Profile -> ProfileRoute(
                         contentPadding = innerPadding,
