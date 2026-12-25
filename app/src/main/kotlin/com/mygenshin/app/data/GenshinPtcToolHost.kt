@@ -227,11 +227,12 @@ class GenshinPtcToolHost(
     private fun buildUiSkillGuide(topic: String): JsonObject = when (topic.lowercase()) {
         "reactive_l2", "l2" -> buildJsonObject {
             put("topic", "reactive_l2")
-            put("summary", "使用通用控件(Slider/Switch/ChoicePicker/Stepper/MetricGrid) + 独立 extension.logic 实现本地零延迟响应式计算")
+            put("summary", "使用通用控件(Slider/Switch/ChoicePicker/Stepper/MetricGrid/CanvasView) + 独立 extension.logic 实现本地零延迟响应式计算")
+            put("minimalTemplate", """gs.ui.emit([{version:'v0.9',createSurface:{surfaceId:'calc',catalogId:'mygenshin://catalog/v1'}},{version:'v0.9',updateComponents:{surfaceId:'calc',components:[{id:'root',component:'Card',title:'动态试算',children:['s1','m1']},{id:'s1',component:'Slider',label:'暴击率',valuePath:'/inputs/cr',min:5,max:100,step:1,unit:'%'},{id:'m1',component:'MetricGrid',columns:2,items:[{label:'期望',value:{path:'/computed/expText'}}]}]}},{version:'v0.9',updateDataModel:{surfaceId:'calc',path:'',value:{inputs:{cr:70},computed:{expText:'--'}}}}],{surfaceId:'calc',tier:'L2',logic:{entry:'compute',script:'function compute(s){var cr=Math.min(100,s.inputs.cr)/100;return {expText:String(Math.round(10000*(1+cr*1.5)))};}'}})""")
             put("rules", buildJsonArray {
                 add(JsonPrimitive("所有输入控件使用 valuePath（如 '/inputs/critRate'）双向绑定 Data Model"))
-                add(JsonPrimitive("extension 参数独立传给 gs.ui.emit(envelopes, { surfaceId, tier: 'L2', logic: { entry: 'compute', script: 'function compute(state){ ... return { expected: ... }; }', handlers: { reset: 'function(state){ return { \"/inputs/critRate\": 50 }; }' } } })"))
-                add(JsonPrimitive("UI Runtime 无特权 API（禁止调用 gs.*），单次执行 < 60ms，纯函数返回扁平对象会自动写入 /computed/*"))
+                add(JsonPrimitive("extension 独立作为 gs.ui.emit 第二参数传入，绝不混入 createSurface 内部"))
+                add(JsonPrimitive("UI Runtime 无特权 API（禁止调用 gs.*），单次执行 < 60ms，返回扁平对象会自动写入 /computed/*"))
             })
         }
         "canvas_l3", "l3" -> buildJsonObject {

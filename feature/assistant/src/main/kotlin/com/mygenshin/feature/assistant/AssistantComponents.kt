@@ -274,11 +274,8 @@ internal fun AssistantMessageCard(
     val completedWriteKeys = remember(savedTeamKeys) {
         savedTeamKeys.map { "write.save_team:$it" }.toSet()
     }
-    val hasExplicitToolBlocks = remember(resolvedBlocks) {
-        resolvedBlocks.any { it is AiContentBlock.ToolCall }
-    }
-    val tracesById = remember(message.toolTraces) {
-        message.toolTraces.associateBy { it.id }
+    val visibleBlocks = remember(resolvedBlocks) {
+        resolvedBlocks.filterNot { it is AiContentBlock.ToolCall || it is AiContentBlock.ToolResult }
     }
 
     val fallbackEstimatedCompletion = remember(message.content, message.totalTokens, message.completionTokens) {
@@ -325,16 +322,16 @@ internal fun AssistantMessageCard(
     }
 
     GsCard {
-        if (message.toolTraces.isNotEmpty() && !hasExplicitToolBlocks) {
+        if (message.toolTraces.isNotEmpty()) {
             CollapsibleToolSteps(traces = message.toolTraces, stateKey = message.id)
             Spacer(Modifier.height(spacing.sm))
         }
-        if (resolvedBlocks.isNotEmpty()) {
+        if (visibleBlocks.isNotEmpty()) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                resolvedBlocks.forEachIndexed { idx, block ->
+                visibleBlocks.forEach { block ->
                     when (block) {
                         is AiContentBlock.Markdown -> {
                             if (block.text.isNotBlank()) {
@@ -353,15 +350,7 @@ internal fun AssistantMessageCard(
                                 )
                             }
                         }
-                        is AiContentBlock.ToolCall -> {
-                            val trace = tracesById[block.traceId]
-                            if (trace != null) {
-                                CollapsibleToolSteps(
-                                    traces = listOf(trace),
-                                    stateKey = "${message.id}_tool_${block.traceId}_$idx",
-                                )
-                            }
-                        }
+                        is AiContentBlock.ToolCall,
                         is AiContentBlock.ToolResult -> Unit
                         is AiContentBlock.SurfaceRef -> {
                             val surfaceRecord = resolvedSurfaces[block.surfaceId]

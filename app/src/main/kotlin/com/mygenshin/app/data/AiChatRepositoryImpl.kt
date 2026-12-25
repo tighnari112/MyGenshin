@@ -27,6 +27,7 @@ import com.mygenshin.core.network.OpenAiChatRequestMessage
 import com.mygenshin.core.network.OpenAiHttpException
 import com.mygenshin.core.network.OpenAiStreamClient
 import com.mygenshin.core.network.OpenAiToolDefinition
+import com.mygenshin.core.ptc.GsIntentRouter
 import com.mygenshin.core.ptc.GsPtcWritePolicy
 import com.mygenshin.core.ptc.PtcRuntime
 import kotlinx.coroutines.CancellationException
@@ -162,15 +163,18 @@ class AiChatRepositoryImpl(
         // Build conversation history (keep recent 14 messages to control token budget)
         val history = aiDao.getMessages(sessionId).map { it.toDomain() }.takeLast(14)
         val attachedContext = toolExecutor.buildAttachedContextSummary(contextChips)
-        val allowWrite = GsPtcWritePolicy.hasExplicitWriteIntent(userText)
+        val turnIntent = GsIntentRouter.analyze(userText, contextChips)
+        val allowWrite = turnIntent.allowDirectWrite
 
         val systemPrompt = buildString {
             append(DEFAULT_GENSHIN_SYSTEM_PROMPT)
+            append("\n\n")
+            append(turnIntent.routingDirective)
             append("\n\n当前本地写入权限：")
             if (allowWrite) {
                 append("【已授权】用户本次明确请求写入，可在 run_script 中按需调用 gs.plan.addCharacterPlan / gs.plan.addWeaponPlan / gs.team.save，并在回复中说明写入内容。")
             } else {
-                append("【仅只读】用户本次未明确要求写入本地数据，请勿调用任何写入方法；如需推荐配队或养成方案，请通过 gs-team 卡片或建议文本展示给用户确认。")
+                append("【仅只读】用户本次未明确要求写入本地数据，请勿调用任何写入方法；如需推荐配队或养成方案，请通过 gs.ui.emit() 输出交互卡片由用户弹窗确认。")
             }
             if (config.customSystemPrompt.isNotBlank()) {
                 append("\n\n用户附加偏好：\n")
@@ -238,8 +242,10 @@ class AiChatRepositoryImpl(
 
         try {
             var round = 0
+            var lastRoundHadToolCalls = false
             while (round < MAX_TOOL_ROUNDS) {
                 round++
+                lastRoundHadToolCalls = false
                 lastRoundStartNanos = System.nanoTime()
                 val onDelta: suspend (String) -> Unit = { delta ->
                     val nowNanos = System.nanoTime()
@@ -319,6 +325,7 @@ class AiChatRepositoryImpl(
                 if (roundResult.toolCalls.isEmpty()) {
                     break
                 }
+                lastRoundHadToolCalls = true
 
                 apiMessages += OpenAiChatRequestMessage(
                     role = "assistant",
@@ -387,6 +394,7 @@ class AiChatRepositoryImpl(
                             isRunning = true,
                         )
                         allTraces += runningTrace
+                        preTextBlocks += AiContentBlock.ToolCall(tc.id)
                         emit(AiStreamEvent.ToolStarted(runningTrace))
 
                         val exec = toolExecutor.execute(tc.name, tc.argumentsJson)
@@ -409,9 +417,52 @@ class AiChatRepositoryImpl(
                 }
             }
 
+            // Guaranteed text synthesis pass: if tool rounds hit the cap OR the model finished tool calls
+            // without writing any text, run ONE final tool-free pass so the user always gets a clear answer.
+            if (finalTextBuilder.isBlank() && (lastRoundHadToolCalls || (allTraces.isNotEmpty() && ptcSurfaceOrder.isEmpty()))) {
+                if (!lastRoundHadToolCalls) {
+                    apiMessages += OpenAiChatRequestMessage(
+                        role = "user",
+                        content = "请基于以上工具查询结果，直接向我输出简洁清晰的简体中文结论与建议。",
+                    )
+                }
+                lastRoundStartNanos = System.nanoTime()
+                val synthResult = runCatching {
+                    streamClient.streamChatCompletion(
+                        baseUrl = config.baseUrl,
+                        apiKey = apiKey,
+                        model = config.model,
+                        temperature = config.temperature,
+                        messages = apiMessages,
+                        tools = emptyList(),
+                        maxOutputTokens = config.maxOutputTokens,
+                        supportsReasoning = config.supportsReasoning,
+                        sessionId = sessionId,
+                        includeUsage = includeUsage,
+                        onTextDelta = { delta ->
+                            val nowNanos = System.nanoTime()
+                            if (firstTextTokenNanos == 0L) firstTextTokenNanos = nowNanos
+                            lastTextTokenNanos = nowNanos
+                            finalTextBuilder.append(delta)
+                            emit(AiStreamEvent.TextDelta(delta))
+                        },
+                    )
+                }.getOrNull()
+                synthResult?.usage?.let { usage ->
+                    hasServerUsage = true
+                    serverPromptTokens += usage.promptTokens
+                    serverCompletionTokens += usage.completionTokens
+                    serverTotalTokens += usage.totalTokens
+                }
+            }
+
             val completedAt = System.currentTimeMillis()
-            val assistantText = finalTextBuilder.toString().ifBlank {
-                if (ptcSurfaceOrder.isNotEmpty()) "" else "已完成查询，但模型未返回文字回复。"
+            val assistantText = finalTextBuilder.toString().trim().ifBlank {
+                if (ptcSurfaceOrder.isNotEmpty()) {
+                    "已为你生成交互视图，可直接在上方查看并调节参数。"
+                } else {
+                    "已完成查询，但模型未返回文字回复，可点击下方重试按钮再次生成。"
+                }
             }
 
             // Build unified ordered ContentBlocks & validated Surface records
@@ -612,7 +663,7 @@ class AiChatRepositoryImpl(
     }
 
     companion object {
-        private const val MAX_TOOL_ROUNDS = 4
+        private const val MAX_TOOL_ROUNDS = 6
         const val PTC_TOOL_NAME = "run_script"
 
         private val DEFAULT_GENSHIN_SYSTEM_PROMPT = """
