@@ -113,4 +113,91 @@ class RichMarkdownParserTest {
         assertTrue(details.innerBlocks.isNotEmpty())
         assertFalse(blocks.toString().contains("alert('xss')"))
     }
+
+    @Test
+    fun `parses single-line and multi-line bracket display LaTeX and inline paren LaTeX`() {
+        val md = """
+            行内公式 \(E = mc^2\) 正常解析。
+
+            \[ \text{DMG} = A \times B \]
+
+            \[
+            \frac{190}{190 + L + 100}
+            \]
+        """.trimIndent()
+
+        val blocks = RichMarkdownParser.parse(md)
+        assertEquals(3, blocks.size)
+
+        val para = blocks[0] as RichBlock.Paragraph
+        val inlineMath = para.inlines.filterIsInstance<RichInline.InlineMath>().single()
+        assertEquals("E = mc^2", inlineMath.latex)
+
+        val singleLineMath = blocks[1] as RichBlock.MathBlock
+        assertTrue(singleLineMath.isClosed)
+        assertEquals("""\text{DMG} = A \times B""", singleLineMath.latex)
+
+        val multiLineMath = blocks[2] as RichBlock.MathBlock
+        assertTrue(multiLineMath.isClosed)
+        assertEquals("""\frac{190}{190 + L + 100}""", multiLineMath.latex)
+    }
+
+    @Test
+    fun `offline rich main-frame allowlist permits inline data document and rejects external origins`() {
+        assertTrue(
+            isAllowedOfflineRichMainFrame(
+                isForMainFrame = true,
+                scheme = "data",
+                host = null,
+                path = null,
+                fullUrl = "data:text/html;charset=utf-8;base64,PGh0bWw+",
+            ),
+        )
+        assertTrue(
+            isAllowedOfflineRichMainFrame(
+                isForMainFrame = true,
+                scheme = "https",
+                host = "rich.local",
+                path = "/",
+                fullUrl = "https://rich.local/",
+            ),
+        )
+        assertTrue(
+            isAllowedOfflineRichMainFrame(
+                isForMainFrame = true,
+                scheme = "about",
+                host = null,
+                path = "blank",
+                fullUrl = "about:blank",
+            ),
+        )
+        // Subresources and external URLs must never bypass asset/403 enforcement.
+        assertFalse(
+            isAllowedOfflineRichMainFrame(
+                isForMainFrame = false,
+                scheme = "data",
+                host = null,
+                path = null,
+                fullUrl = "data:text/html;base64,abc",
+            ),
+        )
+        assertFalse(
+            isAllowedOfflineRichMainFrame(
+                isForMainFrame = true,
+                scheme = "https",
+                host = "evil.example",
+                path = "/",
+                fullUrl = "https://evil.example/",
+            ),
+        )
+        assertFalse(
+            isAllowedOfflineRichMainFrame(
+                isForMainFrame = true,
+                scheme = "https",
+                host = "rich.local",
+                path = "/katex/katex.min.js",
+                fullUrl = "https://rich.local/katex/katex.min.js",
+            ),
+        )
+    }
 }

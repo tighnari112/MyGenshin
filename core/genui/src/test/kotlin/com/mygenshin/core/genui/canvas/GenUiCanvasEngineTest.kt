@@ -266,6 +266,60 @@ class GenUiCanvasEngineTest {
         assertNull(findHitTarget(scene.hitTargets, 186f, 12f, slopScale = 1f))
     }
 
+    @Test
+    fun `canvas style resolves color alias for fill and stroke and radius alias for roundRect`() {
+        val props = buildJsonObject {
+            put("viewport", buildJsonObject {
+                put("width", 340)
+                put("height", 176)
+            })
+            put("layers", buildJsonArray {
+                add(buildJsonObject {
+                    put("type", "rect")
+                    put("x", 96)
+                    put("y", 30)
+                    put("width", 172)
+                    put("height", 14)
+                    put("color", "outline")
+                })
+                add(buildJsonObject {
+                    put("type", "roundRect")
+                    put("x", 96)
+                    put("y", 64)
+                    put("width", 120)
+                    put("height", 14)
+                    put("radius", 7)
+                    put("color", "element.anemo")
+                })
+                add(buildJsonObject {
+                    put("type", "line")
+                    put("x1", 0)
+                    put("y1", 10)
+                    put("x2", 100)
+                    put("y2", 10)
+                    put("color", "primary")
+                })
+            })
+        }
+
+        val scene = expandCanvasScene(props, buildJsonObject {}, scopePrefix = "", budget = GenUiBudgetConfig.DEFAULT)
+        assertEquals(3, scene.primitiveCount)
+
+        val track = (scene.roots[0] as CanvasDrawNode).primitive as CanvasRectPrimitive
+        assertEquals("outline", track.style.fill)
+        assertNull(track.style.stroke)
+
+        val bar = (scene.roots[1] as CanvasDrawNode).primitive as CanvasRectPrimitive
+        assertEquals("element.anemo", bar.style.fill)
+        assertTrue(bar.rounded)
+        assertEquals(7f, bar.rx, 0.001f)
+        assertEquals(7f, bar.ry, 0.001f)
+
+        val line = (scene.roots[2] as CanvasDrawNode).primitive as CanvasLinePrimitive
+        assertNull(line.style.fill)
+        assertEquals("primary", line.style.stroke)
+    }
+
     private fun countDrawNodes(nodes: List<CanvasNode>): Int = nodes.sumOf { node ->
         when (node) {
             is CanvasDrawNode -> 1

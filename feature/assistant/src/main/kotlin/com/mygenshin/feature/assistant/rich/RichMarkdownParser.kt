@@ -154,12 +154,13 @@ object RichMarkdownParser {
             }
 
             // 2. Display Math block: $$ ... $$ or \[ ... \]
-            if (trimmed.startsWith("$$") || trimmed == "\\[") {
+            if (trimmed.startsWith("$$") || trimmed.startsWith("\\[")) {
                 val isDollar = trimmed.startsWith("$$")
+                val startMarker = if (isDollar) "$$" else "\\["
                 val endMarker = if (isDollar) "$$" else "\\]"
-                // Single-line $$ expr $$
-                if (isDollar && trimmed.length > 4 && trimmed.endsWith("$$")) {
-                    val expr = trimmed.removePrefix("$$").removeSuffix("$$").trim()
+                // Single-line $$ expr $$ or \[ expr \]
+                if (trimmed.length > startMarker.length + endMarker.length && trimmed.endsWith(endMarker)) {
+                    val expr = trimmed.removePrefix(startMarker).removeSuffix(endMarker).trim()
                     if (expr.isNotEmpty()) {
                         blocks += RichBlock.MathBlock(expr, isClosed = true)
                     }
@@ -167,14 +168,14 @@ object RichMarkdownParser {
                     continue
                 }
                 val mathLines = mutableListOf<String>()
-                val firstRemainder = if (isDollar) trimmed.removePrefix("$$").trim() else ""
+                val firstRemainder = trimmed.removePrefix(startMarker).trim()
                 if (firstRemainder.isNotEmpty()) mathLines += firstRemainder
                 var closed = false
                 i++
                 while (i < n) {
                     val t = lines[i].trim()
-                    if (t == endMarker || (isDollar && t.endsWith("$$"))) {
-                        val before = if (isDollar) t.removeSuffix("$$").trim() else ""
+                    if (t == endMarker || t.endsWith(endMarker)) {
+                        val before = t.removeSuffix(endMarker).trim()
                         if (before.isNotEmpty()) mathLines += before
                         closed = true
                         i++
@@ -410,7 +411,7 @@ object RichMarkdownParser {
         val trimmed = line.trim()
         if (trimmed.isEmpty()) return true
         if (FENCE_START.matches(line)) return true
-        if (trimmed.startsWith("$$") || trimmed == "\\[") return true
+        if (trimmed.startsWith("$$") || trimmed.startsWith("\\[")) return true
         if (trimmed.startsWith("<svg", ignoreCase = true)) return true
         if (trimmed.startsWith("<details", ignoreCase = true)) return true
         if (trimmed.startsWith("<table", ignoreCase = true)) return true

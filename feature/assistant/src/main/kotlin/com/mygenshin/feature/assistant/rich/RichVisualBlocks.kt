@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +67,19 @@ private fun Color.toCssHex(): String {
     return String.format(Locale.US, "#%06X", rgb)
 }
 
+internal fun isAllowedOfflineRichMainFrame(
+    isForMainFrame: Boolean,
+    scheme: String?,
+    host: String?,
+    path: String?,
+    fullUrl: String?,
+): Boolean {
+    if (!isForMainFrame) return false
+    if (scheme.equals("data", ignoreCase = true)) return true
+    if (fullUrl.equals("about:blank", ignoreCase = true)) return true
+    return host.equals(RICH_VIRTUAL_HOST, ignoreCase = true) && path.orEmpty().trimStart('/').isEmpty()
+}
+
 /**
  * Strictly offline asset-only WebViewClient: serves bundled KaTeX & Mermaid assets from
  * `assets/rich_render/` under virtual HTTPS origin `https://rich.local/` (zero CORS issues
@@ -81,6 +96,19 @@ private class OfflineRichAssetWebViewClient(
         request: WebResourceRequest?,
     ): WebResourceResponse? {
         val uri = request?.url ?: return emptyForbidden()
+        // Allow Chromium's inline loadDataWithBaseURL() main document (`data:text/html;...`,
+        // `about:blank`, or base virtual origin `https://rich.local/`) to render directly.
+        if (
+            isAllowedOfflineRichMainFrame(
+                isForMainFrame = request.isForMainFrame,
+                scheme = uri.scheme,
+                host = uri.host,
+                path = uri.path,
+                fullUrl = uri.toString(),
+            )
+        ) {
+            return null
+        }
         if (!uri.host.equals(RICH_VIRTUAL_HOST, ignoreCase = true)) {
             return emptyForbidden()
         }
@@ -88,18 +116,22 @@ private class OfflineRichAssetWebViewClient(
         if (relPath.isEmpty() || relPath.contains("..")) {
             return emptyForbidden()
         }
-        val mime = when {
-            relPath.endsWith(".js", ignoreCase = true) -> "application/javascript"
-            relPath.endsWith(".css", ignoreCase = true) -> "text/css"
-            relPath.endsWith(".woff2", ignoreCase = true) -> "font/woff2"
-            relPath.endsWith(".woff", ignoreCase = true) -> "font/woff"
-            relPath.endsWith(".ttf", ignoreCase = true) -> "font/ttf"
-            relPath.endsWith(".svg", ignoreCase = true) -> "image/svg+xml"
-            else -> "application/octet-stream"
+        val (mime, encoding) = when {
+            relPath.endsWith(".js", ignoreCase = true) -> "application/javascript" to "UTF-8"
+            relPath.endsWith(".css", ignoreCase = true) -> "text/css" to "UTF-8"
+            relPath.endsWith(".woff2", ignoreCase = true) -> "font/woff2" to null
+            relPath.endsWith(".woff", ignoreCase = true) -> "font/woff" to null
+            relPath.endsWith(".ttf", ignoreCase = true) -> "font/ttf" to null
+            relPath.endsWith(".svg", ignoreCase = true) -> "image/svg+xml" to "UTF-8"
+            else -> "application/octet-stream" to null
         }
+        val headers = mapOf(
+            "Access-Control-Allow-Origin" to "*",
+            "Cache-Control" to "no-store",
+        )
         return runCatching {
             val stream = appContext.assets.open("rich_render/$relPath")
-            WebResourceResponse(mime, "UTF-8", stream)
+            WebResourceResponse(mime, encoding, 200, "OK", headers, stream)
         }.getOrElse { emptyForbidden() }
     }
 
@@ -132,17 +164,40 @@ private fun OfflineSandboxedWebView(
     minHeightDp: Float,
     maxHeightDp: Float,
     modifier: Modifier = Modifier,
+    allowPinchZoom: Boolean = false,
     onRenderError: ((String) -> Unit)? = null,
 ) {
     var contentHeightDp by remember(html) { mutableFloatStateOf(initialHeightDp) }
     var lastLoadedHtml by remember { mutableStateOf("") }
+    val webViewHolder = remember { arrayOfNulls<WebView>(1) }
+    val currentMinHeight by rememberUpdatedState(minHeightDp)
+    val currentMaxHeight by rememberUpdatedState(maxHeightDp)
+    val currentOnRenderError by rememberUpdatedState(onRenderError)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            val wv = webViewHolder[0]
+            webViewHolder[0] = null
+            if (wv != null) {
+                try {
+                    wv.stopLoading()
+                    wv.removeJavascriptInterface("GsRichBridge")
+                    wv.loadUrl("about:blank")
+                    wv.removeAllViews()
+                    wv.destroy()
+                } catch (_: Throwable) {
+                    // Best-effort teardown when leaving LazyColumn composition.
+                }
+            }
+        }
+    }
 
     AndroidView(
         factory = { ctx ->
             val appCtx = ctx.applicationContext
             WebView(ctx).apply {
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                isVerticalScrollBarEnabled = false
+                isVerticalScrollBarEnabled = allowPinchZoom
                 isHorizontalScrollBarEnabled = true
                 overScrollMode = WebView.OVER_SCROLL_NEVER
                 settings.apply {
@@ -152,23 +207,25 @@ private fun OfflineSandboxedWebView(
                     allowContentAccess = false
                     cacheMode = WebSettings.LOAD_NO_CACHE
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    setSupportZoom(false)
-                    builtInZoomControls = false
+                    setSupportZoom(allowPinchZoom)
+                    builtInZoomControls = allowPinchZoom
+                    displayZoomControls = false
                 }
                 webViewClient = OfflineRichAssetWebViewClient(appCtx)
                 addJavascriptInterface(
                     RichHeightBridge(
                         onHeightDp = { h ->
                             post {
-                                contentHeightDp = h.coerceIn(minHeightDp, maxHeightDp)
+                                contentHeightDp = h.coerceIn(currentMinHeight, currentMaxHeight)
                             }
                         },
                         onRenderError = { err ->
-                            post { onRenderError?.invoke(err) }
+                            post { currentOnRenderError?.invoke(err) }
                         },
                     ),
                     "GsRichBridge",
                 )
+                webViewHolder[0] = this
             }
         },
         update = { webView ->
@@ -318,6 +375,7 @@ internal fun RichMermaidBlockCard(
     val isDark = GsTheme.isDark
     val clipboard = LocalClipboardManager.current
     var showSource by remember(diagram) { mutableStateOf(false) }
+    var showZoomDialog by remember(diagram) { mutableStateOf(false) }
     var copied by remember(diagram) { mutableStateOf(false) }
     var renderError by remember(diagram) { mutableStateOf<String?>(null) }
 
@@ -326,6 +384,21 @@ internal fun RichMermaidBlockCard(
             delay(1_600L)
             copied = false
         }
+    }
+
+    val textHex = colorScheme.onSurface.toCssHex()
+    val primaryHex = colorScheme.primary.toCssHex()
+    val surfaceHex = colorScheme.surfaceContainer.toCssHex()
+    val outlineHex = colorScheme.outline.toCssHex()
+    val html = remember(diagram, isDark, textHex, primaryHex, surfaceHex, outlineHex) {
+        buildMermaidHtml(
+            diagram = diagram,
+            isDark = isDark,
+            textColor = textHex,
+            primaryColor = primaryHex,
+            surfaceColor = surfaceHex,
+            outlineColor = outlineHex,
+        )
     }
 
     Column(
@@ -353,6 +426,12 @@ internal fun RichMermaidBlockCard(
                 color = colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
             )
+            if (isClosed && !showSource) {
+                RichHeaderChip(
+                    label = "大图",
+                    onClick = { showZoomDialog = true },
+                )
+            }
             if (isClosed) {
                 RichHeaderChip(
                     label = if (showSource) "图表" else "源码",
@@ -393,16 +472,6 @@ internal fun RichMermaidBlockCard(
             }
 
             else -> {
-                val textHex = colorScheme.onSurface.toCssHex()
-                val primaryHex = colorScheme.primary.toCssHex()
-                val html = remember(diagram, isDark, textHex, primaryHex) {
-                    buildMermaidHtml(
-                        diagram = diagram,
-                        isDark = isDark,
-                        textColor = textHex,
-                        primaryColor = primaryHex,
-                    )
-                }
                 if (renderError != null) {
                     Text(
                         text = "Mermaid 渲染失败：$renderError",
@@ -413,13 +482,40 @@ internal fun RichMermaidBlockCard(
                 }
                 OfflineSandboxedWebView(
                     html = html,
-                    initialHeightDp = 160f,
+                    initialHeightDp = 180f,
                     minHeightDp = 80f,
-                    maxHeightDp = 640f,
+                    maxHeightDp = 720f,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                     onRenderError = { renderError = it },
                 )
             }
+        }
+    }
+
+    OverlayDialog(
+        show = showZoomDialog,
+        title = "Mermaid 图表预览",
+        onDismissRequest = { showZoomDialog = false },
+        surface = gsDialogSurface(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            OfflineSandboxedWebView(
+                html = html,
+                initialHeightDp = 360f,
+                minHeightDp = 240f,
+                maxHeightDp = 460f,
+                allowPinchZoom = true,
+            )
+            Spacer(Modifier.height(12.dp))
+            TextButton(
+                text = "关闭",
+                onClick = { showZoomDialog = false },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
         }
     }
 }
@@ -666,14 +762,22 @@ private fun buildKatexDisplayHtml(
             html, body {
               margin: 0; padding: 0; background: transparent; color: $textColor;
               font-family: -apple-system, sans-serif;
+              overflow-y: hidden;
             }
             #math {
               padding: 8px 6px;
               overflow-x: auto;
+              overflow-y: hidden;
+              -webkit-overflow-scrolling: touch;
               text-align: center;
               font-size: 15px;
             }
-            .katex-display { margin: 0.2em 0; }
+            .katex-display {
+              margin: 0.2em 0;
+              overflow-x: auto;
+              overflow-y: hidden;
+              padding: 2px 0;
+            }
             .err { color: $errorColor; font-family: monospace; font-size: 12px; text-align: left; white-space: pre-wrap; }
           </style>
         </head>
@@ -683,20 +787,27 @@ private fun buildKatexDisplayHtml(
             (function() {
               const el = document.getElementById('math');
               function report() {
-                const h = Math.ceil(document.documentElement.scrollHeight || el.getBoundingClientRect().height);
+                const rectH = el.getBoundingClientRect().height || 0;
+                const scrollH = el.scrollHeight || 0;
+                const h = Math.ceil(Math.max(rectH, scrollH));
                 if (window.GsRichBridge && h > 0) window.GsRichBridge.postHeight(h + 4);
               }
               try {
+                if (typeof katex === 'undefined') throw new Error('KaTeX engine unavailable');
                 katex.render($quotedExpr, el, { displayMode: true, throwOnError: false, strict: false });
               } catch (e) {
                 el.className = 'err';
                 el.textContent = String(e) + '\n' + $quotedExpr;
               }
               report();
+              if (typeof ResizeObserver !== 'undefined') {
+                new ResizeObserver(report).observe(el);
+              }
               if (document.fonts && document.fonts.ready) {
                 document.fonts.ready.then(report);
               }
               setTimeout(report, 120);
+              setTimeout(report, 360);
             })();
           </script>
         </body>
@@ -801,6 +912,8 @@ private fun buildMermaidHtml(
     isDark: Boolean,
     textColor: String,
     primaryColor: String,
+    surfaceColor: String,
+    outlineColor: String,
 ): String {
     val quotedDiagram = JSONObject.quote(diagram)
     val theme = if (isDark) "dark" else "default"
@@ -809,21 +922,25 @@ private fun buildMermaidHtml(
         <html>
         <head>
           <meta charset="utf-8"/>
-          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=2"/>
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=3"/>
           <script src="mermaid/mermaid.min.js"></script>
           <style>
             html, body {
               margin: 0; padding: 0; background: transparent; color: $textColor;
-              font-family: -apple-system, sans-serif;
+              font-family: -apple-system, 'Noto Sans CJK SC', sans-serif;
+              overflow-y: hidden;
             }
             #container {
-              padding: 6px;
+              padding: 6px 4px;
               overflow-x: auto;
+              -webkit-overflow-scrolling: touch;
               text-align: center;
             }
             #container svg {
               max-width: 100%;
-              height: auto;
+              height: auto !important;
+              display: block;
+              margin: 0 auto;
             }
           </style>
         </head>
@@ -833,21 +950,45 @@ private fun buildMermaidHtml(
             (async function() {
               const container = document.getElementById('container');
               function report() {
-                const rect = container.getBoundingClientRect();
-                const h = Math.ceil(Math.max(rect.height, document.documentElement.scrollHeight));
+                const svg = container.querySelector('svg');
+                const svgH = svg ? svg.getBoundingClientRect().height : 0;
+                const boxH = container.getBoundingClientRect().height || 0;
+                const h = Math.ceil(Math.max(svgH + 16, boxH));
                 if (window.GsRichBridge && h > 0) window.GsRichBridge.postHeight(h + 8);
               }
               try {
+                if (typeof mermaid === 'undefined') throw new Error('Mermaid engine unavailable');
                 mermaid.initialize({
                   startOnLoad: false,
                   securityLevel: 'strict',
                   theme: '$theme',
-                  themeVariables: { primaryColor: '$primaryColor' }
+                  fontFamily: "-apple-system, 'Noto Sans CJK SC', sans-serif",
+                  flowchart: { useMaxWidth: true, htmlLabels: true },
+                  sequence: { useMaxWidth: true, wrap: true },
+                  themeVariables: {
+                    primaryColor: '$surfaceColor',
+                    primaryTextColor: '$textColor',
+                    primaryBorderColor: '$primaryColor',
+                    lineColor: '$outlineColor',
+                    textColor: '$textColor',
+                    actorBkg: '$surfaceColor',
+                    actorBorder: '$primaryColor',
+                    actorTextColor: '$textColor',
+                    signalColor: '$textColor',
+                    signalTextColor: '$textColor',
+                    noteBkgColor: '$surfaceColor',
+                    noteBorderColor: '$outlineColor',
+                    noteTextColor: '$textColor'
+                  }
                 });
                 const rendered = await mermaid.render('gs_mermaid_svg', $quotedDiagram);
                 container.innerHTML = rendered.svg;
+                if (typeof ResizeObserver !== 'undefined') {
+                  new ResizeObserver(report).observe(container);
+                }
                 report();
                 setTimeout(report, 150);
+                setTimeout(report, 400);
               } catch (e) {
                 if (window.GsRichBridge) window.GsRichBridge.postError(String(e && e.message ? e.message : e));
                 report();

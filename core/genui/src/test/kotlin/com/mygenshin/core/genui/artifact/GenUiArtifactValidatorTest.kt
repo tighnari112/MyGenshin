@@ -140,4 +140,44 @@ class GenUiArtifactValidatorTest {
         assertEquals(1, Regex("</script>", RegexOption.IGNORE_CASE).findAll(doc).count())
         assertTrue(doc.contains("window.__GS_DATA__ = Object.freeze(JSON.parse("))
     }
+
+    @Test
+    fun `artifact offline allowlist permits inline data main frame and blocks subresources or external hosts`() {
+        assertTrue(
+            isAllowedArtifactMainFrame(
+                isForMainFrame = true,
+                scheme = "data",
+                host = null,
+                path = null,
+                fullUrl = "data:text/html;charset=utf-8;base64,PGh0bWw+",
+            ),
+        )
+        assertTrue(
+            isAllowedArtifactMainFrame(
+                isForMainFrame = true,
+                scheme = "https",
+                host = GenUiArtifactValidator.ARTIFACT_VIRTUAL_HOST,
+                path = "/",
+                fullUrl = GenUiArtifactValidator.ARTIFACT_BASE_URL,
+            ),
+        )
+        assertFalse(
+            isAllowedArtifactMainFrame(
+                isForMainFrame = false,
+                scheme = "https",
+                host = GenUiArtifactValidator.ARTIFACT_VIRTUAL_HOST,
+                path = "/app.js",
+                fullUrl = "https://${GenUiArtifactValidator.ARTIFACT_VIRTUAL_HOST}/app.js",
+            ),
+        )
+        assertFalse(
+            isAllowedArtifactMainFrame(
+                isForMainFrame = true,
+                scheme = "https",
+                host = "evil.example",
+                path = "/",
+                fullUrl = "https://evil.example/",
+            ),
+        )
+    }
 }

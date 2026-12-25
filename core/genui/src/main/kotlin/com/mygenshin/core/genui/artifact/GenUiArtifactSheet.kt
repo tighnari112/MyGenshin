@@ -54,13 +54,27 @@ private fun Color.toCssHex(): String {
     return String.format(Locale.US, "#%06X", rgb)
 }
 
+internal fun isAllowedArtifactMainFrame(
+    isForMainFrame: Boolean,
+    scheme: String?,
+    host: String?,
+    path: String?,
+    fullUrl: String?,
+): Boolean {
+    if (!isForMainFrame) return false
+    if (scheme.equals("data", ignoreCase = true)) return true
+    if (fullUrl.equals("about:blank", ignoreCase = true)) return true
+    return GenUiArtifactValidator.ARTIFACT_VIRTUAL_HOST.equals(host, ignoreCase = true) &&
+        path.orEmpty().trimStart('/').isEmpty()
+}
+
 /**
  * Strictly offline WebViewClient for L4 artifacts.
  *
  * - Navigation away from the inline document is unconditionally rejected.
- * - Every intercepted request that targets anything other than the local virtual host receives
- *   an empty `403 Forbidden` response. Even virtual-host subresource requests are denied because
- *   the artifact document is injected inline via `loadDataWithBaseURL` and never needs assets.
+ * - Only the inline `loadDataWithBaseURL` main-frame document (`data:`, `about:blank`, or root
+ *   virtual origin) is allowed to load directly; every subresource request and every external host
+ *   receives an empty `403 Forbidden` response.
  */
 internal class OfflineArtifactWebViewClient : WebViewClient() {
 
@@ -74,8 +88,16 @@ internal class OfflineArtifactWebViewClient : WebViewClient() {
         request: WebResourceRequest?,
     ): WebResourceResponse? {
         val uri = request?.url ?: return forbiddenResponse()
-        if (!GenUiArtifactValidator.ARTIFACT_VIRTUAL_HOST.equals(uri.host, ignoreCase = true)) {
-            return forbiddenResponse()
+        if (
+            isAllowedArtifactMainFrame(
+                isForMainFrame = request.isForMainFrame,
+                scheme = uri.scheme,
+                host = uri.host,
+                path = uri.path,
+                fullUrl = uri.toString(),
+            )
+        ) {
+            return null
         }
         // Artifact markup is delivered inline; never serve network or virtual-host subresources.
         return forbiddenResponse()
