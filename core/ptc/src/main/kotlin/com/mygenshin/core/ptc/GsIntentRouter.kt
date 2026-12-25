@@ -46,7 +46,7 @@ object GsIntentRouter {
         RegexOption.IGNORE_CASE,
     )
     private val MECHANIC_REACTION_REGEX = Regex(
-        """(星扩散|星超导|星烁|月感电|月绽放|月结晶|月曜|极星辉域|星辉风旋|辉映|擢升|元素反应|反应公式|反应系数|内置\s*CD|附着|乘区|精通公式|剧变|激化|增幅)""",
+        """(元素反应|反应公式|反应系数|反应机制|伤害公式|乘区|内置\s*CD|元素附着|精通公式|减抗|减防|增伤|倍率|触发条件|计算规则|原理|机制)""",
         RegexOption.IGNORE_CASE,
     )
     private val ARTIFACT_REGEX = Regex("""(独立网页|artifact|html交互|全屏模拟器)""", RegexOption.IGNORE_CASE)
@@ -82,7 +82,7 @@ object GsIntentRouter {
         }
         if (MECHANIC_REACTION_REGEX.containsMatchIn(text) || SIMULATOR_REGEX.containsMatchIn(text)) {
             apis += "gs.wiki.searchGlossary(term)"
-            apis += "gs.wiki.getEncyclopediaPage('元素反应', term)"
+            apis += "gs.wiki.searchEncyclopedia(term)"
         }
         if (charChips.isNotEmpty() || CHECKUP_REGEX.containsMatchIn(text)) {
             if (needsPersonal) {

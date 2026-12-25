@@ -129,6 +129,13 @@ data class EnkaCharacter(
     val weapon: EnkaWeapon? = null,
     val artifacts: List<EnkaArtifact> = emptyList(),
     val totalArtifactCritValue: Double = 0.0,
+    val skillDepotId: Int = 0,
+    val baseHp: Double = 0.0,
+    val baseAtk: Double = 0.0,
+    val baseDef: Double = 0.0,
+    val healingBonus: Double = 0.0,
+    val damageBonuses: Map<String, Double> = emptyMap(),
+    val skillLevelById: Map<Int, Int> = emptyMap(),
 )
 
 @Serializable

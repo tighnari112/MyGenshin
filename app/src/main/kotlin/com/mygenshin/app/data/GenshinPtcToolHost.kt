@@ -478,15 +478,36 @@ class GenshinPtcToolHost(
 
     private suspend fun boxList(args: JsonObject?): PtcHostToolOutcome {
         val acc = accountDao.getActiveAccount()?.toDomain()
-            ?: return PtcHostToolOutcome("""{"status":"not_logged_in","characters":[]}""", "未登录")
         val filterEl = parseElement(args.str("element"))
         val filterRarity = args.intOrNull("rarity")
         val minLevel = args.intOrNull("minLevel", "min_level") ?: 0
         val limit = (args.intOrNull("limit") ?: 80).coerceIn(1, 120)
 
-        val enkaProfile = enkaDao.getProfile(acc.activeGameUid)?.toDomain()
+        val enkaProfile = acc?.let { enkaDao.getProfile(it.activeGameUid)?.toDomain() }
             ?: enkaDao.observeProfiles().first().firstOrNull()?.toDomain()
         val enkaByAvatarId = enkaProfile?.characters?.associateBy { it.avatarId }.orEmpty()
+
+        if (acc == null) {
+            if (enkaProfile != null && enkaProfile.characters.isNotEmpty()) {
+                val filteredEnka = enkaProfile.characters
+                    .filter { filterEl == null || it.element == filterEl }
+                    .filter { filterRarity == null || it.rarity.stars == filterRarity }
+                    .filter { it.level >= minLevel }
+                val payload = buildJsonObject {
+                    put("source", "enka_showcase")
+                    put("uid", enkaProfile.uid)
+                    put("total_count", filteredEnka.size)
+                    put(
+                        "characters",
+                        buildJsonArray {
+                            filteredEnka.take(limit).forEach { add(serializeEnkaCharacter(it)) }
+                        },
+                    )
+                }.toString()
+                return PtcHostToolOutcome(payload, "Enka 展柜 ${filteredEnka.size} 人")
+            }
+            return PtcHostToolOutcome("""{"status":"not_logged_in","characters":[]}""", "未登录")
+        }
 
         val chars = playerCacheDao.getOwnedCharacters(acc.activeGameUid)
             .mapNotNull { it.toDomain() }
@@ -644,6 +665,22 @@ class GenshinPtcToolHost(
             }
         }
 
+        val hasSkills = matched.skills.isNotEmpty() || (enkaMatch?.skillLevels?.isNotEmpty() == true)
+        val hasArtifacts = matched.artifacts.isNotEmpty() || (enkaMatch?.artifacts?.isNotEmpty() == true)
+        val hasWeapon = matched.weapon != null || enkaMatch?.weapon != null
+        val missingFields = buildList {
+            if (!hasSkills) add("skills")
+            if (!hasArtifacts) add("artifacts")
+            if (!hasWeapon) add("weapon")
+            if (enkaMatch == null) add("enka_panel")
+        }
+        val completeness = when {
+            hasSkills && hasArtifacts && hasWeapon && enkaMatch != null -> "full_with_enka"
+            hasSkills && hasArtifacts && hasWeapon -> "full_miyoushe"
+            enkaMatch != null -> "partial_with_enka"
+            else -> "summary_only"
+        }
+
         val payload = buildJsonObject {
             put("id", matched.id.toString())
             put("name", matched.name)
@@ -651,6 +688,10 @@ class GenshinPtcToolHost(
             put("constellation", matched.activedConstellationNum)
             put("fetter", matched.fetter)
             put("element", matched.element?.displayName ?: "无")
+            put("data_completeness", completeness)
+            if (missingFields.isNotEmpty()) {
+                put("missing_fields", buildJsonArray { missingFields.forEach { add(JsonPrimitive(it)) } })
+            }
             put("total_cv", round(totalCv * 10.0) / 10.0)
             matched.weapon?.let { w ->
                 put(
@@ -858,10 +899,29 @@ class GenshinPtcToolHost(
         builder.put("max_hp", round(ch.maxHp))
         builder.put("atk", round(ch.atk))
         builder.put("def", round(ch.def))
+        if (ch.baseHp > 0.0) builder.put("base_hp", round(ch.baseHp))
+        if (ch.baseAtk > 0.0) builder.put("base_atk", round(ch.baseAtk))
+        if (ch.baseDef > 0.0) builder.put("base_def", round(ch.baseDef))
         builder.put("crit_rate_pct", round(ch.critRate * 1000.0) / 10.0)
         builder.put("crit_dmg_pct", round(ch.critDmg * 1000.0) / 10.0)
         builder.put("er_pct", round(ch.energyRecharge * 1000.0) / 10.0)
         builder.put("em", round(ch.elementalMastery))
+        if (ch.healingBonus > 0.001) {
+            builder.put("healing_bonus_pct", round(ch.healingBonus * 1000.0) / 10.0)
+        }
+        if (ch.skillDepotId > 0) {
+            builder.put("skill_depot_id", ch.skillDepotId)
+        }
+        if (ch.damageBonuses.isNotEmpty()) {
+            builder.put(
+                "damage_bonuses_pct",
+                buildJsonObject {
+                    ch.damageBonuses.forEach { (label, value) ->
+                        put(label, round(value * 1000.0) / 10.0)
+                    }
+                },
+            )
+        }
         if (ch.elementalBonusName.isNotBlank() && ch.elementalBonusValue > 0.0) {
             builder.put("elemental_bonus_name", ch.elementalBonusName)
             builder.put("elemental_bonus_pct", round(ch.elementalBonusValue * 1000.0) / 10.0)
@@ -953,29 +1013,54 @@ class GenshinPtcToolHost(
 
         val items = buildJsonArray {
             if (category.isBlank() || category == "character") {
-                wikiDao.observeCharacters().first().map { it.toDomain() }
-                    .filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
-                    .take(8)
-                    .forEach { c ->
-                        add(
-                            buildJsonObject {
-                                put("type", "character")
-                                put("id", c.id)
-                                put("name", c.name)
-                                put("rarity", c.rarity.stars)
-                                put("element", c.element?.displayName ?: "无")
-                                put("weapon_type", c.weaponType.displayName)
-                                put("region", c.regionDisplayName)
-                                put("ascension_stat", c.specialPropName)
-                            },
-                        )
-                    }
+                val allChars = wikiDao.observeCharacters().first().map { it.toDomain() }
+                val byName = allChars.filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
+                val seenIds = LinkedHashSet<String>()
+                byName.take(8).forEach { c ->
+                    seenIds += c.id
+                    add(
+                        buildJsonObject {
+                            put("type", "character")
+                            put("id", c.id)
+                            put("name", c.name)
+                            put("rarity", c.rarity.stars)
+                            put("element", c.element?.displayName ?: "无")
+                            put("weapon_type", c.weaponType.displayName)
+                            put("region", c.regionDisplayName)
+                            put("ascension_stat", c.specialPropName)
+                        },
+                    )
+                }
+                if (seenIds.size < 6) {
+                    val charById = allChars.associateBy { it.id }
+                    runCatching { wikiDao.getCachedCharacterDetails() }.getOrDefault(emptyList())
+                        .filter { it.id !in seenIds && (it.detailJson?.contains(query, ignoreCase = true) == true) }
+                        .take(6 - seenIds.size)
+                        .forEach { row ->
+                            val c = charById[row.id] ?: return@forEach
+                            seenIds += c.id
+                            add(
+                                buildJsonObject {
+                                    put("type", "character")
+                                    put("id", c.id)
+                                    put("name", c.name)
+                                    put("rarity", c.rarity.stars)
+                                    put("element", c.element?.displayName ?: "无")
+                                    put("weapon_type", c.weaponType.displayName)
+                                    put("matched_in", "talents_or_constellations")
+                                },
+                            )
+                        }
+                }
             }
             if (category.isBlank() || category == "weapon") {
-                wikiDao.observeWeapons().first().map { it.toDomain() }
+                val allWeapons = wikiDao.observeWeapons().first().map { it.toDomain() }
+                val seenIds = LinkedHashSet<Int>()
+                allWeapons
                     .filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
                     .take(8)
                     .forEach { w ->
+                        seenIds += w.id
                         add(
                             buildJsonObject {
                                 put("type", "weapon")
@@ -987,11 +1072,36 @@ class GenshinPtcToolHost(
                             },
                         )
                     }
+                if (seenIds.size < 6) {
+                    val weaponById = allWeapons.associateBy { it.id }
+                    runCatching { wikiDao.getCachedWeaponDetails() }.getOrDefault(emptyList())
+                        .filter { it.id !in seenIds && (it.detailJson?.contains(query, ignoreCase = true) == true) }
+                        .take(6 - seenIds.size)
+                        .forEach { row ->
+                            val w = weaponById[row.id] ?: return@forEach
+                            seenIds += w.id
+                            add(
+                                buildJsonObject {
+                                    put("type", "weapon")
+                                    put("id", w.id)
+                                    put("name", w.name)
+                                    put("rarity", w.rarity.stars)
+                                    put("weapon_type", w.weaponType.displayName)
+                                    put("sub_stat", w.specialPropName)
+                                    put("matched_in", "passive_effect")
+                                },
+                            )
+                        }
+                }
             }
             if (category.isBlank() || category == "artifact") {
                 wikiDao.observeArtifacts().first().map { it.toDomain() }
-                    .filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
-                    .take(6)
+                    .filter { a ->
+                        GenshinTextFormatter.matchesSearch(query, a.name, a.route) ||
+                            a.twoPieceBonus.contains(query, ignoreCase = true) ||
+                            a.fourPieceBonus.contains(query, ignoreCase = true)
+                    }
+                    .take(8)
                     .forEach { a ->
                         add(
                             buildJsonObject {
@@ -1056,7 +1166,18 @@ class GenshinPtcToolHost(
                 summary.name,
             )
 
-        val requestedLevels = parseRequestedTalentLevels(args?.get("levels"), defaultKeyLevels = DEFAULT_TALENT_KEY_LEVELS)
+        val explicitLevels = args?.get("levels")
+        val ownedTalentLevels = if (explicitLevels == null || explicitLevels is kotlinx.serialization.json.JsonNull) {
+            resolveOwnedTalentLevelsForCharacter(detail.summary.id)
+        } else {
+            emptySet()
+        }
+        val effectiveDefaultLevels = if (ownedTalentLevels.isEmpty()) {
+            DEFAULT_TALENT_KEY_LEVELS
+        } else {
+            DEFAULT_TALENT_KEY_LEVELS + ownedTalentLevels
+        }
+        val requestedLevels = parseRequestedTalentLevels(explicitLevels, defaultKeyLevels = effectiveDefaultLevels)
         val curve = wikiRepository.getStatCurves("avatar")
         val lv90Stats = if (detail.baseProps.isNotEmpty()) {
             runCatching { GenshinStatCalculator.calculateCharacterStats(detail, 90, true, curve) }.getOrNull()
@@ -1119,6 +1240,10 @@ class GenshinPtcToolHost(
                                     put("description", GenshinTextFormatter.cleanDescription(t.description))
                                     if (t.levels.isNotEmpty()) {
                                         put("max_level", t.levels.maxOf { it.level })
+                                        put(
+                                            "available_levels",
+                                            buildJsonArray { t.levels.forEach { lv -> add(JsonPrimitive(lv.level)) } },
+                                        )
                                         put("multipliers", buildTalentMultipliersJson(t.levels, requestedLevels, includeRawParams = false))
                                     }
                                 },
@@ -1472,9 +1597,9 @@ class GenshinPtcToolHost(
                     }
                 },
             )
-            if (hits.isEmpty()) {
-                put("hint", "内置术语词典未命中，请调用 gs.wiki.searchEncyclopedia('$query') 或 gs.wiki.getEncyclopediaPage('元素反应', '$query') 查询 BWIKI 权威机制文档。")
-            }
+        if (hits.isEmpty()) {
+            put("hint", "内置术语词典未命中，请调用 gs.wiki.searchEncyclopedia('$query') 搜索 BWIKI 权威机制词条。")
+        }
         }.toString()
         return PtcHostToolOutcome(payload, "术语命中 ${hits.size} 条")
     }
@@ -2021,6 +2146,28 @@ class GenshinPtcToolHost(
     }
 
     // ======================== Lookup & Parsing Helpers ========================
+
+    private suspend fun resolveOwnedTalentLevelsForCharacter(wikiCharacterId: String): Set<Int> {
+        val numericId = TravelerIdResolver.numericCharacterId(wikiCharacterId) ?: return emptySet()
+        val out = LinkedHashSet<Int>()
+        val acc = accountDao.getActiveAccount()?.toDomain()
+        if (acc != null) {
+            playerCacheDao.getOwnedCharacters(acc.activeGameUid)
+                .mapNotNull { it.toDomain() }
+                .firstOrNull { it.id == numericId }
+                ?.skills
+                ?.filter { it.isActive && it.level > 0 }
+                ?.forEach { out += it.level }
+        }
+        val enkaProfile = acc?.let { enkaDao.getProfile(it.activeGameUid)?.toDomain() }
+            ?: enkaDao.observeProfiles().first().firstOrNull()?.toDomain()
+        enkaProfile?.characters
+            ?.firstOrNull { it.avatarId == numericId }
+            ?.skillLevels
+            ?.filter { it > 0 }
+            ?.forEach { out += it }
+        return out
+    }
 
     private suspend fun findWikiCharacter(query: String): WikiCharacter? {
         val clean = query.trim()

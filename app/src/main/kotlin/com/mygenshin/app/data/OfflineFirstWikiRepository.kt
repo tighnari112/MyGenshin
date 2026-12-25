@@ -133,7 +133,7 @@ class OfflineFirstWikiRepository(
                 val missingSnapAvatarIds = snapMetaAvatarIds
                     .filter { it !in yattaCharNumericIds && !TravelerIdResolver.isTravelerId(it) }
                     .sortedDescending()
-                    .take(16)
+                    .take(64)
                 val supplementalChars = mutableListOf<WikiCharacter>()
                 for (missingId in missingSnapAvatarIds) {
                     runCatching { snapClient.fetchCharacterDetail(missingId) }
@@ -276,18 +276,40 @@ class OfflineFirstWikiRepository(
         val cleanedTalents = detail.talents.filterNot {
             it.name.isBlank() && it.description.isBlank() && it.levels.isEmpty()
         }
-        val hasRawParam = detail.linkDefinitions.values.any { it.description.contains("{PARAM#") }
+        val mergedLinks = LinkedHashMap(detail.linkDefinitions)
+        // Cross-enrich any `{LINK#N...}` keys present in talent/constellation descriptions that Yatta omitted
+        val missingNumericLinkIds = buildSet {
+            val texts = cleanedTalents.map { it.description } + detail.constellations.map { it.description }
+            for (t in texts) {
+                for (m in LINK_TAG_REGEX.findAll(t)) {
+                    val key = m.groupValues[1]
+                    if (key.startsWith("N") && !mergedLinks.containsKey(key)) {
+                        key.drop(1).toIntOrNull()?.let { add(it) }
+                    }
+                }
+            }
+        }
+        if (missingNumericLinkIds.isNotEmpty()) {
+            val globalLinks = runCatching { snapClient.fetchHyperLinks() }
+                .getOrDefault(emptyList())
+                .associateBy { it.key }
+            for (id in missingNumericLinkIds) {
+                val key = "N$id"
+                globalLinks[key]?.let { mergedLinks[key] = it }
+            }
+        }
+        val hasRawParam = mergedLinks.values.any { it.description.contains("{PARAM#") }
         val resolvedLinks = if (hasRawParam && !TravelerIdResolver.isTravelerId(resolvedId)) {
             val proudParams = runCatching { snapClient.fetchCharacterProudParams(resolvedId) }.getOrDefault(emptyMap())
             if (proudParams.isNotEmpty()) {
-                detail.linkDefinitions.mapValues { (_, def) ->
+                mergedLinks.mapValues { (_, def) ->
                     def.copy(description = SnapMetadataApiClient.resolveParamPlaceholders(def.description, proudParams))
                 }
             } else {
-                detail.linkDefinitions
+                mergedLinks
             }
         } else {
-            detail.linkDefinitions
+            mergedLinks
         }
         return if (cleanedTalents.size != detail.talents.size || resolvedLinks != detail.linkDefinitions) {
             detail.copy(talents = cleanedTalents, linkDefinitions = resolvedLinks)
@@ -446,5 +468,9 @@ class OfflineFirstWikiRepository(
         }.recoverCatching { err ->
             if (cachedEvents.isNotEmpty()) cachedEvents else throw err
         }
+    }
+
+    companion object {
+        private val LINK_TAG_REGEX = Regex("""\{LINK#([A-Za-z0-9_]+)\}""")
     }
 }

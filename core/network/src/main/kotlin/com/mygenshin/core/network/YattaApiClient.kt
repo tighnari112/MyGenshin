@@ -469,14 +469,17 @@ class YattaApiClient(
         else -> null
     }
 
-    internal fun parseWeaponType(raw: String): WeaponType = when (raw.trim()) {
+    internal fun parseWeaponTypeOrNull(raw: String): WeaponType? = when (raw.trim()) {
         "WEAPON_SWORD_ONE_HAND", "单手剑", "Sword" -> WeaponType.SWORD
         "WEAPON_CLAYMORE", "双手剑", "Claymore" -> WeaponType.CLAYMORE
         "WEAPON_POLE", "长柄武器", "Polearm" -> WeaponType.POLEARM
         "WEAPON_BOW", "弓", "Bow" -> WeaponType.BOW
         "WEAPON_CATALYST", "法器", "Catalyst" -> WeaponType.CATALYST
-        else -> WeaponType.SWORD
+        else -> null
     }
+
+    internal fun parseWeaponType(raw: String): WeaponType =
+        parseWeaponTypeOrNull(raw) ?: WeaponType.SWORD
 
     private fun parseRarity(stars: Int): Rarity = when (stars) {
         5 -> Rarity.FIVE

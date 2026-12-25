@@ -172,7 +172,7 @@ class BwikiApiClient(
         private val EFFECT_OR_ICON_TEMPLATE_REGEX = Regex("""\{\{(?:效果|图标)\|([^{}|]+?)(?:\|[^{}]*)?\}\}""")
         private val CARD_ICON_TEMPLATE_REGEX = Regex("""\{\{卡牌图标\|[^{}|]*\|[^{}|]*\|([^{}|]+?)(?:\|[^{}]*)?\}\}""")
         private val INFO_TEMPLATE_REGEX = Regex("""\{\{#info:([^{}|]+?)(?:\|[^{}]*)?\}\}""")
-        private val TUTORIAL_DESC_REGEX = Regex("""\|教程说明=([\s\S]*?)\n\}\}""")
+        private val TUTORIAL_BLOCK_REGEX = Regex("""\{\{教程/列[\s\S]*?\|教程说明=([\s\S]*?)\n\}\}""")
         private val WIKI_LINK_LABEL_REGEX = Regex("""\[\[(?:[^|\]]+\|)+([^\]]+)\]\]""")
         private val WIKI_LINK_PLAIN_REGEX = Regex("""\[\[([^\]]+)\]\]""")
         private val FILE_LINK_REGEX = Regex("""\[\[(?:File|文件):[^\]]+\]\]""", RegexOption.IGNORE_CASE)
@@ -188,10 +188,14 @@ class BwikiApiClient(
 
         internal fun stripHtmlTags(raw: String): String = raw
             .replace("&nbsp;", " ")
+            .replace("&#160;", " ")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&mdash;", "—")
+            .replace("&ndash;", "–")
             .replace(HTML_TAG_REGEX, "")
 
         /**
@@ -206,14 +210,11 @@ class BwikiApiClient(
                 .replace(REF_SELF_REGEX, "")
                 .replace(FILE_LINK_REGEX, "")
 
-            // Preserve BWIKI tutorial block bodies before removing remaining templates
-            if (text.contains("{{教程/列")) {
-                val tutorialParts = TUTORIAL_DESC_REGEX.findAll(text)
-                    .mapIndexed { idx, m -> "【教程 ${idx + 1}】${m.groupValues[1].trim()}" }
-                    .toList()
-                if (tutorialParts.isNotEmpty()) {
-                    text = tutorialParts.joinToString("\n\n")
-                }
+            // Convert BWIKI tutorial blocks inline so surrounding prose/tables on mixed pages are preserved
+            var tutorialIdx = 0
+            text = TUTORIAL_BLOCK_REGEX.replace(text) { m ->
+                tutorialIdx += 1
+                "\n【教程 $tutorialIdx】${m.groupValues[1].trim()}\n"
             }
 
             text = text
@@ -232,8 +233,8 @@ class BwikiApiClient(
                 .replace(TABLE_ROW_SEP_REGEX, "---")
                 .replace(TABLE_ATTR_PREFIX_REGEX, "| ")
 
-            // Iteratively unwrap any remaining simple leaf templates
-            repeat(3) {
+            // Iteratively unwrap any remaining nested leaf templates
+            repeat(5) {
                 val next = text.replace(SIMPLE_TEMPLATE_REGEX, "")
                 if (next == text) return@repeat
                 text = next

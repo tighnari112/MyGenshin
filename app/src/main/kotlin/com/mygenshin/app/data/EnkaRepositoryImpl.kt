@@ -6,15 +6,19 @@ import com.mygenshin.core.database.mapper.toDomain
 import com.mygenshin.core.database.mapper.toEntity
 import com.mygenshin.core.model.EnkaProfile
 import com.mygenshin.core.model.EnkaRepository
+import com.mygenshin.core.model.WikiCharacterDetail
 import com.mygenshin.core.network.EnkaApiClient
+import com.mygenshin.core.network.YattaApiClient
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.json.Json
 
 class EnkaRepositoryImpl(
     private val enkaDao: EnkaDao,
     private val wikiDao: WikiDao,
     private val apiClient: EnkaApiClient,
+    private val json: Json = YattaApiClient.defaultJson(),
 ) : EnkaRepository {
 
     override fun observeSavedProfiles(): Flow<List<EnkaProfile>> =
@@ -44,8 +48,25 @@ class EnkaRepositoryImpl(
             val wikiArtifacts = wikiDao.observeArtifacts().first()
                 .map { it.toDomain() }
                 .associateBy { it.id }
+            val skillOrderByAvatarKey = wikiDao.getCachedCharacterDetails()
+                .mapNotNull { row ->
+                    val raw = row.detailJson ?: return@mapNotNull null
+                    val detail = runCatching { json.decodeFromString<WikiCharacterDetail>(raw) }.getOrNull()
+                        ?: return@mapNotNull null
+                    val combatSkillIds = detail.talents
+                        .filter { it.levels.isNotEmpty() && it.skillId > 0 }
+                        .map { it.skillId }
+                    if (combatSkillIds.isEmpty()) null else row.id to combatSkillIds
+                }
+                .toMap()
 
-            val fresh = apiClient.fetchUidProfile(cleanUid, wikiChars, wikiWeapons, wikiArtifacts)
+            val fresh = apiClient.fetchUidProfile(
+                uid = cleanUid,
+                wikiCharactersById = wikiChars,
+                wikiWeaponsById = wikiWeapons,
+                wikiArtifactsById = wikiArtifacts,
+                skillOrderByAvatarKey = skillOrderByAvatarKey,
+            )
             enkaDao.upsertProfile(fresh.toEntity())
             fresh
         }

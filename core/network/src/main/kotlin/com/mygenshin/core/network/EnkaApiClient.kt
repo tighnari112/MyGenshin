@@ -35,6 +35,7 @@ class EnkaApiClient(
         wikiCharactersById: Map<String, WikiCharacter>,
         wikiWeaponsById: Map<Int, WikiWeapon>,
         wikiArtifactsById: Map<Int, WikiArtifact> = emptyMap(),
+        skillOrderByAvatarKey: Map<String, List<Int>> = emptyMap(),
     ): EnkaProfile = withContext(Dispatchers.IO) {
         val cleanUid = uid.trim()
         require(cleanUid.length in 9..10 && cleanUid.all { it.isDigit() }) {
@@ -60,7 +61,14 @@ class EnkaApiClient(
                 throw IOException(msg)
             }
             val body = response.body.string()
-            parseEnkaResponse(cleanUid, body, wikiCharactersById, wikiWeaponsById, wikiArtifactsById)
+            parseEnkaResponse(
+                cleanUid,
+                body,
+                wikiCharactersById,
+                wikiWeaponsById,
+                wikiArtifactsById,
+                skillOrderByAvatarKey,
+            )
         }
     }
 
@@ -70,6 +78,7 @@ class EnkaApiClient(
         wikiCharactersById: Map<String, WikiCharacter>,
         wikiWeaponsById: Map<Int, WikiWeapon>,
         wikiArtifactsById: Map<Int, WikiArtifact> = emptyMap(),
+        skillOrderByAvatarKey: Map<String, List<Int>> = emptyMap(),
     ): EnkaProfile {
         val root = json.parseToJsonElement(bodyJson).jsonObject
         val player = root["playerInfo"] as? JsonObject
@@ -77,7 +86,7 @@ class EnkaApiClient(
 
         val avatars = (root["avatarInfoList"] as? JsonArray)?.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
-            parseAvatar(obj, wikiCharactersById, wikiWeaponsById, wikiArtifactsById)
+            parseAvatar(obj, wikiCharactersById, wikiWeaponsById, wikiArtifactsById, skillOrderByAvatarKey)
         }.orEmpty()
 
         return EnkaProfile(
@@ -100,13 +109,15 @@ class EnkaApiClient(
         wikiCharactersById: Map<String, WikiCharacter>,
         wikiWeaponsById: Map<Int, WikiWeapon>,
         wikiArtifactsById: Map<Int, WikiArtifact>,
+        skillOrderByAvatarKey: Map<String, List<Int>>,
     ): EnkaCharacter? {
         val avatarId = obj.int("avatarId")
         if (avatarId == 0) return null
         val skillDepotId = obj.int("skillDepotId")
         val travelerElementSlug = travelerElementSlugFromDepot(skillDepotId)
+        val resolvedWikiKey = if (travelerElementSlug != null) "$avatarId-$travelerElementSlug" else avatarId.toString()
         val wikiChar = if (travelerElementSlug != null) {
-            wikiCharactersById["$avatarId-$travelerElementSlug"]
+            wikiCharactersById[resolvedWikiKey]
                 ?: wikiCharactersById[avatarId.toString()]
                 ?: wikiCharactersById.entries.firstOrNull { it.key.startsWith("$avatarId-") }?.value
         } else {
@@ -119,24 +130,42 @@ class EnkaApiClient(
         val constellation = (obj["talentIdList"] as? JsonArray)?.size ?: 0
         val friendship = (obj["fetterInfo"] as? JsonObject)?.int("expLevel") ?: 0
         val isTraveler = avatarId == 10000005 || avatarId == 10000007
-        val baseSkillLevels = (obj["skillLevelMap"] as? JsonObject)
+        val rawSkillMap = (obj["skillLevelMap"] as? JsonObject)
             ?.entries
-            ?.sortedWith(
-                compareBy<Map.Entry<String, kotlinx.serialization.json.JsonElement>> { entry ->
-                    val sid = entry.key.toIntOrNull() ?: Int.MAX_VALUE
-                    // Traveler normal attack skillId is 10054x/10055x while E/Q are 10067..10605
-                    if (isTraveler && sid in 100540..100559) 0 else 1
-                }.thenBy { it.key.toIntOrNull() ?: Int.MAX_VALUE },
-            )
-            ?.mapNotNull { (it.value as? JsonPrimitive)?.intOrNull }
-            ?.take(3)
-            ?.toMutableList()
-            ?: mutableListOf()
+            ?.mapNotNull { (k, v) ->
+                val sid = k.toIntOrNull() ?: return@mapNotNull null
+                val lv = (v as? JsonPrimitive)?.intOrNull ?: return@mapNotNull null
+                sid to lv
+            }
+            ?.toMap()
+            .orEmpty()
+
+        // Prefer authoritative Wiki combat skillId order [A, E, Q] whenever available;
+        // fall back to generic order (placing Traveler 6-digit normal attack first) if uncached.
+        val knownOrder = skillOrderByAvatarKey[resolvedWikiKey]
+            ?: skillOrderByAvatarKey[avatarId.toString()]
+        val orderedSkillPairs = if (!knownOrder.isNullOrEmpty()) {
+            val fromMetadata = knownOrder.mapNotNull { sid -> rawSkillMap[sid]?.let { sid to it } }
+            val remaining = rawSkillMap.entries
+                .filter { (sid, _) -> sid !in knownOrder }
+                .sortedBy { it.key }
+                .map { it.key to it.value }
+            (fromMetadata + remaining).take(3)
+        } else {
+            rawSkillMap.entries
+                .sortedWith(
+                    compareBy<Map.Entry<Int, Int>> { (sid, _) ->
+                        if (isTraveler && sid in 100540..100559) 0 else 1
+                    }.thenBy { it.key },
+                )
+                .map { it.key to it.value }
+                .take(3)
+        }.toMutableList()
 
         // Apply constellation/passive extra skill levels (e.g., C3/C5 +3, Tartaglia A +1).
         // Across all Genshin avatars, ProudSkillGroupId % 100 is 30/31 (A), 32 (E), 39 (Q).
         val extraLevelMap = obj["proudSkillExtraLevelMap"] as? JsonObject
-        if (extraLevelMap != null && baseSkillLevels.isNotEmpty()) {
+        if (extraLevelMap != null && orderedSkillPairs.isNotEmpty()) {
             for ((groupKey, valEl) in extraLevelMap.entries) {
                 val groupId = groupKey.toIntOrNull() ?: continue
                 val bonus = (valEl as? JsonPrimitive)?.intOrNull ?: continue
@@ -147,20 +176,26 @@ class EnkaApiClient(
                     39 -> 2
                     else -> -1
                 }
-                if (slotIndex in baseSkillLevels.indices) {
-                    baseSkillLevels[slotIndex] = baseSkillLevels[slotIndex] + bonus
+                if (slotIndex in orderedSkillPairs.indices) {
+                    val (sid, baseLv) = orderedSkillPairs[slotIndex]
+                    orderedSkillPairs[slotIndex] = sid to (baseLv + bonus)
                 }
             }
         }
-        val skillLevels = baseSkillLevels.toList()
+        val skillLevels = orderedSkillPairs.map { it.second }
+        val skillLevelById = orderedSkillPairs.toMap()
 
         val fight = obj["fightPropMap"] as? JsonObject
-        val maxHp = fight.double("2000").takeIf { it > 0.0 } ?: fight.double("1")
-        val atk = fight.double("2001").takeIf { it > 0.0 } ?: fight.double("4")
-        val def = fight.double("2002").takeIf { it > 0.0 } ?: fight.double("7")
+        val baseHp = fight.double("1")
+        val baseAtk = fight.double("4")
+        val baseDef = fight.double("7")
+        val maxHp = fight.double("2000").takeIf { it > 0.0 } ?: baseHp
+        val atk = fight.double("2001").takeIf { it > 0.0 } ?: baseAtk
+        val def = fight.double("2002").takeIf { it > 0.0 } ?: baseDef
         val critRate = fight.double("20")
         val critDmg = fight.double("22")
         val er = fight.double("23")
+        val healingBonus = fight.double("26")
         val em = fight.double("28")
 
         val bonusCandidates = listOf(
@@ -173,10 +208,16 @@ class EnkaApiClient(
             "46" to "冰伤加成",
             "30" to "物伤加成",
         )
-        val topBonus = bonusCandidates
-            .map { (k, label) -> label to fight.double(k) }
-            .maxByOrNull { it.second }
-            ?.takeIf { it.second > 0.01 }
+        val nonZeroBonuses = LinkedHashMap<String, Double>()
+        for ((k, label) in bonusCandidates) {
+            val v = fight.double(k)
+            if (v > 0.001) {
+                nonZeroBonuses[label] = v
+            }
+        }
+        val topBonus = nonZeroBonuses.entries
+            .maxByOrNull { it.value }
+            ?.takeIf { it.value > 0.01 }
 
         var weapon: EnkaWeapon? = null
         val artifacts = mutableListOf<EnkaArtifact>()
@@ -209,12 +250,19 @@ class EnkaApiClient(
             critDmg = critDmg,
             energyRecharge = er,
             elementalMastery = em,
-            elementalBonusName = topBonus?.first.orEmpty(),
-            elementalBonusValue = topBonus?.second ?: 0.0,
+            elementalBonusName = topBonus?.key.orEmpty(),
+            elementalBonusValue = topBonus?.value ?: 0.0,
             skillLevels = skillLevels,
             weapon = weapon,
             artifacts = sortedArtifacts,
             totalArtifactCritValue = totalCv,
+            skillDepotId = skillDepotId,
+            baseHp = baseHp,
+            baseAtk = baseAtk,
+            baseDef = baseDef,
+            healingBonus = healingBonus,
+            damageBonuses = nonZeroBonuses,
+            skillLevelById = skillLevelById,
         )
     }
 

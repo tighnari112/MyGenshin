@@ -122,6 +122,7 @@ object GenshinTextFormatter {
         5 -> "枫丹"
         6 -> "纳塔"
         7 -> "挪德卡莱"
+        8 -> "至冬"
         else -> "秘境"
     }
 

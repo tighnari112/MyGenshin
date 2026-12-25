@@ -57,7 +57,7 @@ class WikiDataAndBwikiFixesTest {
                   "talentIdList": [1, 2, 3, 4],
                   "skillLevelMap": {"10127": 8, "10128": 9, "100554": 6},
                   "proudSkillExtraLevelMap": {"832": 3, "839": 3},
-                  "fightPropMap": {"2000": 20000.0, "2001": 1800.0, "2002": 750.0, "20": 0.65, "22": 1.5, "23": 1.4, "28": 120.0},
+                  "fightPropMap": {"1": 10875.0, "4": 820.0, "7": 683.0, "2000": 20000.0, "2001": 1800.0, "2002": 750.0, "20": 0.65, "22": 1.5, "23": 1.4, "26": 0.15, "28": 120.0, "44": 0.15, "46": 0.466},
                   "equipList": []
                 }
               ],
@@ -92,12 +92,26 @@ class WikiDataAndBwikiFixesTest {
                 route = "Traveler",
             ),
         )
-        val profile = EnkaApiClient().parseEnkaResponse("100000001", enkaJson, wikiChars, emptyMap())
+        val profile = EnkaApiClient().parseEnkaResponse(
+            uid = "100000001",
+            bodyJson = enkaJson,
+            wikiCharactersById = wikiChars,
+            wikiWeaponsById = emptyMap(),
+            skillOrderByAvatarKey = mapOf("10000007-cryo" to listOf(100554, 10127, 10128)),
+        )
         val ch = profile.characters.single()
         assertEquals(ElementType.CRYO, ch.element)
         assertEquals(4, ch.constellation)
+        assertEquals(705, ch.skillDepotId)
+        assertEquals(10875.0, ch.baseHp, 0.01)
+        assertEquals(820.0, ch.baseAtk, 0.01)
+        assertEquals(0.15, ch.healingBonus, 0.001)
+        assertEquals(2, ch.damageBonuses.size)
+        assertEquals(0.466, ch.damageBonuses["冰伤加成"] ?: 0.0, 0.001)
+        assertEquals(0.15, ch.damageBonuses["风伤加成"] ?: 0.0, 0.001)
         // A=6 first (100554), E=8+3=11 (10127 + group 832), Q=9+3=12 (10128 + group 839)
         assertEquals(listOf(6, 11, 12), ch.skillLevels)
+        assertEquals(mapOf(100554 to 6, 10127 to 11, 10128 to 12), ch.skillLevelById)
     }
 
     @Test
