@@ -35,7 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -122,16 +122,16 @@ class AiChatRepositoryImpl(
         sessionId: String,
         userText: String,
         contextChips: List<AiContextChip>,
-    ): Flow<AiStreamEvent> = flow {
+    ): Flow<AiStreamEvent> = channelFlow {
         val config = aiDao.getActiveConfig()?.toDomain()
         if (config == null) {
-            emit(AiStreamEvent.Error("请先在「我的 → AI 服务商配置」中添加并启用一个 OpenAI 兼容模型配置"))
-            return@flow
+            send(AiStreamEvent.Error("请先在「我的 → AI 服务商配置」中添加并启用一个 OpenAI 兼容模型配置"))
+            return@channelFlow
         }
         val apiKey = credentialStore.loadAiApiKey(config.id).orEmpty()
         if (apiKey.isBlank() && !AiModelMetadataCatalog.isLocalEndpoint(config.baseUrl)) {
-            emit(AiStreamEvent.Error("当前配置「${config.name}」尚未填写 API Key，请前往 AI 服务商配置补充"))
-            return@flow
+            send(AiStreamEvent.Error("当前配置「${config.name}」尚未填写 API Key，请前往 AI 服务商配置补充"))
+            return@channelFlow
         }
 
         val now = System.currentTimeMillis()
@@ -227,7 +227,7 @@ class AiChatRepositoryImpl(
                     ptcSurfaceOrder += namespacedId
                     preTextBlocks += AiContentBlock.SurfaceRef(namespacedId)
                 }
-                emit(AiStreamEvent.UiEnvelope(remapped, prov))
+                send(AiStreamEvent.UiEnvelope(remapped, prov))
             },
         )
 
@@ -257,11 +257,11 @@ class AiChatRepositoryImpl(
                     lastTextTokenNanos = nowNanos
                     if (!roundSawReasoning && reasoningBuilder.isNotEmpty()) {
                         reasoningBuilder.append("\n\n")
-                        emit(AiStreamEvent.ReasoningDelta("\n\n"))
+                        send(AiStreamEvent.ReasoningDelta("\n\n"))
                     }
                     roundSawReasoning = true
                     reasoningBuilder.append(delta)
-                    emit(AiStreamEvent.ReasoningDelta(delta))
+                    send(AiStreamEvent.ReasoningDelta(delta))
                     if (nowNanos - lastMetricsEmitNanos >= 180_000_000L) {
                         lastMetricsEmitNanos = nowNanos
                         val estComp = AiTokenMeter.estimateTokens(finalTextBuilder.toString()) +
@@ -271,7 +271,7 @@ class AiChatRepositoryImpl(
                             completionTokens = estComp,
                             durationMillis = if (elapsedMs >= 150L) elapsedMs else (nowNanos - lastRoundStartNanos) / 1_000_000L,
                         )
-                        emit(
+                        send(
                             AiStreamEvent.MetricsUpdate(
                                 completionTokens = estComp,
                                 tokensPerSecond = liveTps,
@@ -287,7 +287,7 @@ class AiChatRepositoryImpl(
                     }
                     lastTextTokenNanos = nowNanos
                     finalTextBuilder.append(delta)
-                    emit(AiStreamEvent.TextDelta(delta))
+                    send(AiStreamEvent.TextDelta(delta))
                     if (nowNanos - lastMetricsEmitNanos >= 180_000_000L) {
                         lastMetricsEmitNanos = nowNanos
                         val estComp = AiTokenMeter.estimateTokens(finalTextBuilder.toString()) +
@@ -297,7 +297,7 @@ class AiChatRepositoryImpl(
                             completionTokens = estComp,
                             durationMillis = if (elapsedMs >= 150L) elapsedMs else (nowNanos - lastRoundStartNanos) / 1_000_000L,
                         )
-                        emit(
+                        send(
                             AiStreamEvent.MetricsUpdate(
                                 completionTokens = estComp,
                                 tokensPerSecond = liveTps,
@@ -412,7 +412,7 @@ class AiChatRepositoryImpl(
                         )
                         allTraces += runningTrace
                         preTextBlocks += AiContentBlock.ToolCall(tc.id)
-                        emit(AiStreamEvent.ToolStarted(runningTrace))
+                        send(AiStreamEvent.ToolStarted(runningTrace))
 
                         val exec = ptcRuntime.execute(script = script, bridge = ptcBridge)
                         val writeCount = exec.subCalls.count { it.isWrite && !it.isError }
@@ -437,7 +437,7 @@ class AiChatRepositoryImpl(
                         )
                         val idx = allTraces.indexOfLast { it.id == tc.id }
                         if (idx >= 0) allTraces[idx] = finishedTrace
-                        emit(AiStreamEvent.ToolFinished(finishedTrace))
+                        send(AiStreamEvent.ToolFinished(finishedTrace))
 
                         apiMessages += OpenAiChatRequestMessage(
                             role = "tool",
@@ -454,7 +454,7 @@ class AiChatRepositoryImpl(
                         )
                         allTraces += runningTrace
                         preTextBlocks += AiContentBlock.ToolCall(tc.id)
-                        emit(AiStreamEvent.ToolStarted(runningTrace))
+                        send(AiStreamEvent.ToolStarted(runningTrace))
 
                         val exec = toolExecutor.execute(tc.name, tc.argumentsJson)
                         val finishedTrace = runningTrace.copy(
@@ -465,7 +465,7 @@ class AiChatRepositoryImpl(
                         )
                         val idx = allTraces.indexOfLast { it.id == tc.id }
                         if (idx >= 0) allTraces[idx] = finishedTrace
-                        emit(AiStreamEvent.ToolFinished(finishedTrace))
+                        send(AiStreamEvent.ToolFinished(finishedTrace))
 
                         apiMessages += OpenAiChatRequestMessage(
                             role = "tool",
@@ -502,18 +502,18 @@ class AiChatRepositoryImpl(
                         onReasoningDelta = { delta ->
                             if (!synthSawReasoning && reasoningBuilder.isNotEmpty()) {
                                 reasoningBuilder.append("\n\n")
-                                emit(AiStreamEvent.ReasoningDelta("\n\n"))
+                                send(AiStreamEvent.ReasoningDelta("\n\n"))
                             }
                             synthSawReasoning = true
                             reasoningBuilder.append(delta)
-                            emit(AiStreamEvent.ReasoningDelta(delta))
+                            send(AiStreamEvent.ReasoningDelta(delta))
                         },
                         onTextDelta = { delta ->
                             val nowNanos = System.nanoTime()
                             if (firstTextTokenNanos == 0L) firstTextTokenNanos = nowNanos
                             lastTextTokenNanos = nowNanos
                             finalTextBuilder.append(delta)
-                            emit(AiStreamEvent.TextDelta(delta))
+                            send(AiStreamEvent.TextDelta(delta))
                         },
                     )
                 }.getOrNull()
@@ -632,7 +632,7 @@ class AiChatRepositoryImpl(
                     updatedAtMillis = completedAt,
                 ).toEntity(),
             )
-            emit(AiStreamEvent.Completed(assistantMsg, finalSurfaces))
+            send(AiStreamEvent.Completed(assistantMsg, finalSurfaces))
         } catch (cancel: CancellationException) {
             // Persist partial response if user manually stopped generation mid-stream
             val partial = finalTextBuilder.toString().trim()
