@@ -219,6 +219,8 @@ data class GeetestChallenge(
     val challenge: String,
     val newCaptcha: Boolean = true,
     val useBbsEndpoint: Boolean = false,
+    val challengePath: String = "",
+    val userAgent: String = "",
 )
 
 @Serializable

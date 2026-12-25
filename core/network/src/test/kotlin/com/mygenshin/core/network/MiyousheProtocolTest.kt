@@ -117,12 +117,9 @@ class MiyousheProtocolTest {
             challengePath = path,
         )
         assertEquals("true", createReq.url.queryParameter("is_high"))
-        assertEquals("com.mihoyo.hyperion", createReq.header("X-Requested-With"))
-        assertEquals("https://webstatic.mihoyo.com/", createReq.header("Referer"))
-        assertEquals("https://webstatic.mihoyo.com", createReq.header("Origin"))
         assertEquals("2", createReq.header("x-rpc-challenge_game"))
         assertEquals(path, createReq.header("x-rpc-challenge_path"))
-        assertEquals("miyousheluodi", createReq.header("x-rpc-channel"))
+        assertEquals("5", createReq.header("x-rpc-client_type"))
         assertEquals(MiyousheDsSigner.APP_VERSION, createReq.header("x-rpc-app_version"))
 
         val verifyReq = client.buildVerifyVerificationRequest(
@@ -138,10 +135,9 @@ class MiyousheProtocolTest {
             challengePath = path,
         )
         assertEquals("POST", verifyReq.method)
-        assertEquals("com.mihoyo.hyperion", verifyReq.header("X-Requested-With"))
         assertEquals("2", verifyReq.header("x-rpc-challenge_game"))
         assertEquals(path, verifyReq.header("x-rpc-challenge_path"))
-        assertEquals("https://webstatic.mihoyo.com/", verifyReq.header("Referer"))
+        assertEquals("5", verifyReq.header("x-rpc-client_type"))
         assertNotNull(verifyReq.header("DS"))
     }
 

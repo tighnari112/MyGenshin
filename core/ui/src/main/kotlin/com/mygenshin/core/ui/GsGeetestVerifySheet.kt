@@ -284,9 +284,13 @@ private fun GeetestInteractiveWebView(
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                settings.userAgentString = settings.userAgentString
-                    .replace("; wv", "")
-                    .ifBlank { MOBILE_CHROME_UA }
+                // Geetest binds its validation proof to the browser User-Agent; keep it identical
+                // to the User-Agent used by createVerification and verifyVerification.
+                settings.userAgentString = challenge.userAgent.ifBlank {
+                    settings.userAgentString
+                        .replace("; wv", "")
+                        .ifBlank { MOBILE_CHROME_UA }
+                }
 
                 val cookieManager = CookieManager.getInstance()
                 cookieManager.setAcceptCookie(true)
@@ -314,6 +318,9 @@ private fun GeetestInteractiveWebView(
             }
         },
         update = { webView ->
+            if (challenge.userAgent.isNotBlank() && webView.settings.userAgentString != challenge.userAgent) {
+                webView.settings.userAgentString = challenge.userAgent
+            }
             if (webView.tag != challenge.challenge) {
                 webView.tag = challenge.challenge
                 webView.loadDataWithBaseURL(
@@ -414,10 +421,10 @@ private fun buildGeetestHtml(
           <script>
             (function() {
               var scripts = [
+                "https://static.geetest.com/static/js/gt.0.5.2.js",
+                "https://static.geevisit.com/static/js/gt.0.5.2.js",
                 "https://static.geetest.com/static/js/gt.0.5.0.js",
                 "https://static.geevisit.com/static/js/gt.0.5.0.js",
-                "https://static.geetest.com/static/js/gt.0.4.9.js",
-                "https://static.geevisit.com/static/js/gt.0.4.9.js",
                 "https://static.geetest.com/static/tools/gt.js",
                 "https://static.geevisit.com/static/tools/gt.js"
               ];
@@ -434,21 +441,26 @@ private fun buildGeetestHtml(
                   loadNextScript();
                   return;
                 }
-                setStatus("请点击下方按钮完成验证");
+                setStatus("正在初始化安全验证…");
                 window.initGeetest({
+                  protocol: "https://",
                   gt: "$safeGt",
                   challenge: "$safeChallenge",
                   new_captcha: ${if (newCaptcha) "true" else "false"},
                   offline: false,
                   api_server: "api.geetest.com",
-                  product: "popup",
+                  product: "bind",
                   width: "100%",
                   https: true,
                   lang: "zh-cn"
                 }, function(captchaObj) {
-                  captchaObj.appendTo("#captcha");
                   captchaObj.onReady(function() {
-                    setStatus("请点击下方按钮并手动完成安全验证");
+                    setStatus("请完成安全验证");
+                    try {
+                      captchaObj.verify();
+                    } catch (e) {
+                      captchaObj.appendTo("#captcha");
+                    }
                   });
                   captchaObj.onSuccess(function() {
                     if (submitted) return;
@@ -462,6 +474,11 @@ private fun buildGeetestHtml(
                       if (window.GeetestBridge) {
                         window.GeetestBridge.onGeetestSuccess(ch, vl, sc);
                       }
+                    }
+                  });
+                  captchaObj.onClose(function() {
+                    if (!submitted) {
+                      setStatus("验证已取消，可点击下方「重新获取验证」重试");
                     }
                   });
                   captchaObj.onError(function(err) {
@@ -498,6 +515,6 @@ private fun buildGeetestHtml(
     """.trimIndent()
 }
 
-private const val GEETEST_BASE_URL = "https://webstatic.mihoyo.com/"
+private const val GEETEST_BASE_URL = "https://static.geetest.com"
 private const val MOBILE_CHROME_UA =
     "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"

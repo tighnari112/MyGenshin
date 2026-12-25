@@ -238,6 +238,8 @@ class MiyousheApiClient(
     suspend fun createVerification(credentials: MiyousheCredentials): GeetestChallenge =
         withContext(Dispatchers.IO) {
             val (deviceId, deviceFp) = ensureDeviceIdentity()
+            val profile = deviceIdentityStore.deviceProfile()
+            val ua = buildHyperionUserAgent(profile)
             val challengePath = lastBlockedChallengePath.get().ifBlank { PATH_DAILY_NOTE }
             activeVerificationPath.set(challengePath)
             val primaryAttempt = runCatching {
@@ -248,7 +250,12 @@ class MiyousheApiClient(
                     challengePath = challengePath,
                 )
                 val data = executeAndUnwrap(req)
-                parseGeetestChallenge(data, useBbsEndpoint = false)
+                parseGeetestChallenge(
+                    data = data,
+                    useBbsEndpoint = false,
+                    challengePath = challengePath,
+                    userAgent = ua,
+                )
             }
             if (primaryAttempt.isSuccess) return@withContext primaryAttempt.getOrThrow()
 
@@ -259,7 +266,12 @@ class MiyousheApiClient(
                     deviceFp = deviceFp,
                 )
                 val data = executeAndUnwrap(req)
-                return@withContext parseGeetestChallenge(data, useBbsEndpoint = true)
+                return@withContext parseGeetestChallenge(
+                    data = data,
+                    useBbsEndpoint = true,
+                    challengePath = challengePath,
+                    userAgent = ua,
+                )
             }
 
             throw primaryAttempt.exceptionOrNull()
@@ -302,10 +314,13 @@ class MiyousheApiClient(
             executeAndUnwrap(req)
         } catch (err: MiyousheApiException) {
             if (err.retcode == -1 || err.retcode == 10306) {
+                val diag = "path=$challengePath, ch=${cleanChallenge.length}, vl=${cleanValidate.length}, " +
+                    "ct=${credentials.cookieToken.isNotBlank()}, lt=${credentials.ltoken.isNotBlank()}, " +
+                    "fp=${MiyousheCookieParser.isValidDeviceFp(deviceFp)}"
                 throw MiyousheApiException(
                     kind = MiyousheApiException.Kind.NETWORK_OR_API_ERROR,
                     retcode = err.retcode,
-                    message = "安全验证票据校验未通过 (${err.retcode})，可能验证已过期或路径未匹配，请点击「重新获取验证」重试",
+                    message = "安全验证票据校验未通过 (${err.retcode})，请点击「重新获取验证」重试 [$diag]",
                 )
             }
             throw err
@@ -339,13 +354,13 @@ class MiyousheApiClient(
         return Request.Builder()
             .url(url)
             .get()
-            .addRecordWebHeaders(
+            .addCardVerificationHeaders(
                 credentials = credentials,
                 ds = ds,
                 deviceId = deviceId,
                 deviceFp = deviceFp,
+                challengePath = challengePath,
             )
-            .header("x-rpc-challenge_path", challengePath)
             .build()
     }
 
@@ -383,10 +398,11 @@ class MiyousheApiClient(
         useBbsEndpoint: Boolean,
         challengePath: String = PATH_DAILY_NOTE,
     ): Request {
+        // Canonical alphabetical key order for DS2 body signing
         val bodyJson = buildJsonObject {
             put("geetest_challenge", validation.challenge)
-            put("geetest_validate", validation.validate)
             put("geetest_seccode", validation.seccode)
+            put("geetest_validate", validation.validate)
         }.toString()
 
         return if (useBbsEndpoint) {
@@ -414,13 +430,13 @@ class MiyousheApiClient(
             Request.Builder()
                 .url(URL_CARD_VERIFY_VERIFICATION)
                 .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
-                .addRecordWebHeaders(
+                .addCardVerificationHeaders(
                     credentials = credentials,
                     ds = ds,
                     deviceId = deviceId,
                     deviceFp = deviceFp,
+                    challengePath = challengePath,
                 )
-                .header("x-rpc-challenge_path", challengePath)
                 .build()
         }
     }
@@ -448,7 +464,12 @@ class MiyousheApiClient(
         return if (MiyousheCookieParser.isValidDeviceFp(fp)) fp else ""
     }
 
-    internal fun parseGeetestChallenge(data: JsonObject, useBbsEndpoint: Boolean): GeetestChallenge {
+    internal fun parseGeetestChallenge(
+        data: JsonObject,
+        useBbsEndpoint: Boolean,
+        challengePath: String = PATH_DAILY_NOTE,
+        userAgent: String = "",
+    ): GeetestChallenge {
         val gt = data.str("gt")
         val challenge = data.str("challenge")
         if (gt.isBlank() || challenge.isBlank()) {
@@ -463,6 +484,8 @@ class MiyousheApiClient(
             challenge = challenge,
             newCaptcha = newCaptcha,
             useBbsEndpoint = useBbsEndpoint,
+            challengePath = challengePath,
+            userAgent = userAgent,
         )
     }
 
@@ -1056,6 +1079,40 @@ class MiyousheApiClient(
     }
 
     // ======================== Internal HTTP Helpers ========================
+
+    /**
+     * Clean header set for `card/wapi/createVerification` & `card/wapi/verifyVerification`,
+     * aligned with live-verified clients (no conflicting x-rpc-page / x-rpc-tool_verison / Referer).
+     */
+    private fun Request.Builder.addCardVerificationHeaders(
+        credentials: MiyousheCredentials,
+        ds: String,
+        deviceId: String,
+        deviceFp: String,
+        challengePath: String,
+    ): Request.Builder {
+        val profile = deviceIdentityStore.deviceProfile()
+        val effectiveFp = MiyousheCookieParser.extractDeviceFp(credentials.rawCookie)
+            .ifBlank { deviceFp }
+        val effectiveDeviceId = MiyousheCookieParser.extractDeviceId(credentials.rawCookie)
+            .ifBlank { deviceId }
+        val cookieHeader = MiyousheCookieParser.buildRecordCookieHeader(
+            credentials = credentials,
+            deviceFp = effectiveFp,
+            deviceId = effectiveDeviceId,
+        )
+        return this
+            .header("Accept", "application/json")
+            .header("Cookie", cookieHeader)
+            .header("DS", ds)
+            .header("User-Agent", buildHyperionUserAgent(profile))
+            .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
+            .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
+            .header("x-rpc-device_id", effectiveDeviceId)
+            .header("x-rpc-device_fp", effectiveFp)
+            .header("x-rpc-challenge_game", CHALLENGE_GAME_GENSHIN)
+            .header("x-rpc-challenge_path", challengePath)
+    }
 
     private fun Request.Builder.addRecordWebHeaders(
         credentials: MiyousheCredentials,
