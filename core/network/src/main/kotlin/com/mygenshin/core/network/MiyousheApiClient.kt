@@ -86,8 +86,16 @@ class MiyousheApiClient(
     private val json: Json = YattaApiClient.defaultJson(),
     private val deviceIdentityStore: MiyousheDeviceIdentityStore = InMemoryDeviceIdentityStore(),
 ) {
+    private data class PendingChallengeRecord(
+        val challenge: String,
+        val challengePath: String,
+        val verifiedAtMillis: Long,
+    )
+
     private val fpMutex = Mutex()
-    private val pendingChallenge = AtomicReference<Pair<String, Long>?>(null)
+    private val pendingChallenge = AtomicReference<PendingChallengeRecord?>(null)
+    private val lastBlockedChallengePath = AtomicReference(PATH_DAILY_NOTE)
+    private val activeVerificationPath = AtomicReference(PATH_DAILY_NOTE)
 
     suspend fun ensureDeviceIdentity(forceRefreshFp: Boolean = false): Pair<String, String> =
         withContext(Dispatchers.IO) {
@@ -230,11 +238,14 @@ class MiyousheApiClient(
     suspend fun createVerification(credentials: MiyousheCredentials): GeetestChallenge =
         withContext(Dispatchers.IO) {
             val (deviceId, deviceFp) = ensureDeviceIdentity()
+            val challengePath = lastBlockedChallengePath.get().ifBlank { PATH_DAILY_NOTE }
+            activeVerificationPath.set(challengePath)
             val primaryAttempt = runCatching {
                 val req = buildCreateCardVerificationRequest(
                     credentials = credentials,
                     deviceId = deviceId,
                     deviceFp = deviceFp,
+                    challengePath = challengePath,
                 )
                 val data = executeAndUnwrap(req)
                 parseGeetestChallenge(data, useBbsEndpoint = false)
@@ -264,6 +275,7 @@ class MiyousheApiClient(
         useBbsEndpoint: Boolean = false,
     ): String = withContext(Dispatchers.IO) {
         val (deviceId, deviceFp) = ensureDeviceIdentity()
+        val challengePath = activeVerificationPath.get().ifBlank { PATH_DAILY_NOTE }
         val cleanChallenge = validation.challenge.trim()
         val cleanValidate = validation.validate.trim()
         val cleanSeccode = validation.seccode.trim().ifBlank { "$cleanValidate|jordan" }
@@ -284,21 +296,28 @@ class MiyousheApiClient(
             deviceId = deviceId,
             deviceFp = deviceFp,
             useBbsEndpoint = useBbsEndpoint && credentials.stoken.isNotBlank(),
+            challengePath = challengePath,
         )
         val data = try {
             executeAndUnwrap(req)
         } catch (err: MiyousheApiException) {
-            if (err.retcode == -1) {
+            if (err.retcode == -1 || err.retcode == 10306) {
                 throw MiyousheApiException(
                     kind = MiyousheApiException.Kind.NETWORK_OR_API_ERROR,
                     retcode = err.retcode,
-                    message = "安全验证校验未通过 (-1)，可能验证已过期或被风控拦截，请点击「重新获取验证」重试",
+                    message = "安全验证票据校验未通过 (${err.retcode})，可能验证已过期或路径未匹配，请点击「重新获取验证」重试",
                 )
             }
             throw err
         }
         val verifiedChallenge = data.str("challenge").ifBlank { cleanChallenge }
-        pendingChallenge.set(verifiedChallenge to System.currentTimeMillis())
+        pendingChallenge.set(
+            PendingChallengeRecord(
+                challenge = verifiedChallenge,
+                challengePath = challengePath,
+                verifiedAtMillis = System.currentTimeMillis(),
+            ),
+        )
         verifiedChallenge
     }
 
@@ -306,15 +325,16 @@ class MiyousheApiClient(
         credentials: MiyousheCredentials,
         deviceId: String,
         deviceFp: String,
+        challengePath: String = PATH_DAILY_NOTE,
     ): Request {
-        val params = mapOf("is_high" to "false")
+        val params = mapOf("is_high" to "true")
         val ds = MiyousheDsSigner.createDs2(
             body = "",
             queryParams = params,
             salt = MiyousheDsSigner.SALT_4X,
         )
         val url = URL_CARD_CREATE_VERIFICATION.toHttpUrl().newBuilder()
-            .addQueryParameter("is_high", "false")
+            .addQueryParameter("is_high", "true")
             .build()
         return Request.Builder()
             .url(url)
@@ -325,6 +345,7 @@ class MiyousheApiClient(
                 deviceId = deviceId,
                 deviceFp = deviceFp,
             )
+            .header("x-rpc-challenge_path", challengePath)
             .build()
     }
 
@@ -360,6 +381,7 @@ class MiyousheApiClient(
         deviceId: String,
         deviceFp: String,
         useBbsEndpoint: Boolean,
+        challengePath: String = PATH_DAILY_NOTE,
     ): Request {
         val bodyJson = buildJsonObject {
             put("geetest_challenge", validation.challenge)
@@ -398,14 +420,22 @@ class MiyousheApiClient(
                     deviceId = deviceId,
                     deviceFp = deviceFp,
                 )
+                .header("x-rpc-challenge_path", challengePath)
                 .build()
         }
     }
 
-    private fun consumePendingChallenge(): String? {
-        val current = pendingChallenge.getAndSet(null) ?: return null
-        return if (System.currentTimeMillis() - current.second <= CHALLENGE_TTL_MS) {
-            current.first
+    private fun consumePendingChallenge(requestPath: String): String? {
+        val current = pendingChallenge.get() ?: return null
+        if (System.currentTimeMillis() - current.verifiedAtMillis > CHALLENGE_TTL_MS) {
+            pendingChallenge.compareAndSet(current, null)
+            return null
+        }
+        if (current.challengePath.isNotBlank() && current.challengePath != requestPath) {
+            return null
+        }
+        return if (pendingChallenge.compareAndSet(current, null)) {
+            current.challenge
         } else {
             null
         }
@@ -628,7 +658,7 @@ class MiyousheApiClient(
         val ds = MiyousheDsSigner.createDs2(
             body = body,
             queryParams = emptyMap(),
-            salt = MiyousheDsSigner.SALT_6X,
+            salt = MiyousheDsSigner.SALT_PROD,
         )
         val req = Request.Builder()
             .url(URL_PASSPORT_SESSION_EXCHANGE)
@@ -806,6 +836,9 @@ class MiyousheApiClient(
         server: String,
     ): DailyNote = withContext(Dispatchers.IO) {
         val params = mapOf("role_id" to gameUid, "server" to server)
+        if (pendingChallenge.get()?.challengePath != PATH_DAILY_NOTE) {
+            runCatching { executeRecordGet(URL_GAME_INDEX, params, credentials) }
+        }
         val data = try {
             executeRecordGet(URL_DAILY_NOTE, params, credentials)
         } catch (err: MiyousheApiException) {
@@ -1124,9 +1157,11 @@ class MiyousheApiClient(
         params.entries.sortedBy { it.key }.forEach { (k, v) ->
             urlBuilder.addQueryParameter(k, v)
         }
+        val builtUrl = urlBuilder.build()
+        val requestPath = builtUrl.encodedPath
         val ds = MiyousheDsSigner.createDs2(body = "", queryParams = params)
         val builder = Request.Builder()
-            .url(urlBuilder.build())
+            .url(builtUrl)
             .get()
             .addRecordWebHeaders(
                 credentials = credentials,
@@ -1134,10 +1169,17 @@ class MiyousheApiClient(
                 deviceId = deviceId,
                 deviceFp = deviceFp,
             )
-        consumePendingChallenge()?.let { challenge ->
+        consumePendingChallenge(requestPath)?.let { challenge ->
             builder.header("x-rpc-challenge", challenge)
         }
-        return executeAndUnwrap(builder.build())
+        return try {
+            executeAndUnwrap(builder.build())
+        } catch (err: MiyousheApiException) {
+            if (err.kind == MiyousheApiException.Kind.VERIFICATION_REQUIRED) {
+                lastBlockedChallengePath.set(requestPath)
+            }
+            throw err
+        }
     }
 
     private suspend fun executeRecordPost(
@@ -1146,6 +1188,7 @@ class MiyousheApiClient(
         credentials: MiyousheCredentials,
     ): JsonObject {
         val (deviceId, deviceFp) = ensureDeviceIdentity()
+        val requestPath = url.toHttpUrl().encodedPath
         val ds = MiyousheDsSigner.createDs2(body = bodyJson, queryParams = emptyMap())
         val builder = Request.Builder()
             .url(url)
@@ -1156,10 +1199,17 @@ class MiyousheApiClient(
                 deviceId = deviceId,
                 deviceFp = deviceFp,
             )
-        consumePendingChallenge()?.let { challenge ->
+        consumePendingChallenge(requestPath)?.let { challenge ->
             builder.header("x-rpc-challenge", challenge)
         }
-        return executeAndUnwrap(builder.build())
+        return try {
+            executeAndUnwrap(builder.build())
+        } catch (err: MiyousheApiException) {
+            if (err.kind == MiyousheApiException.Kind.VERIFICATION_REQUIRED) {
+                lastBlockedChallengePath.set(requestPath)
+            }
+            throw err
+        }
     }
 
     private fun executeRawJson(request: Request): JsonObject =
@@ -1198,7 +1248,11 @@ class MiyousheApiClient(
             MiyousheApiException.Kind.VERIFICATION_REQUIRED ->
                 "米游社触发安全验证（$retcode），点击「完成安全验证」进行验证后将自动重试"
             MiyousheApiException.Kind.RATE_LIMITED -> "请求过于频繁，请稍后再试"
-            else -> if (cleanMsg.isBlank()) "请求失败 ($retcode)" else "$cleanMsg ($retcode)"
+            else -> when {
+                retcode == 10306 -> "安全验证票据无效 (10306)，请重新获取验证"
+                cleanMsg.isBlank() -> "请求失败 ($retcode)"
+                else -> "$cleanMsg ($retcode)"
+            }
         }
         return kind to friendlyMsg
     }
@@ -1428,6 +1482,7 @@ class MiyousheApiClient(
             "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByLtoken"
         private const val URL_DAILY_NOTE =
             "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/dailyNote"
+        private const val PATH_DAILY_NOTE = "/game_record/app/genshin/api/dailyNote"
         private const val URL_GENSHIN_WIDGET_V2 =
             "https://api-takumi-record.mihoyo.com/game_record/app/genshin/aapi/widget/v2"
         private const val URL_CHARACTER_LIST =

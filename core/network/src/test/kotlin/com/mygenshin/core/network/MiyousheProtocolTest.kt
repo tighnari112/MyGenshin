@@ -101,7 +101,7 @@ class MiyousheProtocolTest {
     }
 
     @Test
-    fun `card verification requests align with current CN Hyperion headers and is_high=false`() {
+    fun `card verification requests carry matching x-rpc-challenge_path and is_high=true`() {
         val client = MiyousheApiClient()
         val creds = com.mygenshin.core.model.MiyousheCredentials(
             accountId = "123456",
@@ -109,16 +109,19 @@ class MiyousheProtocolTest {
             ltoken = "v2_ltoken",
             cookieToken = "v2_cookie",
         )
+        val path = "/game_record/app/genshin/api/dailyNote"
         val createReq = client.buildCreateCardVerificationRequest(
             credentials = creds,
             deviceId = "dev-1",
             deviceFp = "38d81ede0ecc5",
+            challengePath = path,
         )
-        assertEquals("false", createReq.url.queryParameter("is_high"))
+        assertEquals("true", createReq.url.queryParameter("is_high"))
         assertEquals("com.mihoyo.hyperion", createReq.header("X-Requested-With"))
         assertEquals("https://webstatic.mihoyo.com/", createReq.header("Referer"))
         assertEquals("https://webstatic.mihoyo.com", createReq.header("Origin"))
         assertEquals("2", createReq.header("x-rpc-challenge_game"))
+        assertEquals(path, createReq.header("x-rpc-challenge_path"))
         assertEquals("miyousheluodi", createReq.header("x-rpc-channel"))
         assertEquals(MiyousheDsSigner.APP_VERSION, createReq.header("x-rpc-app_version"))
 
@@ -132,10 +135,12 @@ class MiyousheProtocolTest {
             deviceId = "dev-1",
             deviceFp = "38d81ede0ecc5",
             useBbsEndpoint = false,
+            challengePath = path,
         )
         assertEquals("POST", verifyReq.method)
         assertEquals("com.mihoyo.hyperion", verifyReq.header("X-Requested-With"))
         assertEquals("2", verifyReq.header("x-rpc-challenge_game"))
+        assertEquals(path, verifyReq.header("x-rpc-challenge_path"))
         assertEquals("https://webstatic.mihoyo.com/", verifyReq.header("Referer"))
         assertNotNull(verifyReq.header("DS"))
     }

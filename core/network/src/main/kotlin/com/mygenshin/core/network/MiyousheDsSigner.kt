@@ -20,6 +20,9 @@ object MiyousheDsSigner {
     // Standard 6X salt used for Android app auth/bbs endpoints
     const val SALT_6X = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"
 
+    // Passport PROD salt used for passport-api ma-cn-session exchange endpoints
+    const val SALT_PROD = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS"
+
     /**
      * Generates DS2 header value (`t,r,md5`) for game_record endpoints.
      * Query string parameters are automatically sorted lexicographically by key.
