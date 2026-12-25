@@ -47,6 +47,18 @@ enum class AssistantScenario(
         prompt = "结合我当前 Box 短板，给出后续抽卡优先级建议",
         contextChips = listOf(AiContextChip.MyBox),
     ),
+    DYNAMIC_DMG_CALC(
+        title = "动态伤害计算器",
+        description = "基于我的主 C 面板生成可调滑块的实时伤害试算器",
+        prompt = "基于我 Box 里练度最高的主 C，用生成式 UI 组合一个可调暴击/暴伤/增伤/拐力开关的动态伤害计算器（使用 L1 通用控件 + L2 响应式逻辑 + L3 乘区分布图）",
+        contextChips = listOf(AiContextChip.MyBox),
+    ),
+    SUBSTAT_ROI_SIM(
+        title = "词条收益模拟器",
+        description = "可视化分析暴击/暴伤/攻击/精通边际提升拐点",
+        prompt = "读取我 Box 中主力输出角色的当前面板和圣遗物，用生成式 UI 制作一个词条收益模拟器，支持调节追加词条数并用原生 Canvas 绘制边际 ΔDPS% 曲线",
+        contextChips = listOf(AiContextChip.MyBox),
+    ),
 }
 
 @Immutable

@@ -140,6 +140,11 @@ class GenshinPtcToolHost(
             val descJson = GenUiCatalogRegistry.describeAsJson(comp).toString()
             PtcHostToolOutcome(descJson, "查询组件规范：$comp")
         }
+        "ui.catalog.guide" -> {
+            val topic = args.str("topic").ifBlank { "overview" }
+            val guideJson = buildUiSkillGuide(topic).toString()
+            PtcHostToolOutcome(guideJson, "读取 GenUI Skill 指南：$topic")
+        }
         "ui.validate" -> {
             val (envelopes, issues, summary) = parseAndValidateUiArgs(args, budget)
             val hasErrors = issues.any { it.severity == GenUiValidationSeverity.ERROR }
@@ -217,6 +222,52 @@ class GenshinPtcToolHost(
             summary = "未知工具 $toolName",
             isError = true,
         )
+    }
+
+    private fun buildUiSkillGuide(topic: String): JsonObject = when (topic.lowercase()) {
+        "reactive_l2", "l2" -> buildJsonObject {
+            put("topic", "reactive_l2")
+            put("summary", "使用通用控件(Slider/Switch/ChoicePicker/Stepper/MetricGrid) + 独立 extension.logic 实现本地零延迟响应式计算")
+            put("rules", buildJsonArray {
+                add(JsonPrimitive("所有输入控件使用 valuePath（如 '/inputs/critRate'）双向绑定 Data Model"))
+                add(JsonPrimitive("extension 参数独立传给 gs.ui.emit(envelopes, { surfaceId, tier: 'L2', logic: { entry: 'compute', script: 'function compute(state){ ... return { expected: ... }; }', handlers: { reset: 'function(state){ return { \"/inputs/critRate\": 50 }; }' } } })"))
+                add(JsonPrimitive("UI Runtime 无特权 API（禁止调用 gs.*），单次执行 < 60ms，纯函数返回扁平对象会自动写入 /computed/*"))
+            })
+        }
+        "canvas_l3", "l3" -> buildJsonObject {
+            put("topic", "canvas_l3")
+            put("summary", "使用 CanvasView 原生 Compose 2D 矢量图元与数据绑定绘制动态图表")
+            put("rules", buildJsonArray {
+                add(JsonPrimitive("viewport: {width, height} + 可选 coordinateMapping: {domainX:[min,max], domainY:[min,max]}"))
+                add(JsonPrimitive("支持 path(d)/line/rect/roundRect/circle/arc/polygon/text/group(transform/clip/forEach)"))
+                add(JsonPrimitive("颜色仅使用语义主题 Token：primary/secondary/onSurface/onSurfaceVariant/outline/error/element.pyro..geo"))
+                add(JsonPrimitive("交互支持 hitId + tooltip（DynamicString）+ panZoom: {enabled: true}"))
+            })
+        }
+        "artifact_l4", "l4" -> buildJsonObject {
+            put("topic", "artifact_l4")
+            put("summary", "按需全屏隔离离线 WebView Artifact（流内仅显示原生 ArtifactCard 封面）")
+            put("rules", buildJsonArray {
+                add(JsonPrimitive("组件树放 ArtifactCard(artifactId, title, summary)，HTML 放独立 extension.artifact"))
+                add(JsonPrimitive("离线零外网 CSP，使用 var(--gs-surface) / var(--gs-primary) / var(--gs-on-surface) 与只读 window.__GS_DATA__"))
+            })
+        }
+        "actions" -> buildJsonObject {
+            put("topic", "actions")
+            put("allowedActions", buildJsonArray {
+                GenUiCatalogRegistry.ALLOWED_ACTION_NAMES.sorted().forEach { add(JsonPrimitive(it)) }
+            })
+            put("note", "所有 write.* 动作由客户端弹出 Miuix 确认对话框经用户点击确认后才写库；本地状态重置请用 action.functionCall")
+        }
+        else -> buildJsonObject {
+            put("topic", "overview")
+            put("envelopeFormat", "严格 A2UI v0.9 信封数组：[ {version:'v0.9', createSurface:{surfaceId, catalogId:'mygenshin://catalog/v1'}}, {version:'v0.9', updateComponents:{surfaceId, components:[{id:'root',...}]}}, {version:'v0.9', updateDataModel:{surfaceId, path:'', value:{...}}} ]")
+            put("tips", buildJsonArray {
+                add(JsonPrimitive("先用 gs.ui.catalog.list() 与 gs.ui.catalog.describe(name) 按需查询组件"))
+                add(JsonPrimitive("先用 gs.ui.validate(envelopes, extension) 自检无误后再调用 gs.ui.emit(envelopes, extension)"))
+                add(JsonPrimitive("更多主题：gs.ui.catalog.guide('reactive_l2' | 'canvas_l3' | 'artifact_l4' | 'actions')"))
+            })
+        }
     }
 
     private data class ParsedUiValidationBundle(
@@ -1265,6 +1316,7 @@ class GenshinPtcToolHost(
             DayOfWeek.FRIDAY -> DayOfWeekKey.FRIDAY
             DayOfWeek.SATURDAY -> DayOfWeekKey.SATURDAY
             DayOfWeek.SUNDAY -> DayOfWeekKey.SUNDAY
+            null -> DayOfWeekKey.MONDAY
         }
     }
 

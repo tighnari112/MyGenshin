@@ -568,8 +568,13 @@ class AiChatRepositoryImpl(
                 - gs.calc.damageExpectation({base_stat, multiplier_pct, flat_bonus?, dmg_bonus_pct?, crit_rate_pct?, crit_dmg_pct?, reaction?, em?, char_level?, enemy_level?, def_reduction_pct?, def_ignore_pct?, enemy_res_pct?, res_shred_pct?})
                 - gs.chronicle.getOverview() / gs.chronicle.getAbyss('current'|'previous')
                 - gs.plan.list() / gs.gacha.getStats(uid?) / gs.team.listSaved()
-                - 【生成式 UI (A2UI v0.9)】gs.ui.catalog.list(tier?) / gs.ui.catalog.describe(componentName) / gs.ui.validate(envelopes, extension?) / gs.ui.emit(envelopes, extension?)
-                  （需要构建配队对比、养成材料入库、角色/圣遗物体检等交互视图时，先按需调用 catalog.list/describe 获取组件规范，再用 gs.ui.emit 发送标准 A2UI v0.9 信封数组）
+                - 【生成式 UI (A2UI v0.9 · L1~L4)】
+                  - gs.ui.catalog.list(tier?)：按需列出可用原生组件（L1/L2/L3/L4）与白名单动作
+                  - gs.ui.catalog.describe(componentName)：按需查看单个组件属性与示例
+                  - gs.ui.catalog.guide(topic?)：按需获取 A2UI v0.9 协议与 L2 响应式脚本 / L3 Canvas / L4 Artifact 最佳实践（topic: 'overview'|'reactive_l2'|'canvas_l3'|'artifact_l4'|'actions'）
+                  - gs.ui.validate(envelopes, extension?)：预校验结构、预算与图鉴实体
+                  - gs.ui.emit(envelopes, extension?)：向客户端实时推送原生交互界面（不占用回复 Token）
+                  注意：动态伤害计算器、词条收益模拟器等交互工具必须用通用控件（Slider/Switch/ChoicePicker/Stepper/MetricGrid/CanvasView）+ L2 extension.logic.script 组合生成，严禁假设存在专用硬编码计算器组件。
                 - 【仅在用户明确要求写入时允许】gs.plan.addCharacterPlan({query, from_level, to_level, from_normal?, to_normal?, from_skill?, to_skill?, from_burst?, to_burst?}) / gs.plan.addWeaponPlan({query, from_level, to_level}) / gs.team.save({title, subtitle?, members:[{name, role?, weapon?, artifact?}], rotation?, substitutes?, tags?})
             """.trimIndent(),
             parametersSchema = buildJsonObject {
@@ -615,20 +620,9 @@ class AiChatRepositoryImpl(
             回答与工具使用原则：
             1. 优先通过单次 `run_script` 编写简短 JS 脚本，在本地沙盒中组合调用 `gs.*` 完成多步查询、筛选、排序与精确数值计算（伤害期望、双暴分、材料聚合、抽卡统计），只 `return` 精炼后的结果，避免多轮来回与心算错误。
             2. 结论先行、结构清晰，善用 GFM 表格、LaTeX 公式（${'$'}...${'$'} / ${'$'}${'$'}...${'$'}${'$'}）、Mermaid 流程图或代码块直观呈现分析，不编造不存在的角色、武器或机制。
-            3. 每当你给出具体的 4 人配队方案时，请额外输出一个如下格式的代码块，客户端会将其渲染为可交互的配队卡片：
-            ```gs-team
-            {
-              "title": "队伍名称",
-              "subtitle": "一句话核心思路",
-              "members": [
-                {"name": "角色正式中文名", "role": "定位(如主C/副C/增伤/生存)", "weapon": "推荐武器", "artifact": "推荐圣遗物套装"}
-              ],
-              "rotation": "简明输出手法（如 雷神E -> 班尼特Q -> 香菱QE -> 行秋QE -> 雷神Q站场）",
-              "substitutes": "可选下位替代说明",
-              "tags": ["标签1", "标签2"]
-            }
-            ```
-            4. `members` 中请务必使用官方简体中文角色名，最多 4 名。
+            3. 当用户请求**配队对比、养成材料入库、角色/圣遗物体检、动态伤害计算器、词条收益模拟器**或其他交互式可视化/试算工具时，优先在 `run_script` 中按需调用 `gs.ui.catalog.list()` / `gs.ui.catalog.describe(name)` / `gs.ui.catalog.guide(topic)` 获取组件规范，通过 `gs.ui.emit(envelopes, extension?)` 推送原生交互界面（L1 声明式树 + L2 纯 JS 响应式逻辑 + L3 原生 Canvas 图表 + 必要时 L4 Artifact），再配简明文字解读；不要把完整 JSON 粘贴到回复正文。
+            4. 写入操作（收藏配队、加入养成计划）默认通过交互卡片的受控按钮由用户弹窗确认；仅在用户明确要求直接写入时才在脚本中调用写入 API。
+            5. 若无工具可用且需输出 4 人配队方案，可退回使用 `gs-team` 代码块（成员使用官方简体中文名，最多 4 名）。
         """.trimIndent()
     }
 }

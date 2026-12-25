@@ -77,6 +77,7 @@ object GsPtcBootstrap {
             catalog: Object.freeze({
               list: (tier) => __call('ui.catalog.list', { tier: tier || '' }),
               describe: (component) => __call('ui.catalog.describe', { component: component || '' }),
+              guide: (topic) => __call('ui.catalog.guide', { topic: topic || 'overview' }),
             }),
             validate: (payload, extension) => __call('ui.validate', { payload, extension: extension || null }),
             emit: (payload, extension) => __call('ui.emit', { payload, extension: extension || null }),
