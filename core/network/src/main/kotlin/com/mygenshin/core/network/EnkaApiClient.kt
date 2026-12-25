@@ -101,6 +101,7 @@ class EnkaApiClient(
             ttlSeconds = root.int("ttl", 60),
             characters = avatars,
             fetchedAtMillis = System.currentTimeMillis(),
+            parserVersion = EnkaProfile.CURRENT_PARSER_VERSION,
         )
     }
 

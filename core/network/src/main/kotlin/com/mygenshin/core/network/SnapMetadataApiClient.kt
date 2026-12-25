@@ -37,6 +37,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.time.OffsetDateTime
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /**
  * Snap.Hutao-compatible Genshin CHS metadata client backed by `Snap.Metadata` mirrors.
@@ -46,11 +48,14 @@ import java.time.OffsetDateTime
  * multipliers, or hyperlinks lag behind on single-source wikis).
  */
 class SnapMetadataApiClient(
-    private val httpClient: OkHttpClient = YattaApiClient.defaultOkHttpClient(),
+    private val httpClient: OkHttpClient = defaultSnapOkHttpClient(),
     private val json: Json = YattaApiClient.defaultJson(),
     private val mirrorBaseUrls: List<String> = DEFAULT_MIRROR_BASES,
 ) {
     private val cacheMutex = Mutex()
+    private val proudParamsCache = ConcurrentHashMap<Int, Map<Int, List<Double>>>()
+    @Volatile
+    private var preferredMirrorIndex: Int = 0
     private var metaIndexCache: Map<String, String>? = null
     private var avatarPromotesById: Map<Int, List<PromoteTier>>? = null
     private var weaponPromotesById: Map<Int, List<PromoteTier>>? = null
@@ -69,6 +74,7 @@ class SnapMetadataApiClient(
             reliquariesRawCache = null
             hyperLinksById = null
         }
+        proudParamsCache.clear()
     }
 
     suspend fun fetchMetaAvatarIds(): Set<String> {
@@ -83,9 +89,33 @@ class SnapMetadataApiClient(
         loadHyperLinks().values.toList()
 
     suspend fun fetchCharacterProudParams(id: String): Map<Int, List<Double>> {
-        val numericId = TravelerIdResolver.numericCharacterId(id)?.toString() ?: return emptyMap()
+        val numericId = TravelerIdResolver.numericCharacterId(id) ?: return emptyMap()
+        proudParamsCache[numericId]?.let { return it }
         val avatarObj = fetchJsonElement("Avatar/$numericId.json").jsonObject
-        return extractProudParamsMap(avatarObj["SkillDepot"] as? JsonObject)
+        val parsed = extractProudParamsMap(avatarObj["SkillDepot"] as? JsonObject)
+        if (parsed.isNotEmpty()) {
+            proudParamsCache[numericId] = parsed
+        }
+        return parsed
+    }
+
+    /**
+     * Universally resolves any `{PARAM#P<proudId>|<idx>S<scale>[:fmt]}` templates inside a
+     * [WikiLinkDefinition] by deriving the owning character ID (`10000000 + proudId / 10000`)
+     * from ExcelBinOutput ProudId conventions and lazily loading that avatar's Proud parameters.
+     */
+    suspend fun resolveHyperLink(def: WikiLinkDefinition): WikiLinkDefinition {
+        if (!def.description.contains("{PARAM#")) return def
+        val avatarIds = extractReferencedAvatarIds(def.description)
+        if (avatarIds.isEmpty()) return def
+        val combinedParams = LinkedHashMap<Int, List<Double>>()
+        for (avatarId in avatarIds) {
+            val params = runCatching { fetchCharacterProudParams(avatarId.toString()) }.getOrDefault(emptyMap())
+            combinedParams.putAll(params)
+        }
+        if (combinedParams.isEmpty()) return def
+        val resolvedDesc = resolveParamPlaceholders(def.description, combinedParams)
+        return if (resolvedDesc == def.description) def else def.copy(description = resolvedDesc)
     }
 
     suspend fun fetchCharacterDetail(id: String): WikiCharacterDetail {
@@ -567,7 +597,11 @@ class SnapMetadataApiClient(
 
     private suspend fun fetchJsonElement(relativePath: String): JsonElement = withContext(Dispatchers.IO) {
         var lastError: Throwable? = null
-        for (base in mirrorBaseUrls) {
+        val count = mirrorBaseUrls.size
+        val start = preferredMirrorIndex.coerceIn(0, (count - 1).coerceAtLeast(0))
+        for (offset in 0 until count) {
+            val idx = (start + offset) % count
+            val base = mirrorBaseUrls[idx]
             val url = "${base.trimEnd('/')}/${relativePath.trimStart('/')}"
             val req = Request.Builder()
                 .url(url)
@@ -585,6 +619,7 @@ class SnapMetadataApiClient(
                         lastError = IOException("Empty response for $url")
                         return@use
                     }
+                    preferredMirrorIndex = idx
                     return@withContext json.parseToJsonElement(body)
                 }
             } catch (e: Throwable) {
@@ -781,10 +816,28 @@ class SnapMetadataApiClient(
             }
         }
 
+        internal fun extractReferencedAvatarIds(text: String): Set<Int> {
+            if (!text.contains("{PARAM#")) return emptySet()
+            val out = LinkedHashSet<Int>()
+            for (m in HYPERLINK_PARAM_REGEX.findAll(text)) {
+                val proudId = m.groupValues[1].toIntOrNull() ?: continue
+                val avatarShort = proudId / 10_000
+                if (avatarShort in 1..9999) {
+                    out += 10_000_000 + avatarShort
+                }
+            }
+            return out
+        }
+
+        private fun defaultSnapOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+
         val DEFAULT_MIRROR_BASES: List<String> = listOf(
-            "https://raw.githubusercontent.com/wangdage12/Snap.Metadata/main/Genshin/CHS",
-            "https://ghfast.top/https://raw.githubusercontent.com/wangdage12/Snap.Metadata/main/Genshin/CHS",
             "https://cdn.jsdelivr.net/gh/wangdage12/Snap.Metadata@main/Genshin/CHS",
+            "https://ghfast.top/https://raw.githubusercontent.com/wangdage12/Snap.Metadata/main/Genshin/CHS",
+            "https://raw.githubusercontent.com/wangdage12/Snap.Metadata/main/Genshin/CHS",
         )
     }
 }

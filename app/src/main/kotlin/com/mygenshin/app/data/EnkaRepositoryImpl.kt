@@ -32,7 +32,7 @@ class EnkaRepositoryImpl(
             val cleanUid = uid.trim()
             val cached = enkaDao.getProfile(cleanUid)?.toDomain()
             val now = System.currentTimeMillis()
-            if (!forceRefresh && cached != null) {
+            if (!forceRefresh && cached != null && cached.parserVersion >= EnkaProfile.CURRENT_PARSER_VERSION) {
                 val ttlMs = cached.ttlSeconds.coerceAtLeast(30) * 1000L
                 if (now - cached.fetchedAtMillis < ttlMs) {
                     return@runCatching cached

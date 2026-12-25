@@ -299,15 +299,16 @@ class OfflineFirstWikiRepository(
             }
         }
         val hasRawParam = mergedLinks.values.any { it.description.contains("{PARAM#") }
-        val resolvedLinks = if (hasRawParam && !TravelerIdResolver.isTravelerId(resolvedId)) {
-            val proudParams = runCatching { snapClient.fetchCharacterProudParams(resolvedId) }.getOrDefault(emptyMap())
-            if (proudParams.isNotEmpty()) {
-                mergedLinks.mapValues { (_, def) ->
-                    def.copy(description = SnapMetadataApiClient.resolveParamPlaceholders(def.description, proudParams))
+        val resolvedLinks = if (hasRawParam) {
+            val resolvedMap = LinkedHashMap<String, com.mygenshin.core.model.WikiLinkDefinition>(mergedLinks.size)
+            for ((k, def) in mergedLinks) {
+                resolvedMap[k] = if (def.description.contains("{PARAM#")) {
+                    runCatching { snapClient.resolveHyperLink(def) }.getOrDefault(def)
+                } else {
+                    def
                 }
-            } else {
-                mergedLinks
             }
+            resolvedMap
         } else {
             mergedLinks
         }

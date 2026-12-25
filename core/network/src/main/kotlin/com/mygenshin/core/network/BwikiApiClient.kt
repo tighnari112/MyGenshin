@@ -52,16 +52,44 @@ class BwikiApiClient(
     suspend fun searchPages(query: String, limit: Int = 6): List<BwikiSearchHit> = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim()
         if (cleanQuery.isEmpty()) return@withContext emptyList()
+        val maxResults = limit.coerceIn(1, 12)
+        val candidates = buildSearchFallbackQueries(cleanQuery)
+        val mergedByTitle = LinkedHashMap<String, BwikiSearchHit>()
+        for (q in candidates) {
+            val batch = runCatching { executeSingleSearch(q, maxResults) }.getOrDefault(emptyList())
+            for (hit in batch) {
+                mergedByTitle.putIfAbsent(hit.title, hit)
+            }
+            // Stop early once primary exact query already produced strong hits AND query had no multi-term split
+            if (q == cleanQuery && mergedByTitle.size >= maxResults && candidates.size == 1) break
+            if (mergedByTitle.size >= maxResults * 2) break
+        }
+        val coreTerms = candidates.drop(1).ifEmpty { listOf(cleanQuery) }
+        mergedByTitle.values
+            .sortedByDescending { hit ->
+                var score = 0
+                if (hit.title.equals(cleanQuery, ignoreCase = true)) score += 100
+                if (hit.title.contains(cleanQuery, ignoreCase = true)) score += 50
+                coreTerms.forEach { t ->
+                    if (hit.title.contains(t, ignoreCase = true)) score += 25
+                }
+                if (hit.title.startsWith("教程：") || hit.title == "元素反应" || hit.title == "伤害乘区论") score += 10
+                score
+            }
+            .take(maxResults)
+    }
+
+    private fun executeSingleSearch(query: String, limit: Int): List<BwikiSearchHit> {
         val url = apiUrl.toHttpUrl().newBuilder()
             .addQueryParameter("action", "query")
             .addQueryParameter("list", "search")
-            .addQueryParameter("srsearch", cleanQuery)
-            .addQueryParameter("srlimit", limit.coerceIn(1, 12).toString())
+            .addQueryParameter("srsearch", query)
+            .addQueryParameter("srlimit", limit.toString())
             .addQueryParameter("format", "json")
             .build()
         val root = executeGetJson(url.toString())
-        val searchArr = (root["query"] as? JsonObject)?.get("search") as? JsonArray ?: return@withContext emptyList()
-        searchArr.mapNotNull { el ->
+        val searchArr = (root["query"] as? JsonObject)?.get("search") as? JsonArray ?: return emptyList()
+        return searchArr.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             val title = (obj["title"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
             if (title.isEmpty()) return@mapNotNull null
@@ -185,6 +213,43 @@ class BwikiApiClient(
         private val MULTI_SPACE_REGEX = Regex("""[ \t]{2,}""")
         private val MULTI_NEWLINE_REGEX = Regex("""\n{3,}""")
         private val HEADING_LINE_REGEX = Regex("""^(={2,5})\s*(.+?)\s*\1\s*$""")
+        private val SEARCH_SPLIT_REGEX = Regex("""[\s,，、/+|]+""")
+        private val GENERIC_SEARCH_SUFFIXES = listOf("反应规则", "伤害公式", "反应公式", "计算公式", "反应", "公式", "机制", "规则", "教程", "系数", "倍率", "效果", "词条", "定义")
+        private val GENERIC_STOP_TOKENS = setOf("反应", "公式", "机制", "规则", "教程", "系数", "倍率", "效果", "怎么算", "是什么", "定义", "伤害")
+
+        /**
+         * MediaWiki Chinese `srsearch` uses strict AND matching across whitespace and does not
+         * segment compound nouns (e.g. `"X 教程"` returns `[]` even when `"教程：元素反应：X"` exists).
+         * Generates ordered fallback queries: exact query -> stripped core noun -> specific tokens.
+         */
+        internal fun buildSearchFallbackQueries(rawQuery: String): List<String> {
+            val clean = rawQuery.trim()
+            if (clean.isEmpty()) return emptyList()
+            val out = LinkedHashSet<String>()
+            out += clean
+            val tokens = clean.split(SEARCH_SPLIT_REGEX).map { it.trim() }.filter { it.length >= 2 }
+            if (tokens.size > 1) {
+                tokens
+                    .filterNot { it in GENERIC_STOP_TOKENS }
+                    .sortedByDescending { it.length }
+                    .forEach { tok ->
+                        out += tok
+                        trimGenericSuffix(tok)?.let { out += it }
+                    }
+            } else {
+                trimGenericSuffix(clean)?.let { out += it }
+            }
+            return out.take(4).toList()
+        }
+
+        private fun trimGenericSuffix(term: String): String? {
+            for (suffix in GENERIC_SEARCH_SUFFIXES) {
+                if (term.length > suffix.length + 1 && term.endsWith(suffix)) {
+                    return term.removeSuffix(suffix).trim().takeIf { it.length >= 2 }
+                }
+            }
+            return null
+        }
 
         internal fun stripHtmlTags(raw: String): String = raw
             .replace("&nbsp;", " ")

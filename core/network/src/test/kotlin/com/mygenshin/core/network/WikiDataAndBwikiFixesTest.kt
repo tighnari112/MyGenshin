@@ -150,4 +150,21 @@ class WikiDataAndBwikiFixesTest {
         assertTrue(excerpt.contains("星扩散"))
         assertTrue(excerpt.contains("0.75"))
     }
+
+    @Test
+    fun `SnapMetadataApiClient derives owning avatar IDs from ProudId placeholders universally`() {
+        val text = "{PARAM#P1402201|3S1:I} / {PARAM#P1132101|5S100} / {PARAM#P1223201|3S1}"
+        val avatarIds = SnapMetadataApiClient.extractReferencedAvatarIds(text)
+        assertEquals(setOf(10000140, 10000113, 10000122), avatarIds)
+    }
+
+    @Test
+    fun `BwikiApiClient generates core-term fallback queries for multi-word and suffixed Chinese queries`() {
+        val q1 = BwikiApiClient.buildSearchFallbackQueries("星扩散 反应公式")
+        assertTrue(q1.contains("星扩散 反应公式"))
+        assertTrue(q1.contains("星扩散"))
+
+        val q2 = BwikiApiClient.buildSearchFallbackQueries("星扩散反应")
+        assertEquals(listOf("星扩散反应", "星扩散"), q2)
+    }
 }

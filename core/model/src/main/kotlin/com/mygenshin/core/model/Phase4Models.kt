@@ -151,7 +151,12 @@ data class EnkaProfile(
     val ttlSeconds: Int = 60,
     val characters: List<EnkaCharacter> = emptyList(),
     val fetchedAtMillis: Long = 0L,
-)
+    val parserVersion: Int = 0,
+) {
+    companion object {
+        const val CURRENT_PARSER_VERSION: Int = 2
+    }
+}
 
 // ======================== Character Share Card Payload ========================
 

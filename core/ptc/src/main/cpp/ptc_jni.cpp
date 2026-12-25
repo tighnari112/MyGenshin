@@ -1,4 +1,5 @@
 #include <jni.h>
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <string>
@@ -15,6 +16,7 @@ struct PtcRuntimeState {
     jmethodID callToolMethod = nullptr;
     jmethodID onLogMethod = nullptr;
     std::chrono::steady_clock::time_point deadline;
+    std::chrono::steady_clock::time_point wallDeadline;
     bool timedOut = false;
     int logCount = 0;
     static constexpr int kMaxLogs = 64;
@@ -23,7 +25,8 @@ struct PtcRuntimeState {
 int ptc_interrupt_handler(JSContext* /*ctx*/, void* opaque) {
     auto* state = static_cast<PtcRuntimeState*>(opaque);
     if (!state) return 0;
-    if (std::chrono::steady_clock::now() >= state->deadline) {
+    auto now = std::chrono::steady_clock::now();
+    if (now >= state->deadline || now >= state->wallDeadline) {
         state->timedOut = true;
         return 1;
     }
@@ -110,7 +113,8 @@ JSValue js_host_call(JSContext* ctx, JSValueConst /*this_val*/, int argc, JSValu
     if (!state || !state->env || !state->callback || !state->callToolMethod) {
         return JS_ThrowInternalError(ctx, "PTC host callback unavailable");
     }
-    if (state->timedOut || std::chrono::steady_clock::now() >= state->deadline) {
+    auto nowBefore = std::chrono::steady_clock::now();
+    if (state->timedOut || nowBefore >= state->deadline || nowBefore >= state->wallDeadline) {
         state->timedOut = true;
         return JS_ThrowInternalError(ctx, "Script execution timed out");
     }
@@ -134,9 +138,13 @@ JSValue js_host_call(JSContext* ctx, JSValueConst /*this_val*/, int argc, JSValu
     JNIEnv* env = state->env;
     jstring jName = env->NewStringUTF(toolName.c_str());
     jstring jArgs = env->NewStringUTF(argsJson.c_str());
+    auto hostStart = std::chrono::steady_clock::now();
     auto jResult = static_cast<jstring>(
         env->CallObjectMethod(state->callback, state->callToolMethod, jName, jArgs)
     );
+    auto hostEnd = std::chrono::steady_clock::now();
+    // Do not charge host I/O wait time against the JS CPU-only deadline (bounded separately by wallDeadline)
+    state->deadline += (hostEnd - hostStart);
     env->DeleteLocalRef(jName);
     env->DeleteLocalRef(jArgs);
 
@@ -227,7 +235,9 @@ Java_com_mygenshin_core_ptc_QuickJsNative_nativeEval(
     }
 
     auto effectiveTimeout = timeoutMs > 0 ? timeoutMs : 3000;
-    state.deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(effectiveTimeout);
+    auto startNow = std::chrono::steady_clock::now();
+    state.deadline = startNow + std::chrono::milliseconds(effectiveTimeout);
+    state.wallDeadline = startNow + std::chrono::milliseconds(std::max<long long>(effectiveTimeout * 20, 60000));
 
     JSRuntime* rt = JS_NewRuntime();
     if (!rt) {

@@ -870,14 +870,38 @@ class GenshinPtcToolHost(
         } ?: if (cleanRequested.isBlank()) savedList.firstOrNull() else null
 
         val validUid = targetUid.length in 9..10 && targetUid.all { it.isDigit() }
-        val shouldFetch = validUid && (forceRefresh || (autoFetchIfMissing && cached == null))
+        val isSchemaOutdated = cached != null && cached.parserVersion < EnkaProfile.CURRENT_PARSER_VERSION
+        val isStale = cached != null && (System.currentTimeMillis() - cached.fetchedAtMillis) > ENKA_AUTO_STALE_MS
+        val shouldFetch = validUid && (forceRefresh || (autoFetchIfMissing && (cached == null || isSchemaOutdated || isStale)))
         if (!shouldFetch) {
-            return cached to null
+            return cached?.let { backfillArtifactSetNamesIfBlank(it) } to null
         }
-        val result = enkaRepository.fetchShowcase(targetUid, forceRefresh = forceRefresh)
+        val result = enkaRepository.fetchShowcase(targetUid, forceRefresh = forceRefresh || isSchemaOutdated)
         return result.fold(
-            onSuccess = { it to null },
-            onFailure = { err -> cached to (err.message ?: "Enka 拉取失败") },
+            onSuccess = { backfillArtifactSetNamesIfBlank(it) to null },
+            onFailure = { err -> cached?.let { backfillArtifactSetNamesIfBlank(it) } to (err.message ?: "Enka 拉取失败") },
+        )
+    }
+
+    private suspend fun backfillArtifactSetNamesIfBlank(profile: EnkaProfile): EnkaProfile {
+        val needsBackfill = profile.characters.any { ch -> ch.artifacts.any { it.setName.isBlank() && it.icon.startsWith("UI_RelicIcon_") } }
+        if (!needsBackfill) return profile
+        val artifactsById = wikiDao.observeArtifacts().first().associate { it.id to it.name }
+        if (artifactsById.isEmpty()) return profile
+        return profile.copy(
+            characters = profile.characters.map { ch ->
+                ch.copy(
+                    artifacts = ch.artifacts.map { art ->
+                        if (art.setName.isNotBlank()) {
+                            art
+                        } else {
+                            val setId = art.icon.removePrefix("UI_RelicIcon_").substringBefore('_').toIntOrNull()
+                            val resolved = setId?.let { artifactsById[it] }.orEmpty()
+                            if (resolved.isNotBlank()) art.copy(setName = resolved) else art
+                        }
+                    },
+                )
+            },
         )
     }
 
@@ -1629,6 +1653,13 @@ class GenshinPtcToolHost(
         return merged.values
             .sortedByDescending { if (it.name.contains(clean, ignoreCase = true)) 2 else 1 }
             .take(limit)
+            .map { def ->
+                if (def.description.contains("{PARAM#")) {
+                    runCatching { snapClient.resolveHyperLink(def) }.getOrDefault(def)
+                } else {
+                    def
+                }
+            }
     }
 
     private suspend fun wikiSearchEncyclopedia(args: JsonObject?): PtcHostToolOutcome {
@@ -2204,6 +2235,7 @@ class GenshinPtcToolHost(
 
     companion object {
         private val DEFAULT_TALENT_KEY_LEVELS = setOf(1, 6, 8, 9, 10, 12, 13)
+        private const val ENKA_AUTO_STALE_MS = 10 * 60 * 1000L
     }
 
     private suspend fun findWikiWeapon(query: String) =
