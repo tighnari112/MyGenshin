@@ -262,6 +262,7 @@ class AssistantViewModel(
                 input = "",
                 isStreaming = true,
                 streamingText = "",
+                streamingReasoning = "",
                 streamingTraces = emptyList(),
                 streamingSurfaces = emptyList(),
                 streamingCompletionTokens = 0,
@@ -301,6 +302,7 @@ class AssistantViewModel(
                         state.copy(
                             isStreaming = false,
                             streamingText = "",
+                            streamingReasoning = "",
                             streamingTraces = emptyList(),
                             streamingSurfaces = emptyList(),
                             streamingCompletionTokens = 0,
@@ -333,7 +335,9 @@ class AssistantViewModel(
                 state.copy(streamingText = state.streamingText + event.delta)
             }
 
-            is AiStreamEvent.ReasoningDelta -> Unit
+            is AiStreamEvent.ReasoningDelta -> _uiState.update { state ->
+                state.copy(streamingReasoning = state.streamingReasoning + event.delta)
+            }
 
             is AiStreamEvent.UiEnvelope -> {
                 val env = event.envelope
@@ -383,6 +387,7 @@ class AssistantViewModel(
                     state.copy(
                         isStreaming = false,
                         streamingText = "",
+                        streamingReasoning = "",
                         streamingTraces = emptyList(),
                         streamingSurfaces = emptyList(),
                         streamingCompletionTokens = 0,
@@ -398,6 +403,7 @@ class AssistantViewModel(
                     state.copy(
                         isStreaming = false,
                         streamingText = "",
+                        streamingReasoning = "",
                         streamingTraces = emptyList(),
                         streamingSurfaces = emptyList(),
                         streamingCompletionTokens = 0,
@@ -425,6 +431,7 @@ class AssistantViewModel(
             state.copy(
                 isStreaming = false,
                 streamingText = "",
+                streamingReasoning = "",
                 streamingTraces = emptyList(),
                 streamingSurfaces = emptyList(),
                 streamingCompletionTokens = 0,

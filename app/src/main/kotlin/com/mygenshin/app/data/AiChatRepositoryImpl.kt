@@ -204,6 +204,7 @@ class AiChatRepositoryImpl(
         val ptcLifecycle = SurfaceLifecycleManager(budget)
         val ptcSurfaceOrder = mutableListOf<String>()
         val finalTextBuilder = StringBuilder()
+        val reasoningBuilder = StringBuilder()
         var useTools = config.enableToolCalling
         var includeUsage = true
         val toolDefs = if (useTools) ptcToolDefinitions() else emptyList()
@@ -247,6 +248,38 @@ class AiChatRepositoryImpl(
                 round++
                 lastRoundHadToolCalls = false
                 lastRoundStartNanos = System.nanoTime()
+                var roundSawReasoning = false
+                val onReasoning: suspend (String) -> Unit = { delta ->
+                    val nowNanos = System.nanoTime()
+                    if (firstTextTokenNanos == 0L) {
+                        firstTextTokenNanos = nowNanos
+                    }
+                    lastTextTokenNanos = nowNanos
+                    if (!roundSawReasoning && reasoningBuilder.isNotEmpty()) {
+                        reasoningBuilder.append("\n\n")
+                        emit(AiStreamEvent.ReasoningDelta("\n\n"))
+                    }
+                    roundSawReasoning = true
+                    reasoningBuilder.append(delta)
+                    emit(AiStreamEvent.ReasoningDelta(delta))
+                    if (nowNanos - lastMetricsEmitNanos >= 180_000_000L) {
+                        lastMetricsEmitNanos = nowNanos
+                        val estComp = AiTokenMeter.estimateTokens(finalTextBuilder.toString()) +
+                            AiTokenMeter.estimateTokens(reasoningBuilder.toString())
+                        val elapsedMs = (nowNanos - firstTextTokenNanos) / 1_000_000L
+                        val liveTps = AiTokenMeter.computeTokensPerSecond(
+                            completionTokens = estComp,
+                            durationMillis = if (elapsedMs >= 150L) elapsedMs else (nowNanos - lastRoundStartNanos) / 1_000_000L,
+                        )
+                        emit(
+                            AiStreamEvent.MetricsUpdate(
+                                completionTokens = estComp,
+                                tokensPerSecond = liveTps,
+                                isEstimated = true,
+                            ),
+                        )
+                    }
+                }
                 val onDelta: suspend (String) -> Unit = { delta ->
                     val nowNanos = System.nanoTime()
                     if (firstTextTokenNanos == 0L) {
@@ -257,7 +290,8 @@ class AiChatRepositoryImpl(
                     emit(AiStreamEvent.TextDelta(delta))
                     if (nowNanos - lastMetricsEmitNanos >= 180_000_000L) {
                         lastMetricsEmitNanos = nowNanos
-                        val estComp = AiTokenMeter.estimateTokens(finalTextBuilder.toString())
+                        val estComp = AiTokenMeter.estimateTokens(finalTextBuilder.toString()) +
+                            AiTokenMeter.estimateTokens(reasoningBuilder.toString())
                         val elapsedMs = (nowNanos - firstTextTokenNanos) / 1_000_000L
                         val liveTps = AiTokenMeter.computeTokensPerSecond(
                             completionTokens = estComp,
@@ -284,11 +318,34 @@ class AiChatRepositoryImpl(
                         supportsReasoning = config.supportsReasoning,
                         sessionId = sessionId,
                         includeUsage = includeUsage,
+                        onReasoningDelta = onReasoning,
                         onTextDelta = onDelta,
                     )
                 } catch (httpErr: OpenAiHttpException) {
-                    // Graceful fallback if provider rejects stream_options or tools parameter (HTTP 400)
-                    if (httpErr.statusCode == 400 && round == 1 && (includeUsage || useTools)) {
+                    // Graceful fallback if provider rejects stream_options, tools, or reasoning_content (HTTP 400)
+                    val mentionsReasoning = httpErr.message.contains("reasoning_content", ignoreCase = true)
+                    if (httpErr.statusCode == 400 && mentionsReasoning && apiMessages.any { it.reasoningContent != null }) {
+                        for (i in apiMessages.indices) {
+                            if (apiMessages[i].reasoningContent != null) {
+                                apiMessages[i] = apiMessages[i].copy(reasoningContent = null)
+                            }
+                        }
+                        lastRoundStartNanos = System.nanoTime()
+                        streamClient.streamChatCompletion(
+                            baseUrl = config.baseUrl,
+                            apiKey = apiKey,
+                            model = config.model,
+                            temperature = config.temperature,
+                            messages = apiMessages,
+                            tools = if (useTools) toolDefs else emptyList(),
+                            maxOutputTokens = config.maxOutputTokens,
+                            supportsReasoning = config.supportsReasoning,
+                            sessionId = sessionId,
+                            includeUsage = includeUsage,
+                            onReasoningDelta = onReasoning,
+                            onTextDelta = onDelta,
+                        )
+                    } else if (httpErr.statusCode == 400 && round == 1 && (includeUsage || useTools)) {
                         val mentionsStreamOptions = httpErr.message.contains("stream_options", ignoreCase = true)
                         if (mentionsStreamOptions && includeUsage) {
                             includeUsage = false
@@ -308,6 +365,7 @@ class AiChatRepositoryImpl(
                             supportsReasoning = config.supportsReasoning,
                             sessionId = sessionId,
                             includeUsage = includeUsage,
+                            onReasoningDelta = onReasoning,
                             onTextDelta = onDelta,
                         )
                     } else {
@@ -330,6 +388,7 @@ class AiChatRepositoryImpl(
                 apiMessages += OpenAiChatRequestMessage(
                     role = "assistant",
                     content = roundResult.content.takeIf { it.isNotEmpty() },
+                    reasoningContent = roundResult.reasoning.takeIf { it.isNotEmpty() },
                     toolCalls = roundResult.toolCalls,
                 )
 
@@ -427,6 +486,7 @@ class AiChatRepositoryImpl(
                     )
                 }
                 lastRoundStartNanos = System.nanoTime()
+                var synthSawReasoning = false
                 val synthResult = runCatching {
                     streamClient.streamChatCompletion(
                         baseUrl = config.baseUrl,
@@ -439,6 +499,15 @@ class AiChatRepositoryImpl(
                         supportsReasoning = config.supportsReasoning,
                         sessionId = sessionId,
                         includeUsage = includeUsage,
+                        onReasoningDelta = { delta ->
+                            if (!synthSawReasoning && reasoningBuilder.isNotEmpty()) {
+                                reasoningBuilder.append("\n\n")
+                                emit(AiStreamEvent.ReasoningDelta("\n\n"))
+                            }
+                            synthSawReasoning = true
+                            reasoningBuilder.append(delta)
+                            emit(AiStreamEvent.ReasoningDelta(delta))
+                        },
                         onTextDelta = { delta ->
                             val nowNanos = System.nanoTime()
                             if (firstTextTokenNanos == 0L) firstTextTokenNanos = nowNanos
@@ -497,7 +566,11 @@ class AiChatRepositoryImpl(
                     finalSurfaces += mdSurface.copy(orderIndex = finalSurfaces.size, updatedAtMillis = completedAt)
                 }
             }
+            val reasoningText = reasoningBuilder.toString().trim()
             val finalBlocks = buildList {
+                if (reasoningText.isNotEmpty()) {
+                    add(AiContentBlock.Reasoning(text = reasoningText, collapsedByDefault = true))
+                }
                 addAll(preTextBlocks)
                 addAll(mdExtracted.blocks)
             }
@@ -510,7 +583,7 @@ class AiChatRepositoryImpl(
             val completionTokens = if (hasServerUsage && serverCompletionTokens > 0) {
                 serverCompletionTokens
             } else {
-                AiTokenMeter.estimateTokens(assistantText)
+                AiTokenMeter.estimateTokens(assistantText) + AiTokenMeter.estimateTokens(reasoningText)
             }
             val totalTokens = if (hasServerUsage && serverTotalTokens > 0) {
                 serverTotalTokens
@@ -563,19 +636,28 @@ class AiChatRepositoryImpl(
         } catch (cancel: CancellationException) {
             // Persist partial response if user manually stopped generation mid-stream
             val partial = finalTextBuilder.toString().trim()
-            if (partial.isNotEmpty()) {
+            val partialReasoning = reasoningBuilder.toString().trim()
+            if (partial.isNotEmpty() || partialReasoning.isNotEmpty()) {
                 val estPrompt = AiTokenMeter.estimatePromptTokens(apiMessages.mapNotNull { it.content })
-                val estCompletion = AiTokenMeter.estimateTokens(partial)
+                val estCompletion = AiTokenMeter.estimateTokens(partial) + AiTokenMeter.estimateTokens(partialReasoning)
                 val decodeMs = if (firstTextTokenNanos > 0L && lastTextTokenNanos > firstTextTokenNanos) {
                     (lastTextTokenNanos - firstTextTokenNanos) / 1_000_000L
                 } else {
                     (System.nanoTime() - lastRoundStartNanos) / 1_000_000L
                 }
+                val contentText = if (partial.isNotEmpty()) "$partial\n\n（已停止生成）" else "（已停止生成）"
+                val partialBlocks = buildList {
+                    if (partialReasoning.isNotEmpty()) {
+                        add(AiContentBlock.Reasoning(text = partialReasoning, collapsedByDefault = true))
+                    }
+                    add(AiContentBlock.Markdown(contentText))
+                }
                 val partialMsg = AiChatMessage(
                     id = UUID.randomUUID().toString(),
                     sessionId = sessionId,
                     role = AiMessageRole.ASSISTANT,
-                    content = "$partial\n\n（已停止生成）",
+                    content = contentText,
+                    blocks = partialBlocks,
                     toolTraces = allTraces.toList(),
                     promptTokens = estPrompt,
                     completionTokens = estCompletion,
@@ -663,7 +745,7 @@ class AiChatRepositoryImpl(
     }
 
     companion object {
-        private const val MAX_TOOL_ROUNDS = 6
+        private const val MAX_TOOL_ROUNDS = 32
         const val PTC_TOOL_NAME = "run_script"
 
         private val DEFAULT_GENSHIN_SYSTEM_PROMPT = """

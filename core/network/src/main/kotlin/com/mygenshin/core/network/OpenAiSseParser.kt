@@ -22,11 +22,120 @@ data class OpenAiTokenUsage(
 
 data class OpenAiSseChunk(
     val contentDelta: String? = null,
+    val reasoningDelta: String? = null,
     val toolCallDeltas: List<OpenAiToolCallDelta> = emptyList(),
     val finishReason: String? = null,
     val usage: OpenAiTokenUsage? = null,
     val isDone: Boolean = false,
 )
+
+/**
+ * Incrementally splits inline `<think>...</think>` blocks emitted inside `delta.content`
+ * by some OpenAI-compatible models/proxies into separate reasoning vs. visible content streams,
+ * even when tag boundaries are split across arbitrary SSE chunks.
+ */
+class ThinkTagStreamSplitter {
+    private var inThink = false
+    private var sawThink = false
+    private var trimLeadingContentWhitespace = false
+    private val pending = StringBuilder()
+
+    data class Output(
+        val content: String = "",
+        val reasoning: String = "",
+    )
+
+    fun push(chunk: String): Output {
+        if (chunk.isEmpty()) return Output()
+        pending.append(chunk)
+        val contentOut = StringBuilder()
+        val reasoningOut = StringBuilder()
+
+        while (pending.isNotEmpty()) {
+            val current = pending.toString()
+            if (!inThink) {
+                val openIdx = current.indexOf(OPEN_TAG)
+                if (openIdx >= 0) {
+                    if (openIdx > 0) {
+                        appendContent(contentOut, current.substring(0, openIdx))
+                    }
+                    pending.delete(0, openIdx + OPEN_TAG.length)
+                    inThink = true
+                    sawThink = true
+                    continue
+                }
+                val partialLen = trailingPrefixLength(current, OPEN_TAG)
+                val safeLen = current.length - partialLen
+                if (safeLen > 0) {
+                    appendContent(contentOut, current.substring(0, safeLen))
+                    pending.delete(0, safeLen)
+                }
+                break
+            } else {
+                val closeIdx = current.indexOf(CLOSE_TAG)
+                if (closeIdx >= 0) {
+                    if (closeIdx > 0) {
+                        reasoningOut.append(current, 0, closeIdx)
+                    }
+                    pending.delete(0, closeIdx + CLOSE_TAG.length)
+                    inThink = false
+                    trimLeadingContentWhitespace = true
+                    continue
+                }
+                val partialLen = trailingPrefixLength(current, CLOSE_TAG)
+                val safeLen = current.length - partialLen
+                if (safeLen > 0) {
+                    reasoningOut.append(current, 0, safeLen)
+                    pending.delete(0, safeLen)
+                }
+                break
+            }
+        }
+
+        return Output(
+            content = contentOut.toString(),
+            reasoning = reasoningOut.toString(),
+        )
+    }
+
+    fun flush(): Output {
+        if (pending.isEmpty()) return Output()
+        val rest = pending.toString()
+        pending.setLength(0)
+        return if (inThink) {
+            Output(reasoning = rest)
+        } else {
+            val contentOut = StringBuilder()
+            appendContent(contentOut, rest)
+            Output(content = contentOut.toString())
+        }
+    }
+
+    private fun appendContent(target: StringBuilder, text: String) {
+        if (text.isEmpty()) return
+        if (trimLeadingContentWhitespace) {
+            val trimmed = text.trimStart('\r', '\n', ' ', '\t')
+            if (trimmed.isEmpty()) return
+            trimLeadingContentWhitespace = false
+            target.append(trimmed)
+        } else {
+            target.append(text)
+        }
+    }
+
+    private fun trailingPrefixLength(text: String, tag: String): Int {
+        val maxCheck = minOf(text.length, tag.length - 1)
+        for (len in maxCheck downTo 1) {
+            if (text.endsWith(tag.substring(0, len))) return len
+        }
+        return 0
+    }
+
+    companion object {
+        private const val OPEN_TAG = "<think>"
+        private const val CLOSE_TAG = "</think>"
+    }
+}
 
 data class AssembledToolCall(
     val id: String,
@@ -91,14 +200,17 @@ object OpenAiSseParser {
         val delta = first["delta"] as? JsonObject
             ?: return OpenAiSseChunk(finishReason = finishReason, usage = usage)
 
-        val contentDelta = (delta["content"] as? JsonPrimitive)?.content
+        val contentDelta = (delta["content"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val reasoningDelta = (delta["reasoning_content"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?: (delta["reasoning"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?: (delta["thinking"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val toolCalls = (delta["tool_calls"] as? JsonArray)?.mapNotNull { el ->
             val tc = el as? JsonObject ?: return@mapNotNull null
             val index = (tc["index"] as? JsonPrimitive)?.intOrNull ?: 0
-            val id = (tc["id"] as? JsonPrimitive)?.content
+            val id = (tc["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             val fn = tc["function"] as? JsonObject
-            val name = (fn?.get("name") as? JsonPrimitive)?.content
-            val args = (fn?.get("arguments") as? JsonPrimitive)?.content
+            val name = (fn?.get("name") as? JsonPrimitive)?.takeIf { it.isString }?.content
+            val args = (fn?.get("arguments") as? JsonPrimitive)?.takeIf { it.isString }?.content
             OpenAiToolCallDelta(
                 index = index,
                 id = id,
@@ -109,6 +221,7 @@ object OpenAiSseParser {
 
         return OpenAiSseChunk(
             contentDelta = contentDelta,
+            reasoningDelta = reasoningDelta,
             toolCallDeltas = toolCalls,
             finishReason = finishReason,
             usage = usage,

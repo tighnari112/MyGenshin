@@ -274,8 +274,19 @@ internal fun AssistantMessageCard(
     val completedWriteKeys = remember(savedTeamKeys) {
         savedTeamKeys.map { "write.save_team:$it" }.toSet()
     }
+    val mergedReasoning = remember(resolvedBlocks) {
+        resolvedBlocks
+            .filterIsInstance<AiContentBlock.Reasoning>()
+            .map { it.text.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n\n")
+    }
     val visibleBlocks = remember(resolvedBlocks) {
-        resolvedBlocks.filterNot { it is AiContentBlock.ToolCall || it is AiContentBlock.ToolResult }
+        resolvedBlocks.filterNot {
+            it is AiContentBlock.ToolCall ||
+                it is AiContentBlock.ToolResult ||
+                it is AiContentBlock.Reasoning
+        }
     }
 
     val fallbackEstimatedCompletion = remember(message.content, message.totalTokens, message.completionTokens) {
@@ -322,6 +333,15 @@ internal fun AssistantMessageCard(
     }
 
     GsCard {
+        if (mergedReasoning.isNotEmpty()) {
+            CollapsibleReasoningSection(
+                reasoning = mergedReasoning,
+                isThinking = false,
+                stateKey = "${message.id}_reasoning",
+                defaultExpanded = false,
+            )
+            Spacer(Modifier.height(spacing.sm))
+        }
         if (message.toolTraces.isNotEmpty()) {
             CollapsibleToolSteps(traces = message.toolTraces, stateKey = message.id)
             Spacer(Modifier.height(spacing.sm))
@@ -454,6 +474,7 @@ private fun MessageFooterIconAction(
 @Composable
 internal fun StreamingMessageCard(
     content: String,
+    reasoning: String = "",
     traces: List<AiToolCallTrace>,
     streamingSurfaces: List<GenUiSurfaceRecord> = emptyList(),
     completionTokens: Int,
@@ -489,10 +510,28 @@ internal fun StreamingMessageCard(
             tokensPerSecond = tokensPerSecond,
         )
     }
+    val hasAnswerContent = mdExtracted.blocks.isNotEmpty() ||
+        mdExtracted.hasPendingStreamingSurface ||
+        streamingSurfaces.isNotEmpty()
+    val hasReasoning = reasoning.isNotBlank()
+
     GsCard {
+        if (hasReasoning) {
+            CollapsibleReasoningSection(
+                reasoning = reasoning,
+                isThinking = !hasAnswerContent,
+                stateKey = "streaming_reasoning",
+                defaultExpanded = true,
+            )
+            if (traces.isNotEmpty() || hasAnswerContent) {
+                Spacer(Modifier.height(spacing.sm))
+            }
+        }
         if (traces.isNotEmpty()) {
             CollapsibleToolSteps(traces = traces, stateKey = "streaming")
-            Spacer(Modifier.height(spacing.sm))
+            if (hasAnswerContent || !hasReasoning) {
+                Spacer(Modifier.height(spacing.sm))
+            }
         }
         if (streamingSurfaces.isNotEmpty()) {
             Column(
@@ -509,14 +548,12 @@ internal fun StreamingMessageCard(
             }
             Spacer(Modifier.height(spacing.sm))
         }
-        if (mdExtracted.blocks.isEmpty() && !mdExtracted.hasPendingStreamingSurface && streamingSurfaces.isEmpty()) {
-            Text(
-                text = "正在思考…",
-                style = MiuixTheme.textStyles.body2,
-                color = colorScheme.onSurfaceVariantSummary,
-            )
-            Spacer(Modifier.height(spacing.xs))
-            InfiniteProgressIndicator(Modifier.fillMaxWidth())
+        if (!hasAnswerContent) {
+            if (!hasReasoning) {
+                ThinkingStatusBanner(
+                    text = if (traces.any { it.isRunning }) "正在执行本地工具…" else "思考中…",
+                )
+            }
         } else {
             val mdSurfacesById = remember(mdExtracted.surfaces) {
                 mdExtracted.surfaces.associateBy { it.surfaceId }
@@ -546,19 +583,19 @@ internal fun StreamingMessageCard(
                     GenUiSurfaceLoadingSkeleton()
                 }
             }
-            if (liveMetrics.isNotEmpty()) {
-                Spacer(Modifier.height(spacing.sm))
-                Text(
-                    text = "生成中 · $liveMetrics",
-                    modifier = Modifier.fillMaxWidth(),
-                    style = MiuixTheme.textStyles.footnote2.copy(
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = colorScheme.onSurfaceVariantSummary,
-                    textAlign = TextAlign.End,
-                    maxLines = 1,
-                )
-            }
+        }
+        if (liveMetrics.isNotEmpty() && (hasAnswerContent || hasReasoning)) {
+            Spacer(Modifier.height(spacing.sm))
+            Text(
+                text = "生成中 · $liveMetrics",
+                modifier = Modifier.fillMaxWidth(),
+                style = MiuixTheme.textStyles.footnote2.copy(
+                    fontFeatureSettings = "tnum",
+                ),
+                color = colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -868,6 +905,127 @@ private fun TeamMemberSlot(
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+@Composable
+private fun ThinkingStatusBanner(
+    text: String,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .squircleClip(GsTheme.shapes.cardInner)
+            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .padding(horizontal = spacing.sm + 2.dp, vertical = spacing.sm),
+    ) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.footnote1,
+            color = colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(spacing.xs))
+        InfiniteProgressIndicator(Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun CollapsibleReasoningSection(
+    reasoning: String,
+    isThinking: Boolean,
+    stateKey: String,
+    defaultExpanded: Boolean = false,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+    var expanded by rememberSaveable(stateKey) { mutableStateOf(defaultExpanded) }
+    var userToggled by remember(stateKey) { mutableStateOf(false) }
+
+    // Automatically collapse streaming chain-of-thought once main answer starts, unless user toggled manually.
+    LaunchedEffect(isThinking) {
+        if (!isThinking && defaultExpanded && !userToggled) {
+            expanded = false
+        }
+    }
+
+    val headerText = if (isThinking) {
+        "思考中…"
+    } else if (expanded) {
+        "思考过程"
+    } else {
+        "已深度思考（点击展开）"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .squircleClip(GsTheme.shapes.cardInner)
+            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .clickable {
+                userToggled = true
+                expanded = !expanded
+            }
+            .padding(horizontal = spacing.sm + 2.dp, vertical = spacing.sm),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = headerText,
+                modifier = Modifier.weight(1f),
+                style = MiuixTheme.textStyles.footnote1,
+                color = if (isThinking) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.size(spacing.sm))
+            Text(
+                text = if (expanded) "收起" else "展开",
+                style = MiuixTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+            )
+        }
+        if (expanded) {
+            Spacer(Modifier.height(spacing.xs))
+            if (isThinking) {
+                val scrollState = rememberScrollState()
+                LaunchedEffect(reasoning.length) {
+                    scrollState.scrollTo(scrollState.maxValue)
+                }
+                SelectionContainer {
+                    Text(
+                        text = reasoning.trim(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 180.dp)
+                            .verticalScroll(scrollState),
+                        style = MiuixTheme.textStyles.footnote1.copy(lineHeight = 19.sp),
+                        color = colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                Spacer(Modifier.height(spacing.xs))
+                InfiniteProgressIndicator(Modifier.fillMaxWidth())
+            } else {
+                SelectionContainer {
+                    Text(
+                        text = reasoning.trim(),
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MiuixTheme.textStyles.footnote1.copy(lineHeight = 19.sp),
+                        color = colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        } else if (isThinking) {
+            Spacer(Modifier.height(spacing.xs))
+            InfiniteProgressIndicator(Modifier.fillMaxWidth())
+        }
     }
 }
 

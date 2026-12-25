@@ -188,6 +188,7 @@ fun AssistantScreen(
                 item(key = "streaming_message") {
                     StreamingMessageCard(
                         content = state.streamingText,
+                        reasoning = state.streamingReasoning,
                         traces = state.streamingTraces,
                         streamingSurfaces = state.streamingSurfaces,
                         completionTokens = state.streamingCompletionTokens,

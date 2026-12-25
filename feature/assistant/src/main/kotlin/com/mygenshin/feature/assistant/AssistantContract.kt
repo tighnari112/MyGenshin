@@ -76,6 +76,7 @@ data class AssistantUiState(
     val input: String = "",
     val isStreaming: Boolean = false,
     val streamingText: String = "",
+    val streamingReasoning: String = "",
     val streamingTraces: List<AiToolCallTrace> = emptyList(),
     val streamingSurfaces: List<GenUiSurfaceRecord> = emptyList(),
     val streamingCompletionTokens: Int = 0,

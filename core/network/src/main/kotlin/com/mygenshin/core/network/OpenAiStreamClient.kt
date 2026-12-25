@@ -37,12 +37,14 @@ data class OpenAiToolDefinition(
 data class OpenAiChatRequestMessage(
     val role: String, // system / user / assistant / tool
     val content: String? = null,
+    val reasoningContent: String? = null,
     val toolCalls: List<AssembledToolCall> = emptyList(),
     val toolCallId: String? = null,
 )
 
 data class OpenAiStreamRoundResult(
     val content: String,
+    val reasoning: String = "",
     val toolCalls: List<AssembledToolCall>,
     val finishReason: String?,
     val usage: OpenAiTokenUsage? = null,
@@ -104,6 +106,7 @@ class OpenAiStreamClient(
         supportsReasoning: Boolean = false,
         sessionId: String? = null,
         includeUsage: Boolean = true,
+        onReasoningDelta: suspend (String) -> Unit = {},
         onTextDelta: suspend (String) -> Unit,
     ): OpenAiStreamRoundResult {
         val endpoint = normalizeEndpoint(baseUrl)
@@ -144,6 +147,8 @@ class OpenAiStreamClient(
 
         val call = httpClient.newCall(reqBuilder.build())
         val contentBuilder = StringBuilder()
+        val reasoningBuilder = StringBuilder()
+        val thinkSplitter = ThinkTagStreamSplitter()
         val toolAccumulator = OpenAiToolCallAccumulator()
         var lastFinishReason: String? = null
         var lastUsage: OpenAiTokenUsage? = null
@@ -165,9 +170,20 @@ class OpenAiStreamClient(
                     val line = source.readUtf8Line() ?: break
                     val chunk = OpenAiSseParser.parseLine(line) ?: continue
                     if (chunk.isDone) break
+                    if (!chunk.reasoningDelta.isNullOrEmpty()) {
+                        reasoningBuilder.append(chunk.reasoningDelta)
+                        onReasoningDelta(chunk.reasoningDelta)
+                    }
                     if (!chunk.contentDelta.isNullOrEmpty()) {
-                        contentBuilder.append(chunk.contentDelta)
-                        onTextDelta(chunk.contentDelta)
+                        val split = thinkSplitter.push(chunk.contentDelta)
+                        if (split.reasoning.isNotEmpty()) {
+                            reasoningBuilder.append(split.reasoning)
+                            onReasoningDelta(split.reasoning)
+                        }
+                        if (split.content.isNotEmpty()) {
+                            contentBuilder.append(split.content)
+                            onTextDelta(split.content)
+                        }
                     }
                     if (chunk.toolCallDeltas.isNotEmpty()) {
                         toolAccumulator.accept(chunk.toolCallDeltas)
@@ -179,6 +195,15 @@ class OpenAiStreamClient(
                         lastUsage = chunk.usage
                     }
                 }
+                val tail = thinkSplitter.flush()
+                if (tail.reasoning.isNotEmpty()) {
+                    reasoningBuilder.append(tail.reasoning)
+                    onReasoningDelta(tail.reasoning)
+                }
+                if (tail.content.isNotEmpty()) {
+                    contentBuilder.append(tail.content)
+                    onTextDelta(tail.content)
+                }
             }
         } catch (e: Exception) {
             call.cancel()
@@ -187,6 +212,7 @@ class OpenAiStreamClient(
 
         return OpenAiStreamRoundResult(
             content = contentBuilder.toString(),
+            reasoning = reasoningBuilder.toString(),
             toolCalls = toolAccumulator.buildAll(),
             finishReason = lastFinishReason,
             usage = lastUsage,
@@ -203,6 +229,9 @@ class OpenAiStreamClient(
                             put("content", m.content)
                         } else if (m.toolCalls.isEmpty()) {
                             put("content", "")
+                        }
+                        if (!m.reasoningContent.isNullOrEmpty() && m.role == "assistant") {
+                            put("reasoning_content", m.reasoningContent)
                         }
                         if (m.toolCallId != null) {
                             put("tool_call_id", m.toolCallId)

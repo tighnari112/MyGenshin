@@ -63,4 +63,38 @@ class OpenAiSseParserTest {
             OpenAiStreamClient.normalizeEndpoint("https://api.deepseek.com/v1/chat/completions"),
         )
     }
+
+    @Test
+    fun `parses reasoning_content and ignores JsonNull content safely`() {
+        val r1 = OpenAiSseParser.parseLine(
+            """data: {"choices":[{"delta":{"content":null,"reasoning_content":"先查角色面板"},"finish_reason":null}]}""",
+        )
+        assertNotNull(r1)
+        assertNull(r1?.contentDelta)
+        assertEquals("先查角色面板", r1?.reasoningDelta)
+
+        val r2 = OpenAiSseParser.parseLine(
+            """data: {"choices":[{"delta":{"reasoning":"再算期望"},"finish_reason":null}]}""",
+        )
+        assertEquals("再算期望", r2?.reasoningDelta)
+    }
+
+    @Test
+    fun `splits inline think tags across arbitrary SSE chunk boundaries`() {
+        val splitter = ThinkTagStreamSplitter()
+        val content = StringBuilder()
+        val reasoning = StringBuilder()
+        val chunks = listOf("<thi", "nk>第一步：", "查雷神</th", "ink>\n\n最终结论")
+        for (c in chunks) {
+            val out = splitter.push(c)
+            content.append(out.content)
+            reasoning.append(out.reasoning)
+        }
+        val tail = splitter.flush()
+        content.append(tail.content)
+        reasoning.append(tail.reasoning)
+
+        assertEquals("第一步：查雷神", reasoning.toString())
+        assertEquals("最终结论", content.toString())
+    }
 }
