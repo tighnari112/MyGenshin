@@ -167,4 +167,28 @@ class WikiDataAndBwikiFixesTest {
         val q2 = BwikiApiClient.buildSearchFallbackQueries("星扩散反应")
         assertEquals(listOf("星扩散反应", "星扩散"), q2)
     }
+
+    @Test
+    fun `BwikiApiClient slices by section heading and prevents long intro from crowding out target section`() {
+        val doc = """
+            ==导语==
+            ${"这里是很长的通用介绍段落，偶尔提到元素精通加成与星辉风旋。".repeat(120)}
+            ===反应强度===
+            | 月曜/星烁反应 | 1 + (6 × 元素精通) / (元素精通 + 2000) + 反应伤害加成
+            ==星烁反应==
+            ===星扩散===
+            星扩散系数 0.75，星辉风旋一级 2、二级 3，触发 3 次升二级。
+        """.trimIndent()
+
+        val toc = BwikiApiClient.extractSectionIndex(doc)
+        assertTrue(toc.any { it.heading == "反应强度" })
+        assertTrue(toc.any { it.heading == "星扩散" })
+
+        val (secText, _) = BwikiApiClient.extractBySectionHeading(doc, "反应强度", maxChars = 2000)
+        assertTrue(secText.contains("6 × 元素精通"))
+
+        val (kwText, _) = BwikiApiClient.extractRelevantSections(doc, "星扩散 星辉风旋", maxChars = 2000)
+        assertTrue(kwText.contains("0.75"))
+        assertTrue(kwText.contains("触发 3 次升二级"))
+    }
 }

@@ -604,8 +604,12 @@ class GenshinPtcToolHost(
                 ?.let { fresh -> matched = fresh }
         }
 
-        // Resolve Enka showcase (prefer cached, auto-fetch active UID once if missing) to enrich exact combat stats
-        val enkaProfile = resolveEnkaProfile(requestedUid = "", forceRefresh = false, autoFetchIfMissing = true).first
+        // Resolve Enka showcase (prefer cached, auto-fetch active UID once if missing/outdated)
+        val (enkaProfile, enkaRefreshWarning) = resolveEnkaProfile(
+            requestedUid = "",
+            forceRefresh = false,
+            autoFetchIfMissing = true,
+        )
         val enkaMatch = enkaProfile?.characters?.firstOrNull { ch ->
             if (matched != null) {
                 ch.avatarId == matched.id || ch.name.equals(matched.name, ignoreCase = true)
@@ -622,6 +626,11 @@ class GenshinPtcToolHost(
                 val payload = buildJsonObject {
                     put("source", "enka_showcase")
                     put("uid", enkaProfile.uid)
+                    put("fetched_at_millis", enkaProfile.fetchedAtMillis)
+                    val ageMin = ((System.currentTimeMillis() - enkaProfile.fetchedAtMillis).coerceAtLeast(0L) / 60_000L)
+                    put("age_minutes", ageMin)
+                    put("is_stale", ageMin > 60L)
+                    if (enkaRefreshWarning != null) put("enka_refresh_warning", enkaRefreshWarning)
                     serializeEnkaCharacterFields(enkaMatch, this)
                 }.toString()
                 return PtcHostToolOutcome(payload, "${enkaMatch.name} Enka 面板 Lv.${enkaMatch.level}")
@@ -632,34 +641,42 @@ class GenshinPtcToolHost(
             return PtcHostToolOutcome("""{"status":"not_owned","query":"$query"}""", "未拥有 $query")
         }
 
+        // Resolve untruncated official skill names by skillId from local Wiki cache (Miyoushe truncates names at 8 chars)
+        val wikiSkillNamesById = resolveWikiSkillNamesById(matched.id.toString(), matched.element)
+
         var totalCv = 0.0
+        val setCounts = LinkedHashMap<String, Int>()
         val artifactsJson = buildJsonArray {
             matched.artifacts.forEach { art ->
+                if (art.setName.isNotBlank()) {
+                    setCounts[art.setName] = (setCounts[art.setName] ?: 0) + 1
+                }
                 val pieceCv = art.subStats.sumOf { sub ->
                     GsPtcCalculators.cvContribution(sub.propName, GsPtcCalculators.parsePercent(sub.value))
                 }
                 totalCv += pieceCv
+                val subsArray = buildJsonArray {
+                    art.subStats.forEach { s ->
+                        add(
+                            buildJsonObject {
+                                put("name", s.propName)
+                                put("value", s.value)
+                                if (s.times > 0) put("rolls", s.times)
+                            },
+                        )
+                    }
+                }
                 add(
                     buildJsonObject {
+                        put("slot", art.posName)
                         put("pos", art.posName)
                         put("set", art.setName)
+                        put("rarity", art.rarity.stars)
                         put("level", art.level)
                         put("main_stat", "${art.mainPropName} ${art.mainPropValue}".trim())
                         put("cv", round(pieceCv * 10.0) / 10.0)
-                        put(
-                            "subs",
-                            buildJsonArray {
-                                art.subStats.forEach { s ->
-                                    add(
-                                        buildJsonObject {
-                                            put("name", s.propName)
-                                            put("value", s.value)
-                                            if (s.times > 0) put("rolls", s.times)
-                                        },
-                                    )
-                                }
-                            },
-                        )
+                        put("sub_stats", subsArray)
+                        put("subs", subsArray)
                     },
                 )
             }
@@ -681,6 +698,28 @@ class GenshinPtcToolHost(
             else -> "summary_only"
         }
 
+        val activeMiyousheLevels = matched.skills.filter { it.isActive }.take(3).map { it.level }
+        val enkaLevels = enkaMatch?.skillLevels?.take(3).orEmpty()
+        val skillsConflict = activeMiyousheLevels.size == 3 &&
+            enkaLevels.size == 3 &&
+            activeMiyousheLevels != enkaLevels
+        val unleveledArtifactsCount = if (matched.artifacts.isNotEmpty()) {
+            matched.artifacts.count { it.level == 0 }
+        } else {
+            enkaMatch?.artifacts?.count { it.level == 0 } ?: 0
+        }
+        val equippedArtifactCount = if (matched.artifacts.isNotEmpty()) matched.artifacts.size else (enkaMatch?.artifacts?.size ?: 0)
+        val warnings = buildList {
+            if (unleveledArtifactsCount > 0) add("已装备圣遗物中有 $unleveledArtifactsCount 件为 Lv.0")
+            if (equippedArtifactCount in 1..4) add("仅装备 $equippedArtifactCount/5 件圣遗物")
+            if (skillsConflict) {
+                add("米游社天赋(${activeMiyousheLevels.joinToString("/")})与 Enka 展柜(${enkaLevels.joinToString("/")})不一致，建议核对最新同步数据")
+            }
+            if (enkaRefreshWarning != null) add("Enka 刷新未成功，当前使用旧缓存：$enkaRefreshWarning")
+        }
+        val nowMillis = System.currentTimeMillis()
+        val boxAgeMin = ((nowMillis - matched.fetchedAtMillis).coerceAtLeast(0L) / 60_000L)
+
         val payload = buildJsonObject {
             put("id", matched.id.toString())
             put("name", matched.name)
@@ -689,10 +728,28 @@ class GenshinPtcToolHost(
             put("fetter", matched.fetter)
             put("element", matched.element?.displayName ?: "无")
             put("data_completeness", completeness)
+            put("fetched_at_millis", matched.fetchedAtMillis)
+            put("age_minutes", boxAgeMin)
             if (missingFields.isNotEmpty()) {
                 put("missing_fields", buildJsonArray { missingFields.forEach { add(JsonPrimitive(it)) } })
             }
+            if (unleveledArtifactsCount > 0) put("unleveled_artifacts_count", unleveledArtifactsCount)
+            if (skillsConflict) put("skills_conflict", true)
+            if (warnings.isNotEmpty()) {
+                put("warnings", buildJsonArray { warnings.forEach { add(JsonPrimitive(it)) } })
+            }
             put("total_cv", round(totalCv * 10.0) / 10.0)
+            if (setCounts.isNotEmpty()) {
+                put(
+                    "artifact_set_counts",
+                    buildJsonObject { setCounts.forEach { (k, v) -> put(k, v) } },
+                )
+                val activeSets = setCounts.filterValues { it >= 2 }.entries.joinToString("+") { "${it.key}x${it.value}" }
+                if (activeSets.isNotBlank()) put("artifact_sets", activeSets)
+            }
+            if (enkaMatch != null) {
+                put("stats", buildEnkaStatsJson(enkaMatch))
+            }
             matched.weapon?.let { w ->
                 put(
                     "weapon",
@@ -711,10 +768,11 @@ class GenshinPtcToolHost(
                     "skills",
                     buildJsonArray {
                         matched.skills.forEach { sk ->
+                            val fullName = wikiSkillNamesById[sk.skillId]?.takeIf { it.isNotBlank() } ?: sk.name
                             add(
                                 buildJsonObject {
                                     put("skill_id", sk.skillId)
-                                    put("name", sk.name)
+                                    put("name", fullName)
                                     put("level", sk.level)
                                     put("is_active", sk.isActive)
                                 },
@@ -749,6 +807,8 @@ class GenshinPtcToolHost(
             put("artifacts", artifactsJson)
             if (enkaMatch != null && enkaProfile != null) {
                 put("enka_uid", enkaProfile.uid)
+                put("enka_fetched_at_millis", enkaProfile.fetchedAtMillis)
+                if (enkaRefreshWarning != null) put("enka_refresh_warning", enkaRefreshWarning)
                 put("enka_panel", serializeEnkaCharacter(enkaMatch))
             }
         }.toString()
@@ -836,11 +896,15 @@ class GenshinPtcToolHost(
             return PtcHostToolOutcome(payload, "$query 不在 Enka 展柜中")
         }
 
+        val ageMin = ((System.currentTimeMillis() - profile.fetchedAtMillis).coerceAtLeast(0L) / 60_000L)
         val payload = buildJsonObject {
             put("status", "ok")
             put("uid", profile.uid)
             put("nickname", profile.nickname)
             put("fetched_at_millis", profile.fetchedAtMillis)
+            put("age_minutes", ageMin)
+            put("is_stale", ageMin > 60L)
+            if (errorMsg != null) put("refresh_warning", errorMsg)
             serializeEnkaCharacterFields(matched, this)
         }.toString()
         return PtcHostToolOutcome(payload, "Enka 面板：${matched.name} Lv.${matched.level}")
@@ -909,6 +973,38 @@ class GenshinPtcToolHost(
         serializeEnkaCharacterFields(ch, this)
     }
 
+    private fun buildEnkaStatsJson(ch: EnkaCharacter): JsonObject = buildJsonObject {
+        put("max_hp", round(ch.maxHp))
+        put("atk", round(ch.atk))
+        put("def", round(ch.def))
+        if (ch.baseHp > 0.0) put("base_hp", round(ch.baseHp))
+        if (ch.baseAtk > 0.0) put("base_atk", round(ch.baseAtk))
+        if (ch.baseDef > 0.0) put("base_def", round(ch.baseDef))
+        put("crit_rate_pct", round(ch.critRate * 1000.0) / 10.0)
+        put("crit_dmg_pct", round(ch.critDmg * 1000.0) / 10.0)
+        put("er_pct", round(ch.energyRecharge * 1000.0) / 10.0)
+        put("em", round(ch.elementalMastery))
+        if (ch.healingBonus > 0.001) {
+            put("healing_bonus_pct", round(ch.healingBonus * 1000.0) / 10.0)
+        }
+        if (ch.damageBonuses.isNotEmpty()) {
+            put(
+                "damage_bonuses_pct",
+                buildJsonObject {
+                    ch.damageBonuses.forEach { (label, value) ->
+                        put(label, round(value * 1000.0) / 10.0)
+                    }
+                },
+            )
+        }
+        if (ch.elementalBonusName.isNotBlank() && ch.elementalBonusValue > 0.0) {
+            put("elemental_bonus_name", ch.elementalBonusName)
+            put("elemental_bonus_pct", round(ch.elementalBonusValue * 1000.0) / 10.0)
+        }
+        val summedCv = ch.artifacts.sumOf { it.critValue }.takeIf { it > 0.0 } ?: ch.totalArtifactCritValue
+        put("total_cv", round(summedCv * 10.0) / 10.0)
+    }
+
     private fun serializeEnkaCharacterFields(
         ch: EnkaCharacter,
         builder: kotlinx.serialization.json.JsonObjectBuilder,
@@ -920,6 +1016,7 @@ class GenshinPtcToolHost(
         builder.put("level", ch.level)
         builder.put("constellation", ch.constellation)
         builder.put("friendship", ch.friendship)
+        builder.put("stats", buildEnkaStatsJson(ch))
         builder.put("max_hp", round(ch.maxHp))
         builder.put("atk", round(ch.atk))
         builder.put("def", round(ch.def))
@@ -952,6 +1049,17 @@ class GenshinPtcToolHost(
         }
         val summedCv = ch.artifacts.sumOf { it.critValue }.takeIf { it > 0.0 } ?: ch.totalArtifactCritValue
         builder.put("total_cv", round(summedCv * 10.0) / 10.0)
+        val unleveledCount = ch.artifacts.count { it.level == 0 }
+        if (unleveledCount > 0) {
+            builder.put("unleveled_artifacts_count", unleveledCount)
+        }
+        val enkaWarnings = buildList {
+            if (unleveledCount > 0) add("已装备圣遗物中有 $unleveledCount 件为 Lv.0")
+            if (ch.artifacts.size in 1..4) add("仅装备 ${ch.artifacts.size}/5 件圣遗物")
+        }
+        if (enkaWarnings.isNotEmpty()) {
+            builder.put("warnings", buildJsonArray { enkaWarnings.forEach { add(JsonPrimitive(it)) } })
+        }
         builder.put("skills", buildJsonArray { ch.skillLevels.forEach { add(JsonPrimitive(it)) } })
         val skillLabels = listOf("A", "E", "Q")
         if (ch.skillLevels.isNotEmpty()) {
@@ -980,8 +1088,15 @@ class GenshinPtcToolHost(
             )
         }
         if (ch.artifacts.isNotEmpty()) {
-            val sets = ch.artifacts.groupingBy { it.setName }.eachCount()
-                .filter { it.key.isNotBlank() && it.value >= 2 }
+            val allSetCounts = ch.artifacts.groupingBy { it.setName }.eachCount().filterKeys { it.isNotBlank() }
+            if (allSetCounts.isNotEmpty()) {
+                builder.put(
+                    "artifact_set_counts",
+                    buildJsonObject { allSetCounts.forEach { (k, v) -> put(k, v) } },
+                )
+            }
+            val sets = allSetCounts
+                .filter { it.value >= 2 }
                 .entries.joinToString("+") { "${it.key}x${it.value}" }
             if (sets.isNotBlank()) builder.put("artifact_sets", sets)
             builder.put(
@@ -1155,20 +1270,26 @@ class GenshinPtcToolHost(
                     }
             }
             if (category.isBlank() || category == "glossary") {
-                searchGlossaryEntries(query, limit = if (category == "glossary") 12 else 6).forEach { def ->
+                searchGlossaryEntries(query, characterFilter = "", limit = if (category == "glossary") 12 else 6).forEach { hit ->
                     add(
                         buildJsonObject {
                             put("type", "glossary")
-                            put("key", def.key)
-                            put("name", def.name)
-                            put("description", def.description)
+                            put("key", hit.definition.key)
+                            put("name", hit.definition.name)
+                            put("description", hit.definition.description)
+                            if (hit.ownerId.isNotBlank()) put("owner_id", hit.ownerId)
+                            if (hit.ownerName.isNotBlank()) put("owner_name", hit.ownerName)
                         },
                     )
                 }
             }
         }
         return PtcHostToolOutcome(
-            buildJsonObject { put("items", items) }.toString(),
+            buildJsonObject {
+                put("query", query)
+                put("count", items.size)
+                put("items", items)
+            }.toString(),
             "图鉴命中 ${items.size} 条",
         )
     }
@@ -1598,75 +1719,136 @@ class GenshinPtcToolHost(
         return PtcHostToolOutcome(payload, "活动 ${events.size} 条")
     }
 
+    private data class GlossaryHit(
+        val definition: WikiLinkDefinition,
+        val ownerId: String = "",
+        val ownerName: String = "",
+    )
+
     private suspend fun wikiSearchGlossary(args: JsonObject?): PtcHostToolOutcome {
         val query = args.str("query", "name", "term")
-        if (query.isBlank()) {
-            return PtcHostToolOutcome("""{"items":[]}""", "空术语查询")
+        val characterFilter = args.str("character", "owner")
+        if (query.isBlank() && characterFilter.isBlank()) {
+            return PtcHostToolOutcome("""{"query":"","count":0,"items":[]}""", "空术语查询")
         }
-        val hits = searchGlossaryEntries(query, limit = 16)
+        val hits = searchGlossaryEntries(query, characterFilter = characterFilter, limit = 16)
         val payload = buildJsonObject {
             put("query", query)
+            if (characterFilter.isNotBlank()) put("character", characterFilter)
             put("count", hits.size)
             put(
                 "items",
                 buildJsonArray {
-                    hits.forEach { def ->
+                    hits.forEach { hit ->
                         add(
                             buildJsonObject {
-                                put("key", def.key)
-                                put("name", def.name)
-                                put("description", def.description)
+                                put("key", hit.definition.key)
+                                put("name", hit.definition.name)
+                                put("description", hit.definition.description)
+                                if (hit.ownerId.isNotBlank()) put("owner_id", hit.ownerId)
+                                if (hit.ownerName.isNotBlank()) put("owner_name", hit.ownerName)
                             },
                         )
                     }
                 },
             )
-        if (hits.isEmpty()) {
-            put("hint", "内置术语词典未命中，请调用 gs.wiki.searchEncyclopedia('$query') 搜索 BWIKI 权威机制词条。")
-        }
+            if (hits.isEmpty()) {
+                put("hint", "内置术语词典未命中，请调用 gs.wiki.searchEncyclopedia('$query') 搜索 BWIKI 权威机制词条。")
+            }
         }.toString()
         return PtcHostToolOutcome(payload, "术语命中 ${hits.size} 条")
     }
 
-    private suspend fun searchGlossaryEntries(query: String, limit: Int): List<WikiLinkDefinition> {
+    private suspend fun searchGlossaryEntries(
+        query: String,
+        characterFilter: String = "",
+        limit: Int,
+    ): List<GlossaryHit> {
         val clean = query.trim()
-        if (clean.isEmpty()) return emptyList()
-        val merged = LinkedHashMap<String, WikiLinkDefinition>()
+        val charQuery = characterFilter.trim()
+        if (clean.isEmpty() && charQuery.isEmpty()) return emptyList()
+        val allChars = wikiDao.observeCharacters().first().map { it.toDomain() }
+        val charsByNumericId = allChars.associateBy { TravelerIdResolver.numericCharacterId(it.id) ?: -1 }
+        val targetOwnerNumericId = if (charQuery.isNotBlank()) {
+            findWikiCharacter(charQuery)?.let { TravelerIdResolver.numericCharacterId(it.id) }
+        } else {
+            null
+        }
+
+        val merged = LinkedHashMap<String, GlossaryHit>()
         // 1. Local cached character link_definitions (already parameter-resolved when healed)
         runCatching { wikiDao.getCachedCharacterDetails() }.getOrDefault(emptyList()).forEach { row ->
-            val raw = row.detailJson ?: return@forEach
-            if (!raw.contains(clean, ignoreCase = true)) return@forEach
+            val raw = row.detailJson
+            if (clean.isNotEmpty() && !raw.contains(clean, ignoreCase = true)) return@forEach
             val detail = runCatching { json.decodeFromString<WikiCharacterDetail>(raw) }.getOrNull() ?: return@forEach
+            val ownerNumId = TravelerIdResolver.numericCharacterId(detail.summary.id)
+            if (targetOwnerNumericId != null && ownerNumId != targetOwnerNumericId) return@forEach
             detail.linkDefinitions.values.forEach { def ->
-                if (def.name.contains(clean, ignoreCase = true) || def.description.contains(clean, ignoreCase = true)) {
-                    merged.putIfAbsent(def.key, def)
+                val matchesQuery = clean.isEmpty() ||
+                    def.name.contains(clean, ignoreCase = true) ||
+                    def.description.contains(clean, ignoreCase = true)
+                if (matchesQuery) {
+                    merged.putIfAbsent(
+                        def.key,
+                        GlossaryHit(
+                            definition = def,
+                            ownerId = detail.summary.id,
+                            ownerName = detail.summary.name,
+                        ),
+                    )
                 }
             }
         }
         // 2. Snap.Metadata global HyperLinkName.json (128+ official game glossary terms)
         val hyperLinks = runCatching { snapClient.fetchHyperLinks() }.getOrDefault(emptyList())
         hyperLinks.forEach { def ->
-            if (def.name.contains(clean, ignoreCase = true) || def.description.contains(clean, ignoreCase = true)) {
-                merged.putIfAbsent(def.key, def)
+            val matchesQuery = clean.isEmpty() ||
+                def.name.contains(clean, ignoreCase = true) ||
+                def.description.contains(clean, ignoreCase = true)
+            if (!matchesQuery) return@forEach
+            val numericKey = def.key.removePrefix("N").toIntOrNull()
+            val derivedOwnerId = if (numericKey != null && numericKey in 10_000_000..19_999_999) {
+                10_000_000 + (numericKey - 10_000_000) / 10_000
+            } else {
+                null
             }
+            val ownerChar = derivedOwnerId?.let { charsByNumericId[it] }
+            if (targetOwnerNumericId != null && derivedOwnerId != targetOwnerNumericId) return@forEach
+            merged.putIfAbsent(
+                def.key,
+                GlossaryHit(
+                    definition = def,
+                    ownerId = ownerChar?.id.orEmpty(),
+                    ownerName = ownerChar?.name.orEmpty(),
+                ),
+            )
         }
         return merged.values
-            .sortedByDescending { if (it.name.contains(clean, ignoreCase = true)) 2 else 1 }
+            .sortedByDescending { if (clean.isNotEmpty() && it.definition.name.contains(clean, ignoreCase = true)) 2 else 1 }
             .take(limit)
-            .map { def ->
-                if (def.description.contains("{PARAM#")) {
-                    runCatching { snapClient.resolveHyperLink(def) }.getOrDefault(def)
+            .map { hit ->
+                if (hit.definition.description.contains("{PARAM#")) {
+                    val resolved = runCatching { snapClient.resolveHyperLink(hit.definition) }.getOrDefault(hit.definition)
+                    hit.copy(definition = resolved)
                 } else {
-                    def
+                    hit
                 }
             }
+    }
+
+    private suspend fun resolveWikiSkillNamesById(characterId: String, element: ElementType?): Map<Int, String> {
+        val resolvedId = TravelerIdResolver.resolveWikiCharacterId(characterId, element)
+        val detail = wikiRepository.getCharacterDetail(resolvedId).getOrNull() ?: return emptyMap()
+        return detail.talents
+            .filter { it.skillId > 0 && it.name.isNotBlank() }
+            .associate { it.skillId to it.name }
     }
 
     private suspend fun wikiSearchEncyclopedia(args: JsonObject?): PtcHostToolOutcome {
         val query = args.str("query", "term", "title")
         val limit = (args.intOrNull("limit") ?: 6).coerceIn(1, 10)
         if (query.isBlank()) {
-            return PtcHostToolOutcome("""{"items":[]}""", "空百科查询")
+            return PtcHostToolOutcome("""{"query":"","count":0,"items":[]}""", "空百科查询")
         }
         return runCatching {
             val hits = bwikiClient.searchPages(query, limit)
@@ -1703,18 +1885,45 @@ class GenshinPtcToolHost(
 
     private suspend fun wikiGetEncyclopediaPage(args: JsonObject?): PtcHostToolOutcome {
         val title = args.str("title", "query", "page")
-        val keyword = args.str("keyword", "section")
+        val keyword = args.str("keyword")
+        val section = args.str("section")
+        val offset = (args.intOrNull("offset") ?: 0).coerceAtLeast(0)
+        val maxChars = args.intOrNull("max_chars", "maxChars") ?: 14_000
         if (title.isBlank()) {
             return PtcHostToolOutcome("""{"__ptc_error":"请提供 BWIKI 词条标题 title"}""", "缺少词条标题", isError = true)
         }
         return runCatching {
-            val excerpt = bwikiClient.fetchPageContent(title = title, keyword = keyword)
+            val excerpt = bwikiClient.fetchPageContent(
+                title = title,
+                keyword = keyword,
+                section = section,
+                offset = offset,
+                maxChars = maxChars,
+            )
             val payload = buildJsonObject {
                 put("source", "BWIKI (wiki.biligame.com/ys)")
                 put("title", excerpt.title)
                 if (excerpt.matchedKeyword.isNotBlank()) put("keyword", excerpt.matchedKeyword)
+                put("offset", excerpt.offset)
+                excerpt.nextOffset?.let { put("next_offset", it) }
                 put("total_chars", excerpt.totalChars)
                 put("truncated", excerpt.truncated)
+                if (excerpt.sections.isNotEmpty()) {
+                    put(
+                        "sections",
+                        buildJsonArray {
+                            excerpt.sections.forEach { s ->
+                                add(
+                                    buildJsonObject {
+                                        put("heading", s.heading)
+                                        put("offset", s.offset)
+                                        put("length", s.length)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                }
                 put("content", excerpt.content)
             }.toString()
             PtcHostToolOutcome(payload, "百科：${excerpt.title}")

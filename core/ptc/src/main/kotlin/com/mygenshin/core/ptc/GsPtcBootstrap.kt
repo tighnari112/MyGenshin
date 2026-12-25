@@ -60,9 +60,17 @@ object GsPtcBootstrap {
             getArtifact: (nameOrId) => __call('wiki.getArtifact', { query: nameOrId }),
             getDailyDomains: (day) => __call('wiki.getDailyDomains', day ? { day } : {}),
             getEvents: () => __call('wiki.getEvents', {}),
-            searchGlossary: (query) => __call('wiki.searchGlossary', { query }),
+            searchGlossary: (query, opts) => {
+              const base = (opts && typeof opts === 'object') ? Object.assign({}, opts, { query }) : { query };
+              return __call('wiki.searchGlossary', base);
+            },
             searchEncyclopedia: (query, limit) => __call('wiki.searchEncyclopedia', { query, limit: limit || 6 }),
-            getEncyclopediaPage: (title, keyword) => __call('wiki.getEncyclopediaPage', { title, keyword: keyword || '' }),
+            getEncyclopediaPage: (title, keywordOrOpts) => {
+              if (keywordOrOpts && typeof keywordOrOpts === 'object') {
+                return __call('wiki.getEncyclopediaPage', Object.assign({}, keywordOrOpts, { title }));
+              }
+              return __call('wiki.getEncyclopediaPage', { title, keyword: keywordOrOpts || '' });
+            },
           }),
           calc: Object.freeze({
             characterStats: (nameOrId, level, ascended) =>

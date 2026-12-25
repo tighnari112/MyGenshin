@@ -20,12 +20,21 @@ data class BwikiSearchHit(
     val snippet: String,
 )
 
+data class BwikiSectionMeta(
+    val heading: String,
+    val offset: Int,
+    val length: Int,
+)
+
 data class BwikiPageExcerpt(
     val title: String,
     val matchedKeyword: String,
     val content: String,
     val totalChars: Int,
     val truncated: Boolean,
+    val offset: Int = 0,
+    val nextOffset: Int? = null,
+    val sections: List<BwikiSectionMeta> = emptyList(),
 )
 
 /**
@@ -104,6 +113,8 @@ class BwikiApiClient(
     suspend fun fetchPageContent(
         title: String,
         keyword: String = "",
+        section: String = "",
+        offset: Int = 0,
         maxChars: Int = DEFAULT_MAX_CHARS,
     ): BwikiPageExcerpt = withContext(Dispatchers.IO) {
         val cleanTitle = title.trim()
@@ -154,17 +165,41 @@ class BwikiApiClient(
             actualTitle to cleanText
         }
 
-        val (excerpt, truncated) = extractRelevantSections(
-            cleaned = cleaned,
-            keyword = keyword.trim(),
-            maxChars = maxChars.coerceIn(800, 14_000),
-        )
+        val boundedMax = maxChars.coerceIn(800, 18_000)
+        val sectionsMeta = extractSectionIndex(cleaned)
+        val safeOffset = offset.coerceIn(0, cleaned.length)
+        val cleanSection = section.trim()
+        val cleanKeyword = keyword.trim()
+
+        val (excerpt, truncated, nextOffset) = when {
+            cleanSection.isNotEmpty() -> {
+                val (sText, sTrunc) = extractBySectionHeading(cleaned, cleanSection, boundedMax)
+                Triple(sText, sTrunc, null)
+            }
+            safeOffset > 0 && cleanKeyword.isEmpty() -> {
+                val slice = cleaned.substring(safeOffset, (safeOffset + boundedMax).coerceAtMost(cleaned.length))
+                val next = if (safeOffset + slice.length < cleaned.length) safeOffset + slice.length else null
+                Triple(slice, next != null, next)
+            }
+            else -> {
+                val (kText, kTrunc) = extractRelevantSections(
+                    cleaned = cleaned,
+                    keyword = cleanKeyword,
+                    maxChars = boundedMax,
+                )
+                val next = if (cleanKeyword.isEmpty() && kTrunc) kText.length else null
+                Triple(kText, kTrunc, next)
+            }
+        }
         BwikiPageExcerpt(
             title = resolvedTitle,
-            matchedKeyword = keyword.trim(),
+            matchedKeyword = cleanSection.ifBlank { cleanKeyword },
             content = excerpt,
             totalChars = cleaned.length,
             truncated = truncated,
+            offset = if (cleanSection.isEmpty() && cleanKeyword.isEmpty()) safeOffset else 0,
+            nextOffset = nextOffset,
+            sections = sectionsMeta,
         )
     }
 
@@ -187,7 +222,7 @@ class BwikiApiClient(
     companion object {
         const val DEFAULT_API_URL = "https://wiki.biligame.com/ys/api.php"
         private const val PAGE_CACHE_TTL_MS = 15 * 60 * 1000L
-        private const val DEFAULT_MAX_CHARS = 6_500
+        private const val DEFAULT_MAX_CHARS = 14_000
 
         private val COMMENT_REGEX = Regex("""<!--.*?-->""", setOf(RegexOption.DOT_MATCHES_ALL))
         private val REF_REGEX = Regex("""<ref[^>]*>.*?</ref>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
@@ -325,15 +360,103 @@ class BwikiApiClient(
             return text
         }
 
+        private data class ParsedSection(
+            val level: Int,
+            val heading: String,
+            val body: String,
+            val offset: Int,
+        )
+
+        private fun parseSections(cleaned: String): List<ParsedSection> {
+            val sections = mutableListOf<ParsedSection>()
+            var currentHeading = "导语"
+            var currentLevel = 1
+            var currentOffset = 0
+            val currentBody = StringBuilder()
+            var cursor = 0
+            val lines = cleaned.lines()
+            for ((lineIdx, line) in lines.withIndex()) {
+                val hm = HEADING_LINE_REGEX.matchEntire(line.trim())
+                if (hm != null) {
+                    if (currentBody.isNotEmpty() || sections.isNotEmpty()) {
+                        val bodyStr = currentBody.toString().trim()
+                        if (bodyStr.isNotEmpty() || currentHeading != "导语") {
+                            sections += ParsedSection(currentLevel, currentHeading, bodyStr, currentOffset)
+                        }
+                        currentBody.clear()
+                    }
+                    currentLevel = hm.groupValues[1].length
+                    currentHeading = hm.groupValues[2].trim()
+                    currentOffset = cursor
+                } else {
+                    currentBody.appendLine(line)
+                }
+                cursor += line.length + if (lineIdx < lines.lastIndex) 1 else 0
+            }
+            val tail = currentBody.toString().trim()
+            if (tail.isNotEmpty() || sections.isEmpty()) {
+                sections += ParsedSection(currentLevel, currentHeading, tail, currentOffset)
+            }
+            return sections
+        }
+
+        internal fun extractSectionIndex(cleaned: String): List<BwikiSectionMeta> =
+            parseSections(cleaned).map { s ->
+                BwikiSectionMeta(
+                    heading = s.heading,
+                    offset = s.offset,
+                    length = s.heading.length + s.body.length,
+                )
+            }
+
+        internal fun extractBySectionHeading(
+            cleaned: String,
+            sectionQuery: String,
+            maxChars: Int = DEFAULT_MAX_CHARS,
+        ): Pair<String, Boolean> {
+            val sections = parseSections(cleaned)
+            val q = sectionQuery.trim()
+            if (q.isEmpty() || sections.isEmpty()) {
+                return cleaned.take(maxChars) to (cleaned.length > maxChars)
+            }
+            val selectedIndices = LinkedHashSet<Int>()
+            for (i in sections.indices) {
+                val sec = sections[i]
+                if (sec.heading.equals(q, ignoreCase = true) || sec.heading.contains(q, ignoreCase = true)) {
+                    selectedIndices += i
+                    // Include immediate child subsections (higher heading level number)
+                    var j = i + 1
+                    while (j < sections.size && sections[j].level > sec.level) {
+                        selectedIndices += j
+                        j++
+                    }
+                }
+            }
+            if (selectedIndices.isEmpty()) {
+                return extractRelevantSections(cleaned, q, maxChars)
+            }
+            val assembled = selectedIndices.sorted().joinToString("\n\n") { idx ->
+                val s = sections[idx]
+                "## ${s.heading}\n${s.body}"
+            }
+            return if (assembled.length <= maxChars) {
+                assembled to (selectedIndices.size < sections.size)
+            } else {
+                assembled.take(maxChars) to true
+            }
+        }
+
         /**
          * Extracts the most relevant sections for [keyword] when a wiki article is longer than [maxChars].
+         * Heading matches take top priority; giant non-heading-matched sections (such as long intros)
+         * are trimmed to matching context windows so specific target subsections are never crowded out.
          */
         internal fun extractRelevantSections(
             cleaned: String,
             keyword: String,
             maxChars: Int = DEFAULT_MAX_CHARS,
         ): Pair<String, Boolean> {
-            if (cleaned.length <= maxChars || keyword.isBlank()) {
+            if (keyword.isBlank()) {
                 return if (cleaned.length <= maxChars) {
                     cleaned to false
                 } else {
@@ -341,69 +464,98 @@ class BwikiApiClient(
                 }
             }
 
-            data class Section(val heading: String, val body: String)
-            val sections = mutableListOf<Section>()
-            var currentHeading = "导语"
-            val currentBody = StringBuilder()
-            for (line in cleaned.lines()) {
-                val hm = HEADING_LINE_REGEX.matchEntire(line.trim())
-                if (hm != null) {
-                    if (currentBody.isNotEmpty()) {
-                        sections += Section(currentHeading, currentBody.toString().trim())
-                        currentBody.clear()
-                    }
-                    currentHeading = hm.groupValues[2].trim()
-                } else {
-                    currentBody.appendLine(line)
-                }
-            }
-            if (currentBody.isNotEmpty()) {
-                sections += Section(currentHeading, currentBody.toString().trim())
-            }
-
-            val terms = keyword.split(Regex("""[\s,，、/+]+"""))
+            val sections = parseSections(cleaned)
+            val terms = keyword.split(SEARCH_SPLIT_REGEX)
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
             if (terms.isEmpty()) {
-                return cleaned.take(maxChars) to true
+                return cleaned.take(maxChars) to (cleaned.length > maxChars)
             }
 
             val scored = sections.mapIndexed { idx, sec ->
+                val exactHeading = terms.any { sec.heading.equals(it, ignoreCase = true) }
                 val headingHits = terms.count { sec.heading.contains(it, ignoreCase = true) }
                 val bodyHits = terms.count { sec.body.contains(it, ignoreCase = true) }
-                val formulaBonus = if (sec.heading.contains("公式") || sec.heading.contains("反应强度") || sec.heading.contains("倍率")) 1 else 0
-                Triple(idx, sec, headingHits * 10 + bodyHits * 3 + formulaBonus)
+                val isHeadingMatched = exactHeading || headingHits > 0
+                val score = (if (exactHeading) 100 else 0) + headingHits * 50 + bodyHits * 5
+                Triple(idx, isHeadingMatched, score)
             }.filter { it.third > 0 }
-                .sortedWith(compareByDescending<Triple<Int, Section, Int>> { it.third }.thenBy { it.first })
+                .sortedWith(compareByDescending<Triple<Int, Boolean, Int>> { it.third }.thenBy { it.first })
 
             if (scored.isEmpty()) {
-                return cleaned.take(maxChars) to true
+                return if (cleaned.length <= maxChars) {
+                    cleaned to false
+                } else {
+                    cleaned.take(maxChars) to true
+                }
             }
 
-            val selectedIndices = LinkedHashSet<Int>()
+            val renderedByIdx = LinkedHashMap<Int, String>()
             var accLen = 0
-            for ((idx, sec, _) in scored) {
-                val formattedLen = sec.heading.length + sec.body.length + 12
-                if (accLen > 0 && accLen + formattedLen > maxChars) continue
-                selectedIndices += idx
-                accLen += formattedLen
+            for ((idx, isHeadingMatched, _) in scored) {
+                val sec = sections[idx]
+                val bodyText = if (!isHeadingMatched && sec.body.length > 1_200) {
+                    extractKeywordLineWindows(sec.body, terms, maxWindowChars = 1_100)
+                } else {
+                    sec.body
+                }
+                val chunk = "## ${sec.heading}\n$bodyText"
+                if (accLen > 0 && accLen + chunk.length + 2 > maxChars) continue
+                renderedByIdx[idx] = chunk
+                accLen += chunk.length + 2
+                // If heading matched, also pull its immediate child subsections if budget allows
+                if (isHeadingMatched) {
+                    var child = idx + 1
+                    while (child < sections.size && sections[child].level > sec.level) {
+                        if (child !in renderedByIdx) {
+                            val cSec = sections[child]
+                            val cChunk = "### ${cSec.heading}\n${cSec.body}"
+                            if (accLen + cChunk.length + 2 <= maxChars) {
+                                renderedByIdx[child] = cChunk
+                                accLen += cChunk.length + 2
+                            }
+                        }
+                        child++
+                    }
+                }
             }
-            if (selectedIndices.isEmpty()) {
-                val top = scored.first().second
+
+            if (renderedByIdx.isEmpty()) {
+                val top = sections[scored.first().first]
                 val rendered = "## ${top.heading}\n${top.body}".take(maxChars)
                 return rendered to true
             }
 
-            val assembled = selectedIndices.sorted()
-                .joinToString("\n\n") { idx ->
-                    val s = sections[idx]
-                    "## ${s.heading}\n${s.body}"
-                }
+            val assembled = renderedByIdx.entries
+                .sortedBy { it.key }
+                .joinToString("\n\n") { it.value }
             return if (assembled.length <= maxChars) {
-                assembled to (selectedIndices.size < sections.size)
+                assembled to (renderedByIdx.size < sections.size)
             } else {
                 assembled.take(maxChars) to true
             }
+        }
+
+        private fun extractKeywordLineWindows(body: String, terms: List<String>, maxWindowChars: Int): String {
+            val lines = body.lines()
+            val keep = BooleanArray(lines.size)
+            for (i in lines.indices) {
+                if (terms.any { lines[i].contains(it, ignoreCase = true) }) {
+                    val from = (i - 2).coerceAtLeast(0)
+                    val to = (i + 3).coerceAtMost(lines.lastIndex)
+                    for (k in from..to) keep[k] = true
+                }
+            }
+            val sb = StringBuilder()
+            var lastKept = -2
+            for (i in lines.indices) {
+                if (!keep[i]) continue
+                if (lastKept >= 0 && i > lastKept + 1) sb.appendLine("…")
+                sb.appendLine(lines[i])
+                lastKept = i
+                if (sb.length >= maxWindowChars) break
+            }
+            return sb.toString().trim().take(maxWindowChars).ifBlank { body.take(maxWindowChars) }
         }
     }
 }

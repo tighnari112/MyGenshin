@@ -758,14 +758,16 @@ class AiChatRepositoryImpl(
                 脚本运行在 async 函数体内，可直接 `return` 精炼后的结构化对象（自动 JSON 序列化返回）。
                 可用的全局 `gs.*` 原神工具 API：
                 - gs.account.getActive() / gs.account.getDailyNote()（含树脂、委托、周本、洞天、参量质变仪、派遣明细）/ gs.account.getSignInStatus()（今日米游社签到状态与奖励）
-                - gs.box.list({element?, rarity?, minLevel?, limit?}) / gs.box.getCharacter(nameOrId)（自动补拉详细练度并附带 enka_panel 精确战斗面板）
-                - gs.box.getEnkaShowcase(uid?, refresh?) / gs.box.getEnkaCharacter(nameOrId, uid?, refresh?)：读取并自动联网拉取 Enka 展柜完整精确面板（生命/攻击/防御/暴击/暴伤/充能/精通/元素伤害加成/武器详细面板/天赋等级/全部5件圣遗物主副词条与双暴分）
-                - gs.wiki.search(query, category?)（支持按名称、别名及圣遗物/角色/武器效果全文检索，并同步检索内置术语词典；传 category:'glossary' 可专查游戏内置术语）
+                - gs.box.list({element?, rarity?, minLevel?, limit?}) / gs.box.getCharacter(nameOrId)（自动补拉详细练度，返回统一结构的 `stats`、`artifacts`、`artifact_set_counts`、完整未截断 `skills`、`data_completeness`、`missing_fields` 与 `warnings`）
+                - gs.box.getEnkaShowcase(uid?, refresh?) / gs.box.getEnkaCharacter(nameOrId, uid?, refresh?)：读取并自动按版本号/时效刷新 Enka 展柜完整面板（含 `stats`、`base_hp/atk/def`、`damage_bonuses_pct`、武器、含命座加级的天赋等级、全部 5 件圣遗物 `slot/set/rarity/level/cv/main_stat/sub_stats`、`artifact_set_counts` 及 `warnings`）
+                - 【所有搜索类 API 统一返回 `{ query, count, items: [...] }`】
+                  - gs.wiki.search(query, category?)（支持按名称、别名、圣遗物/角色/武器效果全文及术语词典检索）
+                  - gs.wiki.searchGlossary(query, {character?})（检索内置术语词典，每项含 `key/name/description/owner_id/owner_name`，已自动解析数值占位符）
+                  - gs.wiki.searchEncyclopedia(query, limit?)（搜索 BWIKI 百科与游戏内教程词条）
+                - gs.wiki.getEncyclopediaPage(title, keywordOrOpts?)：读取 BWIKI 百科正文并返回全页目录 `sections`（支持传关键词字符串，或对象 `{ keyword?, section?, offset?, max_chars? }` 精准切节或分页读取完整内容）
                 - gs.wiki.getCharacter(nameOrId, {levels?})：返回完整未截断天赋/命座描述、各技能各等级真实倍率表（multipliers，自动包含该角色当前实装天赋等级及常用关键等级，也可传 levels:[...] 或 'all'）、词条超链接定义（link_definitions，已解析参数）、90 级基础面板与突破材料
                 - gs.wiki.getCharacterMultipliers(nameOrId, levels?)：专查角色 A/E/Q 完整技能倍率表（默认返回全部等级或按 levels 过滤，含格式化文本与原始 params 数组）
                 - gs.wiki.getWeapon(nameOrId)（含满级白字/副属性、完整精炼 1~5 阶描述与突破材料）/ gs.wiki.getArtifact(nameOrId)（含 2/4 件套与 5 部位详情）/ gs.wiki.getDailyDomains(day?)（支持 monday~sunday 或 'all'）/ gs.wiki.getEvents()
-                - gs.wiki.searchGlossary(query)：检索游戏内置术语词典（HyperLinkName + 角色词条原文），用于核对任何特殊状态/词条定义
-                - gs.wiki.searchEncyclopedia(query, limit?) / gs.wiki.getEncyclopediaPage(title, keyword?)：实时搜索并阅读原神 BWIKI 权威百科与游戏内教程词条，用于查证任何元素反应公式、伤害乘区规则、附着/内置 CD 或实体表未收录的系统机制（传 keyword 可按小节精准截取）
                 - gs.calc.characterStats(nameOrId, level?, ascended?) / gs.calc.weaponStats(nameOrId, level?, ascended?)
                 - gs.calc.buildMaterials({type:'character'|'weapon', query, from_level, to_level, from_normal?, to_normal?, from_skill?, to_skill?, from_burst?, to_burst?})
                 - gs.calc.artifactCritValue(artifacts)
