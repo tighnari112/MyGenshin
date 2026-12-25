@@ -66,6 +66,7 @@ import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.gsBottomSheetSurface
+import com.mygenshin.feature.assistant.rich.RichCodeBlockCard
 import com.mygenshin.feature.assistant.rich.RichMarkdownContent
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Button
@@ -776,25 +777,53 @@ private fun CollapsibleToolSteps(
             Spacer(Modifier.height(spacing.sm))
             traces.forEachIndexed { index, trace ->
                 if (index > 0) Spacer(Modifier.height(spacing.sm))
-                Text(
-                    text = trace.displayTitle.ifBlank { trace.toolName },
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
-                    color = if (trace.isError) colorScheme.error else colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                val isPtc = trace.toolName == "run_script"
+                var showScript by remember(trace.id) { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = trace.displayTitle.ifBlank { trace.toolName },
+                        modifier = Modifier.weight(1f),
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                        color = if (trace.isError) colorScheme.error else colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (isPtc && trace.argumentsSummary.isNotBlank()) {
+                        Spacer(Modifier.size(spacing.xs))
+                        Text(
+                            text = if (showScript) "隐藏脚本" else "查看脚本",
+                            modifier = Modifier
+                                .squircleClip(GsTheme.shapes.tag)
+                                .clickable { showScript = !showScript }
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = colorScheme.primary,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 Text(
                     text = when {
-                        trace.isRunning -> "正在调用…"
+                        trace.isRunning -> if (isPtc) "正在 QuickJS 沙盒中执行…" else "正在调用…"
                         trace.isError && trace.resultSummary.isBlank() -> "调用失败"
                         trace.resultSummary.isNotBlank() -> trace.resultSummary
                         else -> "已完成"
                     },
                     style = MiuixTheme.textStyles.footnote2,
                     color = if (trace.isError) colorScheme.error else colorScheme.onSurfaceVariantSummary,
-                    maxLines = 3,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (isPtc && showScript && trace.argumentsSummary.isNotBlank()) {
+                    Spacer(Modifier.height(spacing.xs))
+                    RichCodeBlockCard(
+                        language = "js",
+                        code = trace.argumentsSummary,
+                    )
+                }
             }
         }
     }

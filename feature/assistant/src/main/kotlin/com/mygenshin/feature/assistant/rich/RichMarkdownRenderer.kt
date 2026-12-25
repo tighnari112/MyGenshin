@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -39,10 +41,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mygenshin.core.designsystem.theme.GsSyntaxColors
 import com.mygenshin.core.designsystem.theme.GsTheme
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -260,70 +264,166 @@ private fun RichGfmTableCard(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val syntax = GsTheme.colors.syntax
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(table) { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_600L)
+            copied = false
+        }
+    }
+
     val colCount = maxOf(
         table.headers.size,
         table.rows.maxOfOrNull { it.size } ?: 0,
     ).coerceAtLeast(1)
 
-    Box(
+    val colWidths = remember(table, colCount) {
+        List(colCount) { col ->
+            val headerW = estimateInlineDisplayWidthDp(table.headers.getOrNull(col).orEmpty())
+            val maxRowW = table.rows.maxOfOrNull { row ->
+                estimateInlineDisplayWidthDp(row.getOrNull(col).orEmpty())
+            } ?: 0f
+            maxOf(headerW, maxRowW).coerceIn(72f, 196f).dp
+        }
+    }
+
+    val markdownCopyText = remember(table, colCount) {
+        buildTableMarkdownText(table, colCount)
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .squircleClip(GsTheme.shapes.cardInner)
             .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
-            .squircleBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner)
-            .horizontalScroll(rememberScrollState()),
+            .squircleBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
     ) {
-        Column {
-            // Header row
-            Row(
-                modifier = Modifier
-                    .background(colorScheme.surfaceContainer)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (c in 0 until colCount) {
-                    val cellInlines = table.headers.getOrNull(c).orEmpty()
-                    val align = table.alignments.getOrNull(c) ?: TableAlignment.Left
-                    TableCellView(
-                        inlines = cellInlines,
-                        alignment = align,
-                        style = GsTheme.emphasized(
-                            bodyStyle.copy(fontSize = 13.sp, lineHeight = 19.sp),
-                            FontWeight.SemiBold,
-                        ),
-                        textColor = colorScheme.onSurface,
-                        linkColor = colorScheme.primary,
-                        syntax = syntax,
-                    )
+        // Table top toolbar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colorScheme.surfaceContainer)
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "表格 · ${table.rows.size}×$colCount",
+                modifier = Modifier.weight(1f),
+                style = MiuixTheme.textStyles.footnote2.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+            )
+            RichBlockCopyButton(
+                copied = copied,
+                onClick = {
+                    clipboard.setText(AnnotatedString(markdownCopyText))
+                    copied = true
+                },
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(colorScheme.dividerLine),
+        )
+
+        // Horizontally scrollable grid with pixel-locked column widths & vertical dividers
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+        ) {
+            Column {
+                // Header row
+                Row(
+                    modifier = Modifier
+                        .height(IntrinsicSize.Min)
+                        .background(colorScheme.surfaceContainer.copy(alpha = 0.85f)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (c in 0 until colCount) {
+                        if (c > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .width(0.5.dp)
+                                    .fillMaxHeight()
+                                    .background(colorScheme.dividerLine),
+                            )
+                        }
+                        val cellInlines = table.headers.getOrNull(c).orEmpty()
+                        val align = table.alignments.getOrNull(c) ?: TableAlignment.Left
+                        TableCellView(
+                            inlines = cellInlines,
+                            width = colWidths[c],
+                            alignment = align,
+                            style = GsTheme.emphasized(
+                                bodyStyle.copy(fontSize = 13.sp, lineHeight = 19.sp),
+                                FontWeight.SemiBold,
+                            ),
+                            textColor = colorScheme.onSurface,
+                            linkColor = colorScheme.primary,
+                            syntax = syntax,
+                        )
+                    }
                 }
-            }
-            // Body rows
-            table.rows.forEach { rowCells ->
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(1.dp)
                         .background(colorScheme.dividerLine),
                 )
-                Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    for (c in 0 until colCount) {
-                        val cellInlines = rowCells.getOrNull(c).orEmpty()
-                        val align = table.alignments.getOrNull(c) ?: TableAlignment.Left
-                        TableCellView(
-                            inlines = cellInlines,
-                            alignment = align,
-                            style = bodyStyle.copy(
-                                fontSize = 13.sp,
-                                lineHeight = 19.sp,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            textColor = colorScheme.onSurface,
-                            linkColor = colorScheme.primary,
-                            syntax = syntax,
+                // Body rows with subtle alternating zebra shading
+                table.rows.forEachIndexed { rowIdx, rowCells ->
+                    if (rowIdx > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(0.5.dp)
+                                .background(colorScheme.dividerLine.copy(alpha = 0.65f)),
                         )
+                    }
+                    val rowBg = if (rowIdx % 2 == 1) {
+                        colorScheme.surfaceContainer.copy(alpha = 0.45f)
+                    } else {
+                        Color.Transparent
+                    }
+                    Row(
+                        modifier = Modifier
+                            .height(IntrinsicSize.Min)
+                            .background(rowBg),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (c in 0 until colCount) {
+                            if (c > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(0.5.dp)
+                                        .fillMaxHeight()
+                                        .background(colorScheme.dividerLine.copy(alpha = 0.65f)),
+                                )
+                            }
+                            val cellInlines = rowCells.getOrNull(c).orEmpty()
+                            val align = table.alignments.getOrNull(c) ?: TableAlignment.Left
+                            TableCellView(
+                                inlines = cellInlines,
+                                width = colWidths[c],
+                                alignment = align,
+                                style = bodyStyle.copy(
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                textColor = colorScheme.onSurface,
+                                linkColor = colorScheme.primary,
+                                syntax = syntax,
+                            )
+                        }
                     }
                 }
             }
@@ -334,6 +434,7 @@ private fun RichGfmTableCard(
 @Composable
 private fun TableCellView(
     inlines: List<RichInline>,
+    width: Dp,
     alignment: TableAlignment,
     style: TextStyle,
     textColor: Color,
@@ -350,8 +451,13 @@ private fun TableCellView(
     }
     Box(
         modifier = Modifier
-            .widthIn(min = 84.dp, max = 200.dp)
-            .padding(horizontal = 8.dp),
+            .width(width)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        contentAlignment = when (alignment) {
+            TableAlignment.Left -> Alignment.CenterStart
+            TableAlignment.Center -> Alignment.Center
+            TableAlignment.Right -> Alignment.CenterEnd
+        },
     ) {
         SelectionContainer {
             Text(
@@ -364,6 +470,57 @@ private fun TableCellView(
         }
     }
 }
+
+private fun plainTextOfInlines(inlines: List<RichInline>): String = buildString {
+    fun visit(node: RichInline) {
+        when (node) {
+            is RichInline.Text -> append(node.text)
+            is RichInline.Bold -> node.children.forEach(::visit)
+            is RichInline.Italic -> node.children.forEach(::visit)
+            is RichInline.Strikethrough -> node.children.forEach(::visit)
+            is RichInline.Underline -> node.children.forEach(::visit)
+            is RichInline.Mark -> node.children.forEach(::visit)
+            is RichInline.Superscript -> append(node.text)
+            is RichInline.Subscript -> append(node.text)
+            is RichInline.InlineCode -> append(node.code)
+            is RichInline.InlineMath -> append(node.latex)
+            is RichInline.Link -> append(node.label)
+            RichInline.LineBreak -> append(' ')
+        }
+    }
+    inlines.forEach(::visit)
+}
+
+private fun estimateInlineDisplayWidthDp(inlines: List<RichInline>): Float {
+    val plain = plainTextOfInlines(inlines).trim()
+    if (plain.isEmpty()) return 72f
+    var width = 22f // horizontal cell padding
+    for (ch in plain) {
+        width += if (ch.code > 127) 13.5f else 7.8f
+    }
+    return width
+}
+
+private fun buildTableMarkdownText(table: RichBlock.Table, colCount: Int): String = buildString {
+    val headerTexts = List(colCount) { c ->
+        plainTextOfInlines(table.headers.getOrNull(c).orEmpty()).replace("|", "\\|")
+    }
+    append("| ").append(headerTexts.joinToString(" | ")).append(" |\n")
+    val sep = List(colCount) { c ->
+        when (table.alignments.getOrNull(c) ?: TableAlignment.Left) {
+            TableAlignment.Left -> ":---"
+            TableAlignment.Center -> ":---:"
+            TableAlignment.Right -> "---:"
+        }
+    }
+    append("| ").append(sep.joinToString(" | ")).append(" |\n")
+    table.rows.forEach { row ->
+        val cells = List(colCount) { c ->
+            plainTextOfInlines(row.getOrNull(c).orEmpty()).replace("|", "\\|")
+        }
+        append("| ").append(cells.joinToString(" | ")).append(" |\n")
+    }
+}.trimEnd()
 
 @Composable
 private fun RichDetailsDisclosure(block: RichBlock.DetailsBlock) {

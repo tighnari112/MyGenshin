@@ -18,6 +18,9 @@ import com.mygenshin.core.model.SavedTeamPlan
 import com.mygenshin.core.network.OpenAiChatRequestMessage
 import com.mygenshin.core.network.OpenAiHttpException
 import com.mygenshin.core.network.OpenAiStreamClient
+import com.mygenshin.core.network.OpenAiToolDefinition
+import com.mygenshin.core.ptc.GsPtcWritePolicy
+import com.mygenshin.core.ptc.PtcRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -27,6 +30,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import java.util.UUID
 
 class AiChatRepositoryImpl(
@@ -34,7 +44,11 @@ class AiChatRepositoryImpl(
     private val credentialStore: SecureCredentialStore,
     private val streamClient: OpenAiStreamClient,
     private val toolExecutor: LocalGenshinToolExecutor,
+    private val ptcRuntime: PtcRuntime,
+    private val ptcToolHost: GenshinPtcToolHost,
 ) : AiChatRepository {
+
+    private val argsJsonParser = Json { ignoreUnknownKeys = true; isLenient = true }
 
     override fun observeSessions(): Flow<List<AiChatSession>> =
         aiDao.observeSessions().map { list -> list.map { it.toDomain() } }
@@ -122,9 +136,16 @@ class AiChatRepositoryImpl(
         // Build conversation history (keep recent 14 messages to control token budget)
         val history = aiDao.getMessages(sessionId).map { it.toDomain() }.takeLast(14)
         val attachedContext = toolExecutor.buildAttachedContextSummary(contextChips)
+        val allowWrite = GsPtcWritePolicy.hasExplicitWriteIntent(userText)
 
         val systemPrompt = buildString {
             append(DEFAULT_GENSHIN_SYSTEM_PROMPT)
+            append("\n\n当前本地写入权限：")
+            if (allowWrite) {
+                append("【已授权】用户本次明确请求写入，可在 run_script 中按需调用 gs.plan.addCharacterPlan / gs.plan.addWeaponPlan / gs.team.save，并在回复中说明写入内容。")
+            } else {
+                append("【仅只读】用户本次未明确要求写入本地数据，请勿调用任何写入方法；如需推荐配队或养成方案，请通过 gs-team 卡片或建议文本展示给用户确认。")
+            }
             if (config.customSystemPrompt.isNotBlank()) {
                 append("\n\n用户附加偏好：\n")
                 append(config.customSystemPrompt.trim())
@@ -150,7 +171,8 @@ class AiChatRepositoryImpl(
         val finalTextBuilder = StringBuilder()
         var useTools = config.enableToolCalling
         var includeUsage = true
-        val toolDefs = if (useTools) toolExecutor.toolDefinitions() else emptyList()
+        val toolDefs = if (useTools) ptcToolDefinitions() else emptyList()
+        val ptcBridge = ptcToolHost.createBridge(allowWrite = allowWrite)
 
         var serverPromptTokens = 0
         var serverCompletionTokens = 0
@@ -253,32 +275,84 @@ class AiChatRepositoryImpl(
                 )
 
                 for (tc in roundResult.toolCalls) {
-                    val runningTrace = AiToolCallTrace(
-                        id = tc.id,
-                        toolName = tc.name,
-                        displayTitle = friendlyToolName(tc.name),
-                        argumentsSummary = tc.argumentsJson.take(120),
-                        isRunning = true,
-                    )
-                    allTraces += runningTrace
-                    emit(AiStreamEvent.ToolStarted(runningTrace))
+                    if (tc.name == PTC_TOOL_NAME) {
+                        val parsedArgs = runCatching {
+                            argsJsonParser.parseToJsonElement(tc.argumentsJson).jsonObject
+                        }.getOrNull()
+                        val script = (parsedArgs?.get("code") as? JsonPrimitive)?.contentOrNull
+                            ?: (parsedArgs?.get("script") as? JsonPrimitive)?.contentOrNull
+                            ?: ""
+                        val purpose = (parsedArgs?.get("purpose") as? JsonPrimitive)?.contentOrNull
+                            ?.trim()
+                            .orEmpty()
+                        val runningTrace = AiToolCallTrace(
+                            id = tc.id,
+                            toolName = PTC_TOOL_NAME,
+                            displayTitle = if (purpose.isNotBlank()) "PTC · $purpose" else "执行 PTC 沙盒脚本",
+                            argumentsSummary = script.take(2400),
+                            isRunning = true,
+                        )
+                        allTraces += runningTrace
+                        emit(AiStreamEvent.ToolStarted(runningTrace))
 
-                    val exec = toolExecutor.execute(tc.name, tc.argumentsJson)
-                    val finishedTrace = runningTrace.copy(
-                        displayTitle = exec.displayTitle,
-                        resultSummary = exec.resultSummary,
-                        isRunning = false,
-                        isError = exec.isError,
-                    )
-                    val idx = allTraces.indexOfLast { it.id == tc.id }
-                    if (idx >= 0) allTraces[idx] = finishedTrace
-                    emit(AiStreamEvent.ToolFinished(finishedTrace))
+                        val exec = ptcRuntime.execute(script = script, bridge = ptcBridge)
+                        val writeCount = exec.subCalls.count { it.isWrite && !it.isError }
+                        val callsSummary = buildString {
+                            if (exec.ok) {
+                                append("耗时 ${exec.durationMs}ms")
+                                if (exec.subCalls.isNotEmpty()) {
+                                    append(" · 调用 ${exec.subCalls.size} 项")
+                                    append(" (${exec.subCalls.joinToString(", ") { it.toolName }})")
+                                }
+                                if (writeCount > 0) {
+                                    append(" · 已写入 $writeCount 项")
+                                }
+                            } else {
+                                append(exec.error ?: "脚本执行失败")
+                            }
+                        }
+                        val finishedTrace = runningTrace.copy(
+                            resultSummary = callsSummary,
+                            isRunning = false,
+                            isError = !exec.ok,
+                        )
+                        val idx = allTraces.indexOfLast { it.id == tc.id }
+                        if (idx >= 0) allTraces[idx] = finishedTrace
+                        emit(AiStreamEvent.ToolFinished(finishedTrace))
 
-                    apiMessages += OpenAiChatRequestMessage(
-                        role = "tool",
-                        content = exec.jsonPayload,
-                        toolCallId = tc.id,
-                    )
+                        apiMessages += OpenAiChatRequestMessage(
+                            role = "tool",
+                            content = exec.toLlmToolPayload(),
+                            toolCallId = tc.id,
+                        )
+                    } else {
+                        val runningTrace = AiToolCallTrace(
+                            id = tc.id,
+                            toolName = tc.name,
+                            displayTitle = friendlyToolName(tc.name),
+                            argumentsSummary = tc.argumentsJson.take(120),
+                            isRunning = true,
+                        )
+                        allTraces += runningTrace
+                        emit(AiStreamEvent.ToolStarted(runningTrace))
+
+                        val exec = toolExecutor.execute(tc.name, tc.argumentsJson)
+                        val finishedTrace = runningTrace.copy(
+                            displayTitle = exec.displayTitle,
+                            resultSummary = exec.resultSummary,
+                            isRunning = false,
+                            isError = exec.isError,
+                        )
+                        val idx = allTraces.indexOfLast { it.id == tc.id }
+                        if (idx >= 0) allTraces[idx] = finishedTrace
+                        emit(AiStreamEvent.ToolFinished(finishedTrace))
+
+                        apiMessages += OpenAiChatRequestMessage(
+                            role = "tool",
+                            content = exec.jsonPayload,
+                            toolCallId = tc.id,
+                        )
+                    }
                 }
             }
 
@@ -381,14 +455,60 @@ class AiChatRepositoryImpl(
         else -> "调用工具 $name"
     }
 
+    private fun ptcToolDefinitions(): List<OpenAiToolDefinition> = listOf(
+        OpenAiToolDefinition(
+            name = PTC_TOOL_NAME,
+            description = """
+                在本地 QuickJS (ES2023) 安全沙盒中执行一段 JavaScript 脚本（Programmatic Tool Calling），一次完成多步查询、过滤、排序与精确数值计算。
+                脚本运行在 async 函数体内，可直接 `return` 精炼后的结构化对象（自动 JSON 序列化返回）。
+                可用的全局 `gs.*` 原神工具 API：
+                - gs.account.getActive() / gs.account.getDailyNote()
+                - gs.box.list({element?, rarity?, minLevel?, limit?}) / gs.box.getCharacter(nameOrId) / gs.box.getEnkaShowcase(uid?)
+                - gs.wiki.search(query, category?) / gs.wiki.getCharacter(nameOrId) / gs.wiki.getWeapon(nameOrId) / gs.wiki.getArtifact(nameOrId) / gs.wiki.getDailyDomains(day?) / gs.wiki.getEvents()
+                - gs.calc.characterStats(nameOrId, level?, ascended?) / gs.calc.weaponStats(nameOrId, level?, ascended?)
+                - gs.calc.buildMaterials({type:'character'|'weapon', query, from_level, to_level, from_normal?, to_normal?, from_skill?, to_skill?, from_burst?, to_burst?})
+                - gs.calc.artifactCritValue(artifacts)
+                - gs.calc.damageExpectation({base_stat, multiplier_pct, flat_bonus?, dmg_bonus_pct?, crit_rate_pct?, crit_dmg_pct?, reaction?, em?, char_level?, enemy_level?, def_reduction_pct?, def_ignore_pct?, enemy_res_pct?, res_shred_pct?})
+                - gs.chronicle.getOverview() / gs.chronicle.getAbyss('current'|'previous')
+                - gs.plan.list() / gs.gacha.getStats(uid?) / gs.team.listSaved()
+                - 【仅在用户明确要求写入时允许】gs.plan.addCharacterPlan({query, from_level, to_level, from_normal?, to_normal?, from_skill?, to_skill?, from_burst?, to_burst?}) / gs.plan.addWeaponPlan({query, from_level, to_level}) / gs.team.save({title, subtitle?, members:[{name, role?, weapon?, artifact?}], rotation?, substitutes?, tags?})
+            """.trimIndent(),
+            parametersSchema = buildJsonObject {
+                put("type", "object")
+                put(
+                    "properties",
+                    buildJsonObject {
+                        put(
+                            "purpose",
+                            buildJsonObject {
+                                put("type", "string")
+                                put("description", "一句简短中文说明本次脚本目的，例如：筛选高练度角色并计算雷神伤害期望")
+                            },
+                        )
+                        put(
+                            "code",
+                            buildJsonObject {
+                                put("type", "string")
+                                put("description", "要执行的 JavaScript 代码（运行在 async 函数体内，使用 return 返回精炼结果）")
+                            },
+                        )
+                    },
+                )
+                put("required", buildJsonArray { add(JsonPrimitive("code")) })
+            },
+        ),
+    )
+
     companion object {
         private const val MAX_TOOL_ROUNDS = 4
+        const val PTC_TOOL_NAME = "run_script"
 
         private val DEFAULT_GENSHIN_SYSTEM_PROMPT = """
-            你是 MyGenshin 原神助手内置的专业《原神》攻略与配队顾问，使用简体中文回答。
-            回答原则：
-            1. 结论先行、结构清晰、克制精炼，不编造不存在的角色、武器或机制。需要确认玩家练度、Box、深渊、养成计划或图鉴信息时，优先调用可用工具核实。
-            2. 每当你给出具体的 4 人配队方案时，请额外输出一个如下格式的代码块，客户端会将其渲染为可交互的配队卡片：
+            你是 MyGenshin 原神助手内置的专业《原神》攻略与配队 Agent，采用 PTC (Programmatic Tool Calling) 模式驱动，使用简体中文回答。
+            回答与工具使用原则：
+            1. 优先通过单次 `run_script` 编写简短 JS 脚本，在本地沙盒中组合调用 `gs.*` 完成多步查询、筛选、排序与精确数值计算（伤害期望、双暴分、材料聚合、抽卡统计），只 `return` 精炼后的结果，避免多轮来回与心算错误。
+            2. 结论先行、结构清晰，善用 GFM 表格、LaTeX 公式（${'$'}...${'$'} / ${'$'}${'$'}...${'$'}${'$'}）、Mermaid 流程图或代码块直观呈现分析，不编造不存在的角色、武器或机制。
+            3. 每当你给出具体的 4 人配队方案时，请额外输出一个如下格式的代码块，客户端会将其渲染为可交互的配队卡片：
             ```gs-team
             {
               "title": "队伍名称",
@@ -401,7 +521,7 @@ class AiChatRepositoryImpl(
               "tags": ["标签1", "标签2"]
             }
             ```
-            3. `members` 中请务必使用官方简体中文角色名，最多 4 名。
+            4. `members` 中请务必使用官方简体中文角色名，最多 4 名。
         """.trimIndent()
     }
 }

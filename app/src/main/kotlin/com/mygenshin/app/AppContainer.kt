@@ -17,6 +17,7 @@ import com.mygenshin.app.data.AiChatRepositoryImpl
 import com.mygenshin.app.data.AiConfigRepositoryImpl
 import com.mygenshin.app.data.EnkaRepositoryImpl
 import com.mygenshin.app.data.GachaRepositoryImpl
+import com.mygenshin.app.data.GenshinPtcToolHost
 import com.mygenshin.app.data.LocalGenshinToolExecutor
 import com.mygenshin.app.data.MiyousheAccountRepositoryImpl
 import com.mygenshin.app.data.MiyoushePlayerDataRepositoryImpl
@@ -39,6 +40,8 @@ import com.mygenshin.core.network.MiyousheDeviceIdentityStore
 import com.mygenshin.core.network.MiyousheDeviceProfile
 import com.mygenshin.core.network.OpenAiStreamClient
 import com.mygenshin.core.network.YattaApiClient
+import com.mygenshin.core.ptc.PtcRuntime
+import com.mygenshin.core.ptc.QuickJsPtcRuntime
 import com.mygenshin.core.ui.gsPreloadAllIconsToDisk
 import com.mygenshin.core.ui.gsPreloadIcons
 import kotlinx.coroutines.CoroutineScope
@@ -116,6 +119,20 @@ class AppContainer(context: Context) {
         buildPlanDao = database.buildPlanDao(),
     )
 
+    private val ptcRuntime: PtcRuntime = QuickJsPtcRuntime()
+
+    private val ptcToolHost: GenshinPtcToolHost = GenshinPtcToolHost(
+        accountDao = database.accountDao(),
+        playerCacheDao = database.playerCacheDao(),
+        wikiDao = database.wikiDao(),
+        buildPlanDao = database.buildPlanDao(),
+        gachaDao = database.gachaDao(),
+        enkaDao = database.enkaDao(),
+        aiDao = database.aiDao(),
+        wikiRepository = wikiRepository,
+        buildPlanRepository = buildPlanRepository,
+    )
+
     val aiConfigRepository: AiConfigRepository = AiConfigRepositoryImpl(
         aiDao = database.aiDao(),
         credentialStore = credentialStore,
@@ -127,6 +144,8 @@ class AppContainer(context: Context) {
         credentialStore = credentialStore,
         streamClient = openAiStreamClient,
         toolExecutor = toolExecutor,
+        ptcRuntime = ptcRuntime,
+        ptcToolHost = ptcToolHost,
     )
 
     val gachaRepository: GachaRepository = GachaRepositoryImpl(

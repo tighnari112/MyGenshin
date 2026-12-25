@@ -1,0 +1,1083 @@
+package com.mygenshin.app.data
+
+import com.mygenshin.core.database.dao.AccountDao
+import com.mygenshin.core.database.dao.AiDao
+import com.mygenshin.core.database.dao.BuildPlanDao
+import com.mygenshin.core.database.dao.EnkaDao
+import com.mygenshin.core.database.dao.GachaDao
+import com.mygenshin.core.database.dao.PlayerCacheDao
+import com.mygenshin.core.database.dao.WikiDao
+import com.mygenshin.core.database.mapper.toDomain
+import com.mygenshin.core.database.mapper.toEntity
+import com.mygenshin.core.model.AiTeamMemberSuggestion
+import com.mygenshin.core.model.BuildPlan
+import com.mygenshin.core.model.BuildPlanCalculator
+import com.mygenshin.core.model.BuildPlanRepository
+import com.mygenshin.core.model.BuildPlanTargetType
+import com.mygenshin.core.model.DayOfWeekKey
+import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.GenshinStatCalculator
+import com.mygenshin.core.model.GenshinTextFormatter
+import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.model.ResinEstimator
+import com.mygenshin.core.model.SavedTeamPlan
+import com.mygenshin.core.model.UigfGachaParser
+import com.mygenshin.core.model.WikiRepository
+import com.mygenshin.core.ptc.GsPtcCalculators
+import com.mygenshin.core.ptc.GsPtcWritePolicy
+import com.mygenshin.core.ptc.PtcHostToolOutcome
+import com.mygenshin.core.ptc.PtcToolBridge
+import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import java.time.DayOfWeek
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import kotlin.math.round
+
+/**
+ * Host implementation backing the `gs.*` SDK inside the QuickJS-NG PTC sandbox.
+ *
+ * All local credentials (Cookies, STokens, API Keys) are strictly inaccessible from this host.
+ * Write methods (`plan.addCharacterPlan`, `plan.addWeaponPlan`, `team.save`) are only permitted
+ * when [allowWrite] is explicitly unlocked for the current user turn via [GsPtcWritePolicy].
+ */
+class GenshinPtcToolHost(
+    private val accountDao: AccountDao,
+    private val playerCacheDao: PlayerCacheDao,
+    private val wikiDao: WikiDao,
+    private val buildPlanDao: BuildPlanDao,
+    private val gachaDao: GachaDao,
+    private val enkaDao: EnkaDao,
+    private val aiDao: AiDao,
+    private val wikiRepository: WikiRepository,
+    private val buildPlanRepository: BuildPlanRepository,
+) {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    fun createBridge(allowWrite: Boolean): PtcToolBridge = object : PtcToolBridge {
+        override suspend fun invoke(toolName: String, argsJson: String): PtcHostToolOutcome {
+            val args = runCatching { json.parseToJsonElement(argsJson).jsonObject }.getOrNull()
+            if (GsPtcWritePolicy.isWriteTool(toolName) && !allowWrite) {
+                return PtcHostToolOutcome(
+                    jsonResult = buildJsonObject {
+                        put(
+                            "__ptc_error",
+                            "写入被拒绝：用户本次对话未明确要求写入本地数据。请保持只读，改用结构化建议或 gs-team 卡片由用户手动确认。",
+                        )
+                    }.toString(),
+                    summary = "已拦截未授权写入 ($toolName)",
+                    isWrite = true,
+                    isError = true,
+                )
+            }
+            return dispatch(toolName, args)
+        }
+    }
+
+    private suspend fun dispatch(toolName: String, args: JsonObject?): PtcHostToolOutcome = when (toolName) {
+        "account.getActive" -> accountGetActive()
+        "account.getDailyNote" -> accountGetDailyNote()
+        "box.list" -> boxList(args)
+        "box.getCharacter" -> boxGetCharacter(args)
+        "box.getEnkaShowcase" -> boxGetEnkaShowcase(args)
+        "wiki.search" -> wikiSearch(args)
+        "wiki.getCharacter" -> wikiGetCharacter(args)
+        "wiki.getWeapon" -> wikiGetWeapon(args)
+        "wiki.getArtifact" -> wikiGetArtifact(args)
+        "wiki.getDailyDomains" -> wikiGetDailyDomains(args)
+        "wiki.getEvents" -> wikiGetEvents()
+        "calc.characterStats" -> calcCharacterStats(args)
+        "calc.weaponStats" -> calcWeaponStats(args)
+        "calc.buildMaterials" -> calcBuildMaterials(args)
+        "calc.artifactCritValue" -> {
+            val res = GsPtcCalculators.computeArtifactCritValue(args)
+            PtcHostToolOutcome(res.toString(), "计算圣遗物双暴分")
+        }
+        "calc.damageExpectation" -> {
+            val res = GsPtcCalculators.computeDamageExpectation(args)
+            PtcHostToolOutcome(res.toString(), "计算期望伤害")
+        }
+        "chronicle.getOverview" -> chronicleGetOverview()
+        "chronicle.getAbyss" -> chronicleGetAbyss(args)
+        "plan.list" -> planList()
+        "plan.addCharacterPlan" -> planAddCharacter(args)
+        "plan.addWeaponPlan" -> planAddWeapon(args)
+        "gacha.getStats" -> gachaGetStats(args)
+        "team.listSaved" -> teamListSaved()
+        "team.save" -> teamSave(args)
+        else -> PtcHostToolOutcome(
+            jsonResult = buildJsonObject { put("__ptc_error", "未知本地工具: $toolName") }.toString(),
+            summary = "未知工具 $toolName",
+            isError = true,
+        )
+    }
+
+    // ======================== Account & Daily Note ========================
+
+    private suspend fun accountGetActive(): PtcHostToolOutcome {
+        val acc = accountDao.getActiveAccount()?.toDomain()
+            ?: return PtcHostToolOutcome("""{"logged_in":false}""", "未登录账号")
+        val payload = buildJsonObject {
+            put("logged_in", true)
+            put("uid", acc.activeGameUid)
+            put("nickname", acc.activeRoleNickname.ifBlank { acc.nickname })
+            put("server", acc.activeServerName)
+            put("adventure_rank", acc.activeRoleLevel)
+        }.toString()
+        return PtcHostToolOutcome(payload, "UID ${acc.activeGameUid}")
+    }
+
+    private suspend fun accountGetDailyNote(): PtcHostToolOutcome {
+        val acc = accountDao.getActiveAccount()?.toDomain()
+            ?: return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录")
+        val note = playerCacheDao.getDailyNote(acc.activeGameUid)?.toDomain()
+            ?: return PtcHostToolOutcome("""{"status":"empty"}""", "暂无便笺缓存")
+        val now = System.currentTimeMillis()
+        val live = ResinEstimator.estimate(note, now)
+        val payload = buildJsonObject {
+            put("uid", acc.activeGameUid)
+            put("current_resin", live.currentResin)
+            put("max_resin", live.maxResin)
+            put("is_resin_full", live.isResinFull)
+            put("remaining_resin_seconds", live.remainingResinSeconds)
+            put("estimated_full_text", ResinEstimator.formatEstimatedFullTime(live.estimatedFullAtMillis, now))
+            put("commissions_done", note.finishedTaskNum)
+            put("commissions_total", note.totalTaskNum)
+            put("extra_commission_claimed", note.isExtraTaskRewardReceived)
+            put("weekly_boss_discount_remaining", note.remainResinDiscountNum)
+            put("weekly_boss_discount_limit", note.resinDiscountNumLimit)
+            put("home_coin", live.currentHomeCoin)
+            put("max_home_coin", live.maxHomeCoin)
+            put("transformer_obtained", note.transformerObtained)
+            put("transformer_ready", note.transformerReached)
+            put("transformer_recovery", note.transformerRecoveryText)
+            put("expedition_count", note.currentExpeditionNum)
+            put("expedition_max", note.maxExpeditionNum)
+            put("synced_ago", live.syncedAgoText)
+        }.toString()
+        return PtcHostToolOutcome(payload, "树脂 ${live.currentResin}/${live.maxResin}")
+    }
+
+    // ======================== Box & Enka ========================
+
+    private suspend fun boxList(args: JsonObject?): PtcHostToolOutcome {
+        val acc = accountDao.getActiveAccount()?.toDomain()
+            ?: return PtcHostToolOutcome("""{"status":"not_logged_in","characters":[]}""", "未登录")
+        val filterEl = parseElement(args.str("element"))
+        val filterRarity = args.intOrNull("rarity")
+        val minLevel = args.intOrNull("minLevel", "min_level") ?: 0
+        val limit = (args.intOrNull("limit") ?: 80).coerceIn(1, 120)
+
+        val chars = playerCacheDao.getOwnedCharacters(acc.activeGameUid)
+            .mapNotNull { it.toDomain() }
+            .filter { filterEl == null || it.element == filterEl }
+            .filter { filterRarity == null || it.rarity.stars == filterRarity }
+            .filter { it.level >= minLevel }
+            .sortedWith(
+                compareByDescending<com.mygenshin.core.model.OwnedCharacter> { it.level }
+                    .thenByDescending { it.rarity.stars }
+                    .thenByDescending { it.activedConstellationNum },
+            )
+
+        val payload = buildJsonObject {
+            put("uid", acc.activeGameUid)
+            put("total_count", chars.size)
+            put(
+                "characters",
+                buildJsonArray {
+                    chars.take(limit).forEach { c ->
+                        val totalCv = c.artifacts.sumOf { art ->
+                            art.subStats.sumOf { sub ->
+                                GsPtcCalculators.cvContribution(sub.propName, GsPtcCalculators.parsePercent(sub.value))
+                            }
+                        }
+                        add(
+                            buildJsonObject {
+                                put("id", c.id.toString())
+                                put("name", c.name)
+                                put("element", c.element?.displayName ?: "无")
+                                put("rarity", c.rarity.stars)
+                                put("level", c.level)
+                                put("constellation", c.activedConstellationNum)
+                                put("fetter", c.fetter)
+                                c.weapon?.let { w ->
+                                    put("weapon", w.name)
+                                    put("weapon_level", w.level)
+                                    put("weapon_refinement", w.affixLevel)
+                                }
+                                if (c.artifacts.isNotEmpty()) {
+                                    val sets = c.artifacts.groupingBy { it.setName }.eachCount()
+                                        .filter { it.key.isNotBlank() && it.value >= 2 }
+                                        .entries.joinToString("+") { "${it.key}x${it.value}" }
+                                    if (sets.isNotBlank()) put("artifact_sets", sets)
+                                    if (totalCv > 0.0) put("artifact_cv", round(totalCv * 10.0) / 10.0)
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
+        return PtcHostToolOutcome(payload, "共 ${chars.size} 名角色")
+    }
+
+    private suspend fun boxGetCharacter(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "name", "id")
+        val acc = accountDao.getActiveAccount()?.toDomain()
+            ?: return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录")
+        val owned = playerCacheDao.getOwnedCharacters(acc.activeGameUid).mapNotNull { it.toDomain() }
+        val matched = owned.firstOrNull {
+            it.id.toString() == query ||
+                it.name.equals(query, ignoreCase = true) ||
+                GenshinTextFormatter.matchesSearch(query, it.name, "")
+        } ?: return PtcHostToolOutcome("""{"status":"not_owned","query":"$query"}""", "未拥有 $query")
+
+        var totalCv = 0.0
+        val artifactsJson = buildJsonArray {
+            matched.artifacts.forEach { art ->
+                val pieceCv = art.subStats.sumOf { sub ->
+                    GsPtcCalculators.cvContribution(sub.propName, GsPtcCalculators.parsePercent(sub.value))
+                }
+                totalCv += pieceCv
+                add(
+                    buildJsonObject {
+                        put("pos", art.posName)
+                        put("set", art.setName)
+                        put("level", art.level)
+                        put("main_stat", "${art.mainPropName} ${art.mainPropValue}".trim())
+                        put("cv", round(pieceCv * 10.0) / 10.0)
+                        put(
+                            "subs",
+                            buildJsonArray {
+                                art.subStats.forEach { s ->
+                                    add(buildJsonObject { put("name", s.propName); put("value", s.value) })
+                                }
+                            },
+                        )
+                    },
+                )
+            }
+        }
+
+        val payload = buildJsonObject {
+            put("id", matched.id.toString())
+            put("name", matched.name)
+            put("level", matched.level)
+            put("constellation", matched.activedConstellationNum)
+            put("fetter", matched.fetter)
+            put("element", matched.element?.displayName ?: "无")
+            put("total_cv", round(totalCv * 10.0) / 10.0)
+            matched.weapon?.let { w ->
+                put(
+                    "weapon",
+                    buildJsonObject {
+                        put("name", w.name)
+                        put("level", w.level)
+                        put("refinement", w.affixLevel)
+                        put("main_stat", "${w.mainStatLabel} ${w.mainStatValue}".trim())
+                        put("sub_stat", "${w.subStatLabel} ${w.subStatValue}".trim())
+                    },
+                )
+            }
+            put(
+                "skills",
+                buildJsonArray {
+                    matched.skills.forEach { sk ->
+                        add(buildJsonObject { put("name", sk.name); put("level", sk.level) })
+                    }
+                },
+            )
+            put("artifacts", artifactsJson)
+        }.toString()
+        return PtcHostToolOutcome(payload, "${matched.name} Lv.${matched.level}")
+    }
+
+    private suspend fun boxGetEnkaShowcase(args: JsonObject?): PtcHostToolOutcome {
+        val requestedUid = args.str("uid")
+        val profile = if (requestedUid.isNotBlank()) {
+            enkaDao.getProfile(requestedUid)?.toDomain()
+        } else {
+            val activeUid = accountDao.getActiveAccount()?.activeGameUid
+            (activeUid?.let { enkaDao.getProfile(it)?.toDomain() })
+                ?: enkaDao.observeProfiles().first().firstOrNull()?.toDomain()
+        } ?: return PtcHostToolOutcome("""{"status":"empty","characters":[]}""", "暂无展柜缓存")
+
+        val payload = buildJsonObject {
+            put("uid", profile.uid)
+            put("nickname", profile.nickname)
+            put("level", profile.level)
+            put(
+                "characters",
+                buildJsonArray {
+                    profile.characters.forEach { ch ->
+                        add(
+                            buildJsonObject {
+                                put("name", ch.name)
+                                put("element", ch.element?.displayName ?: "无")
+                                put("level", ch.level)
+                                put("constellation", ch.constellation)
+                                put("max_hp", round(ch.maxHp))
+                                put("atk", round(ch.atk))
+                                put("def", round(ch.def))
+                                put("crit_rate_pct", round(ch.critRate * 1000.0) / 10.0)
+                                put("crit_dmg_pct", round(ch.critDmg * 1000.0) / 10.0)
+                                put("er_pct", round(ch.energyRecharge * 1000.0) / 10.0)
+                                put("em", round(ch.elementalMastery))
+                                put("total_cv", round(ch.totalArtifactCritValue * 10.0) / 10.0)
+                                ch.weapon?.let { w ->
+                                    put("weapon", "${w.name}(Lv.${w.level}/R${w.refinement})")
+                                }
+                                put("skills", buildJsonArray { ch.skillLevels.forEach { add(JsonPrimitive(it)) } })
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
+        return PtcHostToolOutcome(payload, "展柜 ${profile.characters.size} 人")
+    }
+
+    // ======================== Wiki ========================
+
+    private suspend fun wikiSearch(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query")
+        val category = args.str("category").lowercase()
+        if (query.isBlank()) return PtcHostToolOutcome("""{"items":[]}""", "空查询")
+
+        val items = buildJsonArray {
+            if (category.isBlank() || category == "character") {
+                wikiDao.observeCharacters().first().map { it.toDomain() }
+                    .filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
+                    .take(8)
+                    .forEach { c ->
+                        add(
+                            buildJsonObject {
+                                put("type", "character")
+                                put("id", c.id)
+                                put("name", c.name)
+                                put("rarity", c.rarity.stars)
+                                put("element", c.element?.displayName ?: "无")
+                                put("weapon_type", c.weaponType.displayName)
+                                put("region", c.regionDisplayName)
+                                put("ascension_stat", c.specialPropName)
+                            },
+                        )
+                    }
+            }
+            if (category.isBlank() || category == "weapon") {
+                wikiDao.observeWeapons().first().map { it.toDomain() }
+                    .filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
+                    .take(8)
+                    .forEach { w ->
+                        add(
+                            buildJsonObject {
+                                put("type", "weapon")
+                                put("id", w.id)
+                                put("name", w.name)
+                                put("rarity", w.rarity.stars)
+                                put("weapon_type", w.weaponType.displayName)
+                                put("sub_stat", w.specialPropName)
+                            },
+                        )
+                    }
+            }
+            if (category.isBlank() || category == "artifact") {
+                wikiDao.observeArtifacts().first().map { it.toDomain() }
+                    .filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
+                    .take(6)
+                    .forEach { a ->
+                        add(
+                            buildJsonObject {
+                                put("type", "artifact")
+                                put("id", a.id)
+                                put("name", a.name)
+                                put("two_piece", GenshinTextFormatter.cleanDescription(a.twoPieceBonus))
+                                put("four_piece", GenshinTextFormatter.cleanDescription(a.fourPieceBonus))
+                            },
+                        )
+                    }
+            }
+            if (category == "material") {
+                wikiDao.observeMaterials().first().map { it.toDomain() }
+                    .filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
+                    .take(8)
+                    .forEach { m ->
+                        add(
+                            buildJsonObject {
+                                put("type", "material")
+                                put("id", m.id)
+                                put("name", m.name)
+                                put("rarity", m.rarity.stars)
+                                put("category", m.typeDisplayName)
+                            },
+                        )
+                    }
+            }
+        }
+        return PtcHostToolOutcome(
+            buildJsonObject { put("items", items) }.toString(),
+            "图鉴命中 ${items.size} 条",
+        )
+    }
+
+    private suspend fun wikiGetCharacter(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "name", "id")
+        val summary = findWikiCharacter(query)
+            ?: return PtcHostToolOutcome("""{"status":"not_found","query":"$query"}""", "未找到角色 $query")
+        val detail = wikiRepository.getCharacterDetail(summary.id).getOrNull()
+            ?: return PtcHostToolOutcome(
+                buildJsonObject {
+                    put("id", summary.id)
+                    put("name", summary.name)
+                    put("rarity", summary.rarity.stars)
+                    put("element", summary.element?.displayName ?: "无")
+                    put("weapon_type", summary.weaponType.displayName)
+                    put("ascension_stat", summary.specialPropName)
+                }.toString(),
+                summary.name,
+            )
+
+        val payload = buildJsonObject {
+            put("id", detail.summary.id)
+            put("name", detail.summary.name)
+            put("title", detail.title)
+            put("rarity", detail.summary.rarity.stars)
+            put("element", detail.summary.element?.displayName ?: "无")
+            put("weapon_type", detail.summary.weaponType.displayName)
+            put("ascension_stat", detail.summary.specialPropName)
+            put(
+                "talents",
+                buildJsonArray {
+                    detail.talents.forEach { t ->
+                        add(
+                            buildJsonObject {
+                                put("name", t.name)
+                                put("type", t.type)
+                                put("description", GenshinTextFormatter.cleanDescription(t.description).take(260))
+                            },
+                        )
+                    }
+                },
+            )
+            put(
+                "constellations",
+                buildJsonArray {
+                    detail.constellations.forEach { c ->
+                        add(
+                            buildJsonObject {
+                                put("index", c.index)
+                                put("name", c.name)
+                                put("description", GenshinTextFormatter.cleanDescription(c.description).take(220))
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
+        return PtcHostToolOutcome(payload, "图鉴 ${detail.summary.name}")
+    }
+
+    private suspend fun wikiGetWeapon(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "name", "id")
+        val summary = findWikiWeapon(query)
+            ?: return PtcHostToolOutcome("""{"status":"not_found","query":"$query"}""", "未找到武器 $query")
+        val detail = wikiRepository.getWeaponDetail(summary.id).getOrNull()
+            ?: return PtcHostToolOutcome(
+                buildJsonObject {
+                    put("id", summary.id)
+                    put("name", summary.name)
+                    put("rarity", summary.rarity.stars)
+                    put("weapon_type", summary.weaponType.displayName)
+                    put("sub_stat", summary.specialPropName)
+                }.toString(),
+                summary.name,
+            )
+        val payload = buildJsonObject {
+            put("id", detail.summary.id)
+            put("name", detail.summary.name)
+            put("rarity", detail.summary.rarity.stars)
+            put("weapon_type", detail.summary.weaponType.displayName)
+            put("sub_stat", detail.summary.specialPropName)
+            put("affix_name", detail.affixName)
+            put(
+                "refinements",
+                buildJsonArray {
+                    detail.refinements.forEach { r ->
+                        add(
+                            buildJsonObject {
+                                put("level", r.level)
+                                put("description", GenshinTextFormatter.cleanDescription(r.description))
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
+        return PtcHostToolOutcome(payload, "图鉴 ${detail.summary.name}")
+    }
+
+    private suspend fun wikiGetArtifact(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "name", "id")
+        val art = wikiDao.observeArtifacts().first().map { it.toDomain() }.firstOrNull {
+            it.id.toString() == query ||
+                it.name.equals(query, ignoreCase = true) ||
+                GenshinTextFormatter.matchesSearch(query, it.name, it.route)
+        } ?: return PtcHostToolOutcome("""{"status":"not_found","query":"$query"}""", "未找到圣遗物")
+        val payload = buildJsonObject {
+            put("id", art.id)
+            put("name", art.name)
+            put("max_rarity", art.maxRarity.stars)
+            put("two_piece", GenshinTextFormatter.cleanDescription(art.twoPieceBonus))
+            put("four_piece", GenshinTextFormatter.cleanDescription(art.fourPieceBonus))
+        }.toString()
+        return PtcHostToolOutcome(payload, art.name)
+    }
+
+    private suspend fun wikiGetDailyDomains(args: JsonObject?): PtcHostToolOutcome {
+        val dayKey = parseDayOfWeek(args.str("day")) ?: currentGenshinServerDay()
+        val domains = wikiDao.observeDailyDomains(dayKey.name).first().map { it.toDomain() }
+        val mats = wikiDao.observeMaterials().first().map { it.toDomain() }.associateBy { it.id }
+        val payload = buildJsonObject {
+            put("day", dayKey.displayName)
+            put(
+                "domains",
+                buildJsonArray {
+                    domains.forEach { d ->
+                        add(
+                            buildJsonObject {
+                                put("city", d.cityName)
+                                put("name", d.name)
+                                put(
+                                    "materials",
+                                    buildJsonArray {
+                                        d.rewardMaterialIds.mapNotNull { mats[it]?.name }.distinct()
+                                            .forEach { add(JsonPrimitive(it)) }
+                                    },
+                                )
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
+        return PtcHostToolOutcome(payload, "${dayKey.displayName} ${domains.size} 秘境")
+    }
+
+    private suspend fun wikiGetEvents(): PtcHostToolOutcome {
+        val events = wikiRepository.fetchGameEvents(forceRefresh = false).getOrDefault(emptyList())
+        val payload = buildJsonObject {
+            put(
+                "events",
+                buildJsonArray {
+                    events.take(12).forEach { ev ->
+                        add(
+                            buildJsonObject {
+                                put("title", ev.subtitle.ifBlank { ev.title })
+                                put("is_wish_banner", ev.isWishBanner)
+                                put("start_time", ev.startTime)
+                                put("end_time", ev.endTime)
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
+        return PtcHostToolOutcome(payload, "活动 ${events.size} 条")
+    }
+
+    // ======================== Calculators ========================
+
+    private suspend fun calcCharacterStats(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "name", "id")
+        val level = (args.intOrNull("level") ?: 90).coerceIn(1, 90)
+        val ascended = args.bool("ascended", default = false)
+        val summary = findWikiCharacter(query)
+            ?: return PtcHostToolOutcome("""{"__ptc_error":"未找到角色: $query"}""", "角色不存在", isError = true)
+        val detail = wikiRepository.getCharacterDetail(summary.id).getOrNull()
+            ?: return PtcHostToolOutcome("""{"__ptc_error":"未能获取角色详情"}""", "详情失败", isError = true)
+        val curve = wikiRepository.getStatCurves("avatar")
+        val stats = GenshinStatCalculator.calculateCharacterStats(detail, level, ascended, curve)
+        val payload = buildJsonObject {
+            put("name", summary.name)
+            put("level", stats.level)
+            put("ascended", stats.ascended)
+            put("base_hp", round(stats.maxHp))
+            put("base_atk", round(stats.atk))
+            put("base_def", round(stats.def))
+            put("ascension_stat", stats.specialPropName)
+            put("ascension_value", GenshinStatCalculator.formatPropValue(stats.specialPropType, stats.specialPropValue))
+        }.toString()
+        return PtcHostToolOutcome(payload, "${summary.name} Lv.$level 面板")
+    }
+
+    private suspend fun calcWeaponStats(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "name", "id")
+        val level = (args.intOrNull("level") ?: 90).coerceIn(1, 90)
+        val ascended = args.bool("ascended", default = false)
+        val summary = findWikiWeapon(query)
+            ?: return PtcHostToolOutcome("""{"__ptc_error":"未找到武器: $query"}""", "武器不存在", isError = true)
+        val detail = wikiRepository.getWeaponDetail(summary.id).getOrNull()
+            ?: return PtcHostToolOutcome("""{"__ptc_error":"未能获取武器详情"}""", "详情失败", isError = true)
+        val curve = wikiRepository.getStatCurves("weapon")
+        val stats = GenshinStatCalculator.calculateWeaponStats(detail, level, ascended, curve)
+        val payload = buildJsonObject {
+            put("name", summary.name)
+            put("level", stats.level)
+            put("base_atk", round(stats.baseAtk))
+            put("sub_stat", stats.subStatName)
+            put("sub_value", GenshinStatCalculator.formatPropValue(stats.subStatType, stats.subStatValue))
+        }.toString()
+        return PtcHostToolOutcome(payload, "${summary.name} Lv.$level 面板")
+    }
+
+    private suspend fun calcBuildMaterials(args: JsonObject?): PtcHostToolOutcome {
+        val type = args.str("type").lowercase().ifBlank { "character" }
+        val query = args.str("query", "name", "id")
+        val fromLv = (args.intOrNull("from_level", "fromLevel") ?: 1).coerceIn(1, 90)
+        val toLv = (args.intOrNull("to_level", "toLevel") ?: 90).coerceIn(fromLv, 90)
+        val allMaterials = wikiDao.observeMaterials().first().map { it.toDomain() }.associateBy { it.id }
+
+        val reqs = if (type == "weapon") {
+            val w = findWikiWeapon(query)
+                ?: return PtcHostToolOutcome("""{"__ptc_error":"未找到武器: $query"}""", "武器不存在", isError = true)
+            val detail = wikiRepository.getWeaponDetail(w.id).getOrNull()
+                ?: return PtcHostToolOutcome("""{"__ptc_error":"武器详情获取失败"}""", "详情失败", isError = true)
+            BuildPlanCalculator.calculateWeaponRequirements(detail, fromLv, toLv, allMaterials)
+        } else {
+            val c = findWikiCharacter(query)
+                ?: return PtcHostToolOutcome("""{"__ptc_error":"未找到角色: $query"}""", "角色不存在", isError = true)
+            val detail = wikiRepository.getCharacterDetail(c.id).getOrNull()
+                ?: return PtcHostToolOutcome("""{"__ptc_error":"角色详情获取失败"}""", "详情失败", isError = true)
+            BuildPlanCalculator.calculateCharacterRequirements(
+                detail = detail,
+                fromLevel = fromLv,
+                toLevel = toLv,
+                fromNormal = (args.intOrNull("from_normal", "fromNormal") ?: 1).coerceIn(1, 10),
+                toNormal = (args.intOrNull("to_normal", "toNormal") ?: 1).coerceIn(1, 10),
+                fromSkill = (args.intOrNull("from_skill", "fromSkill") ?: 1).coerceIn(1, 10),
+                toSkill = (args.intOrNull("to_skill", "toSkill") ?: 9).coerceIn(1, 10),
+                fromBurst = (args.intOrNull("from_burst", "fromBurst") ?: 1).coerceIn(1, 10),
+                toBurst = (args.intOrNull("to_burst", "toBurst") ?: 9).coerceIn(1, 10),
+                materials = allMaterials,
+            )
+        }
+
+        val payload = buildJsonObject {
+            put("query", query)
+            put("from_level", fromLv)
+            put("to_level", toLv)
+            put(
+                "materials",
+                buildJsonArray {
+                    reqs.forEach { m ->
+                        add(
+                            buildJsonObject {
+                                put("name", m.name)
+                                put("count", m.count)
+                                put("category", m.category)
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
+        return PtcHostToolOutcome(payload, "共 ${reqs.size} 种材料")
+    }
+
+    // ======================== Chronicle & Gacha ========================
+
+    private suspend fun chronicleGetOverview(): PtcHostToolOutcome {
+        val acc = accountDao.getActiveAccount()?.toDomain()
+            ?: return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录")
+        val chronicle = playerCacheDao.getBattleChronicle(acc.activeGameUid)?.toDomain()
+            ?: return PtcHostToolOutcome("""{"status":"empty"}""", "未同步战绩")
+        val payload = buildJsonObject {
+            put("active_days", chronicle.activeDayNumber)
+            put("achievements", chronicle.achievementNumber)
+            put("avatar_count", chronicle.avatarNumber)
+            put("spiral_abyss", chronicle.spiralAbyssLabel)
+            put("role_combat", chronicle.roleCombatSummary)
+        }.toString()
+        return PtcHostToolOutcome(payload, chronicle.spiralAbyssLabel.ifBlank { "战绩概览" })
+    }
+
+    private suspend fun chronicleGetAbyss(args: JsonObject?): PtcHostToolOutcome {
+        val schedule = args.str("schedule").lowercase()
+        val acc = accountDao.getActiveAccount()?.toDomain()
+            ?: return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录")
+        val chronicle = playerCacheDao.getBattleChronicle(acc.activeGameUid)?.toDomain()
+            ?: return PtcHostToolOutcome("""{"status":"empty"}""", "未同步战绩")
+        val abyss = if (schedule == "previous") chronicle.previousAbyss else chronicle.currentAbyss
+        if (abyss == null) {
+            return PtcHostToolOutcome("""{"status":"empty"}""", "暂无深渊数据")
+        }
+        val payload = buildJsonObject {
+            put("schedule", if (schedule == "previous") "previous" else "current")
+            put("max_floor", abyss.maxFloor)
+            put("total_star", abyss.totalStar)
+            put("total_battles", abyss.totalBattleTimes)
+            put(
+                "floors",
+                buildJsonArray {
+                    abyss.floors.forEach { f ->
+                        add(
+                            buildJsonObject {
+                                put("floor", f.index)
+                                put("star", f.star)
+                                put("max_star", f.maxStar)
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
+        return PtcHostToolOutcome(payload, "深渊 ${abyss.maxFloor} (${abyss.totalStar}★)")
+    }
+
+    private suspend fun gachaGetStats(args: JsonObject?): PtcHostToolOutcome {
+        val requestedUid = args.str("uid")
+        val uid = requestedUid.ifBlank {
+            accountDao.getActiveAccount()?.activeGameUid
+                ?: gachaDao.observeTrackedUids().first().firstOrNull().orEmpty()
+        }
+        if (uid.isBlank()) {
+            return PtcHostToolOutcome("""{"status":"empty"}""", "暂无抽卡记录")
+        }
+        val records = gachaDao.getRecords(uid).map { it.toDomain() }
+        if (records.isEmpty()) {
+            return PtcHostToolOutcome("""{"status":"empty","uid":"$uid"}""", "暂无抽卡记录")
+        }
+        val summary = UigfGachaParser.analyze(uid, records)
+        val payload = buildJsonObject {
+            put("uid", summary.uid)
+            put("total_pulls", summary.totalPulls)
+            put("total_five_stars", summary.totalFiveStars)
+            put(
+                "pools",
+                buildJsonArray {
+                    summary.pools.forEach { pool ->
+                        add(
+                            buildJsonObject {
+                                put("pool", pool.pool.displayName)
+                                put("total_pulls", pool.totalPulls)
+                                put("current_pity", pool.currentFiveStarPity)
+                                put("hard_pity", pool.pool.hardPity)
+                                put("five_star_count", pool.fiveStarCount)
+                                put("avg_five_star_pity", round(pool.averageFiveStarPity * 10.0) / 10.0)
+                                pool.fiftyFiftyWinRate?.let { put("fifty_fifty_win_rate_pct", round(it * 1000.0) / 10.0) }
+                                put(
+                                    "recent_five_stars",
+                                    buildJsonArray {
+                                        pool.fiveStarHistory.take(8).forEach { h ->
+                                            add(
+                                                buildJsonObject {
+                                                    put("name", h.record.name)
+                                                    put("pity", h.pityUsed)
+                                                    put("is_standard_loss", h.isStandardLoss)
+                                                },
+                                            )
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
+        return PtcHostToolOutcome(payload, "抽卡 ${summary.totalPulls} 抽")
+    }
+
+    // ======================== Plans & Saved Teams (Read + Guarded Write) ========================
+
+    private suspend fun planList(): PtcHostToolOutcome {
+        val plans = buildPlanDao.observePlans().first().map { it.toDomain() }
+        val aggregated = BuildPlanCalculator.aggregatePlans(plans)
+        val payload = buildJsonObject {
+            put(
+                "plans",
+                buildJsonArray {
+                    plans.forEach { p ->
+                        add(
+                            buildJsonObject {
+                                put("type", p.targetType.name)
+                                put("name", p.targetName)
+                                put("level", "${p.currentLevel}->${p.targetLevel}")
+                                if (p.targetType == BuildPlanTargetType.CHARACTER) {
+                                    put(
+                                        "talents",
+                                        "${p.currentNormalLevel}/${p.currentSkillLevel}/${p.currentBurstLevel}->${p.targetNormalLevel}/${p.targetSkillLevel}/${p.targetBurstLevel}",
+                                    )
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+            put(
+                "top_materials",
+                buildJsonArray {
+                    aggregated.take(20).forEach { m ->
+                        add(buildJsonObject { put("name", m.name); put("count", m.count) })
+                    }
+                },
+            )
+        }.toString()
+        return PtcHostToolOutcome(payload, "共 ${plans.size} 项计划")
+    }
+
+    private suspend fun planAddCharacter(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "name", "id")
+        val summary = findWikiCharacter(query)
+            ?: return PtcHostToolOutcome("""{"__ptc_error":"未找到角色: $query"}""", "未找到角色", isWrite = true, isError = true)
+        val detail = wikiRepository.getCharacterDetail(summary.id).getOrNull()
+            ?: return PtcHostToolOutcome("""{"__ptc_error":"未能获取角色详情"}""", "详情失败", isWrite = true, isError = true)
+
+        val fromLv = (args.intOrNull("from_level", "fromLevel") ?: 1).coerceIn(1, 90)
+        val toLv = (args.intOrNull("to_level", "toLevel") ?: 90).coerceIn(fromLv, 90)
+        val fromN = (args.intOrNull("from_normal", "fromNormal") ?: 1).coerceIn(1, 10)
+        val toN = (args.intOrNull("to_normal", "toNormal") ?: fromN).coerceIn(fromN, 10)
+        val fromE = (args.intOrNull("from_skill", "fromSkill") ?: 1).coerceIn(1, 10)
+        val toE = (args.intOrNull("to_skill", "toSkill") ?: maxOf(fromE, 9)).coerceIn(fromE, 10)
+        val fromQ = (args.intOrNull("from_burst", "fromBurst") ?: 1).coerceIn(1, 10)
+        val toQ = (args.intOrNull("to_burst", "toBurst") ?: maxOf(fromQ, 9)).coerceIn(fromQ, 10)
+
+        val allMaterials = wikiDao.observeMaterials().first().map { it.toDomain() }.associateBy { it.id }
+        val reqs = BuildPlanCalculator.calculateCharacterRequirements(
+            detail = detail,
+            fromLevel = fromLv,
+            toLevel = toLv,
+            fromNormal = fromN,
+            toNormal = toN,
+            fromSkill = fromE,
+            toSkill = toE,
+            fromBurst = fromQ,
+            toBurst = toQ,
+            materials = allMaterials,
+        )
+        val existing = buildPlanDao.findByTarget(BuildPlanTargetType.CHARACTER.name, summary.id)
+        val plan = BuildPlan(
+            id = existing?.id ?: 0L,
+            targetType = BuildPlanTargetType.CHARACTER,
+            targetId = summary.id,
+            targetName = summary.name,
+            targetIcon = summary.icon,
+            rarity = summary.rarity,
+            element = summary.element,
+            currentLevel = fromLv,
+            targetLevel = toLv,
+            currentNormalLevel = fromN,
+            targetNormalLevel = toN,
+            currentSkillLevel = fromE,
+            targetSkillLevel = toE,
+            currentBurstLevel = fromQ,
+            targetBurstLevel = toQ,
+            requirements = reqs,
+            updatedAtMillis = System.currentTimeMillis(),
+        )
+        buildPlanRepository.upsertPlan(plan)
+        val payload = buildJsonObject {
+            put("written", true)
+            put("name", summary.name)
+            put("level", "$fromLv->$toLv")
+            put("talents", "$fromN/$fromE/$fromQ->$toN/$toE/$toQ")
+            put("material_types", reqs.size)
+        }.toString()
+        return PtcHostToolOutcome(payload, "已写入养成计划：${summary.name}", isWrite = true)
+    }
+
+    private suspend fun planAddWeapon(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "name", "id")
+        val summary = findWikiWeapon(query)
+            ?: return PtcHostToolOutcome("""{"__ptc_error":"未找到武器: $query"}""", "未找到武器", isWrite = true, isError = true)
+        val detail = wikiRepository.getWeaponDetail(summary.id).getOrNull()
+            ?: return PtcHostToolOutcome("""{"__ptc_error":"未能获取武器详情"}""", "详情失败", isWrite = true, isError = true)
+
+        val fromLv = (args.intOrNull("from_level", "fromLevel") ?: 1).coerceIn(1, 90)
+        val toLv = (args.intOrNull("to_level", "toLevel") ?: 90).coerceIn(fromLv, 90)
+        val allMaterials = wikiDao.observeMaterials().first().map { it.toDomain() }.associateBy { it.id }
+        val reqs = BuildPlanCalculator.calculateWeaponRequirements(detail, fromLv, toLv, allMaterials)
+        val existing = buildPlanDao.findByTarget(BuildPlanTargetType.WEAPON.name, summary.id.toString())
+        val plan = BuildPlan(
+            id = existing?.id ?: 0L,
+            targetType = BuildPlanTargetType.WEAPON,
+            targetId = summary.id.toString(),
+            targetName = summary.name,
+            targetIcon = summary.icon,
+            rarity = summary.rarity,
+            element = null,
+            currentLevel = fromLv,
+            targetLevel = toLv,
+            requirements = reqs,
+            updatedAtMillis = System.currentTimeMillis(),
+        )
+        buildPlanRepository.upsertPlan(plan)
+        val payload = buildJsonObject {
+            put("written", true)
+            put("name", summary.name)
+            put("level", "$fromLv->$toLv")
+            put("material_types", reqs.size)
+        }.toString()
+        return PtcHostToolOutcome(payload, "已写入武器养成：${summary.name}", isWrite = true)
+    }
+
+    private suspend fun teamListSaved(): PtcHostToolOutcome {
+        val teams = aiDao.observeSavedTeams().first().map { it.toDomain() }
+        val payload = buildJsonObject {
+            put(
+                "teams",
+                buildJsonArray {
+                    teams.forEach { t ->
+                        add(
+                            buildJsonObject {
+                                put("title", t.title)
+                                put("subtitle", t.subtitle)
+                                put("members", buildJsonArray { t.members.forEach { add(JsonPrimitive(it.name)) } })
+                                put("rotation", t.rotation)
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
+        return PtcHostToolOutcome(payload, "已收藏 ${teams.size} 支队伍")
+    }
+
+    private suspend fun teamSave(args: JsonObject?): PtcHostToolOutcome {
+        val title = args.str("title").ifBlank { "推荐配队" }
+        val subtitle = args.str("subtitle")
+        val rotation = args.str("rotation")
+        val substitutes = args.str("substitutes")
+        val wikiChars = wikiDao.observeCharacters().first().map { it.toDomain() }
+        val membersArr = args?.get("members") as? JsonArray ?: JsonArray(emptyList())
+        val members = membersArr.take(4).mapNotNull { el ->
+            when (el) {
+                is JsonPrimitive -> {
+                    val n = el.contentOrNull?.trim().orEmpty()
+                    if (n.isEmpty()) return@mapNotNull null
+                    val matched = wikiChars.firstOrNull {
+                        it.name.equals(n, ignoreCase = true) || GenshinTextFormatter.matchesSearch(n, it.name, it.route)
+                    }
+                    AiTeamMemberSuggestion(
+                        name = matched?.name ?: n,
+                        element = matched?.element,
+                        rarity = matched?.rarity ?: Rarity.FIVE,
+                        icon = matched?.icon.orEmpty(),
+                        verifiedCharacterId = matched?.id,
+                        isVerified = matched != null,
+                    )
+                }
+                is JsonObject -> {
+                    val n = el.str("name")
+                    if (n.isEmpty()) return@mapNotNull null
+                    val matched = wikiChars.firstOrNull {
+                        it.name.equals(n, ignoreCase = true) || GenshinTextFormatter.matchesSearch(n, it.name, it.route)
+                    }
+                    AiTeamMemberSuggestion(
+                        name = matched?.name ?: n,
+                        roleLabel = el.str("role", "roleLabel"),
+                        weaponName = el.str("weapon", "weaponName"),
+                        artifactSet = el.str("artifact", "artifactSet"),
+                        element = matched?.element,
+                        rarity = matched?.rarity ?: Rarity.FIVE,
+                        icon = matched?.icon.orEmpty(),
+                        verifiedCharacterId = matched?.id,
+                        isVerified = matched != null,
+                    )
+                }
+                else -> null
+            }
+        }
+        if (members.isEmpty()) {
+            return PtcHostToolOutcome("""{"__ptc_error":"配队成员不能为空"}""", "保存失败", isWrite = true, isError = true)
+        }
+        val tags = (args?.get("tags") as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            .orEmpty()
+        val plan = SavedTeamPlan(
+            title = title,
+            subtitle = subtitle,
+            members = members,
+            rotation = rotation,
+            substitutes = substitutes,
+            tags = tags,
+            createdAtMillis = System.currentTimeMillis(),
+        )
+        val id = aiDao.insertSavedTeam(plan.toEntity())
+        val payload = buildJsonObject {
+            put("written", true)
+            put("id", id)
+            put("title", title)
+            put("members", buildJsonArray { members.forEach { add(JsonPrimitive(it.name)) } })
+        }.toString()
+        return PtcHostToolOutcome(payload, "已收藏配队：$title", isWrite = true)
+    }
+
+    // ======================== Lookup & Parsing Helpers ========================
+
+    private suspend fun findWikiCharacter(query: String) =
+        wikiDao.observeCharacters().first().map { it.toDomain() }.firstOrNull {
+            it.id == query || it.name.equals(query, ignoreCase = true) ||
+                GenshinTextFormatter.matchesSearch(query, it.name, it.route)
+        }
+
+    private suspend fun findWikiWeapon(query: String) =
+        wikiDao.observeWeapons().first().map { it.toDomain() }.firstOrNull {
+            it.id.toString() == query || it.name.equals(query, ignoreCase = true) ||
+                GenshinTextFormatter.matchesSearch(query, it.name, it.route)
+        }
+
+    private fun parseElement(raw: String): ElementType? = when (raw.lowercase()) {
+        "pyro", "fire", "火" -> ElementType.PYRO
+        "hydro", "water", "水" -> ElementType.HYDRO
+        "anemo", "wind", "风" -> ElementType.ANEMO
+        "electro", "electric", "雷" -> ElementType.ELECTRO
+        "dendro", "grass", "草" -> ElementType.DENDRO
+        "cryo", "ice", "冰" -> ElementType.CRYO
+        "geo", "rock", "岩" -> ElementType.GEO
+        else -> null
+    }
+
+    private fun parseDayOfWeek(raw: String): DayOfWeekKey? = when (raw.lowercase()) {
+        "monday", "mon", "周一", "星期一", "1" -> DayOfWeekKey.MONDAY
+        "tuesday", "tue", "周二", "星期二", "2" -> DayOfWeekKey.TUESDAY
+        "wednesday", "wed", "周三", "星期三", "3" -> DayOfWeekKey.WEDNESDAY
+        "thursday", "thu", "周四", "星期四", "4" -> DayOfWeekKey.THURSDAY
+        "friday", "fri", "周五", "星期五", "5" -> DayOfWeekKey.FRIDAY
+        "saturday", "sat", "周六", "星期六", "6" -> DayOfWeekKey.SATURDAY
+        "sunday", "sun", "周日", "星期日", "7" -> DayOfWeekKey.SUNDAY
+        else -> null
+    }
+
+    private fun currentGenshinServerDay(): DayOfWeekKey {
+        val serverTime = ZonedDateTime.now(ZoneId.of("Asia/Shanghai")).minusHours(4)
+        return when (serverTime.dayOfWeek) {
+            DayOfWeek.MONDAY -> DayOfWeekKey.MONDAY
+            DayOfWeek.TUESDAY -> DayOfWeekKey.TUESDAY
+            DayOfWeek.WEDNESDAY -> DayOfWeekKey.WEDNESDAY
+            DayOfWeek.THURSDAY -> DayOfWeekKey.THURSDAY
+            DayOfWeek.FRIDAY -> DayOfWeekKey.FRIDAY
+            DayOfWeek.SATURDAY -> DayOfWeekKey.SATURDAY
+            DayOfWeek.SUNDAY -> DayOfWeekKey.SUNDAY
+        }
+    }
+
+    private fun JsonObject?.str(vararg keys: String): String =
+        keys.firstNotNullOfOrNull { (this?.get(it) as? JsonPrimitive)?.contentOrNull }?.trim() ?: ""
+
+    private fun JsonObject?.intOrNull(vararg keys: String): Int? =
+        keys.firstNotNullOfOrNull { (this?.get(it) as? JsonPrimitive)?.intOrNull }
+
+    private fun JsonObject?.bool(key: String, default: Boolean = false): Boolean =
+        (this?.get(key) as? JsonPrimitive)?.booleanOrNull ?: default
+}

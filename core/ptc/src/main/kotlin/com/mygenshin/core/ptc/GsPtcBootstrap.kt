@@ -1,0 +1,78 @@
+package com.mygenshin.core.ptc
+
+/**
+ * Injected read/write Genshin SDK (`gs.*`) and `console.log` bridge for QuickJS-NG PTC sandbox.
+ *
+ * Every `gs.*` method invokes the native Kotlin host synchronously on the sandbox worker thread
+ * and returns plain JS objects/arrays; in JavaScript `await gs.box.list()` and `gs.box.list()`
+ * BOTH work cleanly.
+ */
+object GsPtcBootstrap {
+    val SOURCE: String = """
+        const __formatArg = (v) => {
+          if (typeof v === 'string') return v;
+          try { return JSON.stringify(v); } catch (_) { return String(v); }
+        };
+        globalThis.console = Object.freeze({
+          log: (...args) => __gs_host_log(args.map(__formatArg).join(' ')),
+          info: (...args) => __gs_host_log(args.map(__formatArg).join(' ')),
+          warn: (...args) => __gs_host_log('[WARN] ' + args.map(__formatArg).join(' ')),
+          error: (...args) => __gs_host_log('[ERROR] ' + args.map(__formatArg).join(' ')),
+        });
+        globalThis.print = (...args) => console.log(...args);
+
+        function __call(toolName, args) {
+          const raw = __gs_host_call(toolName, JSON.stringify(args === undefined ? {} : args));
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.__ptc_error) {
+            throw new Error(parsed.__ptc_error);
+          }
+          return parsed;
+        }
+
+        globalThis.gs = Object.freeze({
+          account: Object.freeze({
+            getActive: () => __call('account.getActive', {}),
+            getDailyNote: () => __call('account.getDailyNote', {}),
+          }),
+          box: Object.freeze({
+            list: (filter) => __call('box.list', filter || {}),
+            getCharacter: (nameOrId) => __call('box.getCharacter', { query: nameOrId }),
+            getEnkaShowcase: (uid) => __call('box.getEnkaShowcase', uid ? { uid } : {}),
+          }),
+          wiki: Object.freeze({
+            search: (query, category) => __call('wiki.search', { query, category: category || '' }),
+            getCharacter: (nameOrId) => __call('wiki.getCharacter', { query: nameOrId }),
+            getWeapon: (nameOrId) => __call('wiki.getWeapon', { query: nameOrId }),
+            getArtifact: (nameOrId) => __call('wiki.getArtifact', { query: nameOrId }),
+            getDailyDomains: (day) => __call('wiki.getDailyDomains', day ? { day } : {}),
+            getEvents: () => __call('wiki.getEvents', {}),
+          }),
+          calc: Object.freeze({
+            characterStats: (nameOrId, level, ascended) =>
+              __call('calc.characterStats', { query: nameOrId, level: level ?? 90, ascended: !!ascended }),
+            weaponStats: (nameOrId, level, ascended) =>
+              __call('calc.weaponStats', { query: nameOrId, level: level ?? 90, ascended: !!ascended }),
+            buildMaterials: (params) => __call('calc.buildMaterials', params || {}),
+            artifactCritValue: (artifacts) => __call('calc.artifactCritValue', { artifacts: artifacts || [] }),
+            damageExpectation: (params) => __call('calc.damageExpectation', params || {}),
+          }),
+          chronicle: Object.freeze({
+            getOverview: () => __call('chronicle.getOverview', {}),
+            getAbyss: (schedule) => __call('chronicle.getAbyss', { schedule: schedule || 'current' }),
+          }),
+          plan: Object.freeze({
+            list: () => __call('plan.list', {}),
+            addCharacterPlan: (params) => __call('plan.addCharacterPlan', params || {}),
+            addWeaponPlan: (params) => __call('plan.addWeaponPlan', params || {}),
+          }),
+          gacha: Object.freeze({
+            getStats: (uid) => __call('gacha.getStats', uid ? { uid } : {}),
+          }),
+          team: Object.freeze({
+            listSaved: () => __call('team.listSaved', {}),
+            save: (plan) => __call('team.save', plan || {}),
+          }),
+        });
+    """.trimIndent()
+}
