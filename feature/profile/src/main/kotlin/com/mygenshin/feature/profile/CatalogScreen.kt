@@ -2,6 +2,7 @@ package com.mygenshin.feature.profile
 
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,7 +43,12 @@ import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsResinStateOf
+import com.mygenshin.core.genui.action.GenUiActionDispatcher
+import com.mygenshin.core.genui.renderer.GenUiSurfaceHost
+import com.mygenshin.core.genui.showcase.GenUiShowcasePresets
 import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.GenUiActionOutcome
+import com.mygenshin.core.model.GenUiClientAction
 import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsAvatar
@@ -63,6 +72,8 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ThemeModeOptions = listOf("跟随系统", "浅色", "深色")
@@ -191,6 +202,8 @@ fun CatalogScreen(
             item(key = "blur") { BlurDemoCard() }
             item(key = "typography_header") { GsSectionHeader(title = "排版") }
             item(key = "typography") { TypographyCard() }
+            item(key = "genui_header") { GsSectionHeader(title = "生成式 UI 引擎 (L1–L4)") }
+            item(key = "genui_showcase") { GenUiShowcaseSection() }
         }
 
         OverlayBottomSheet(
@@ -644,6 +657,76 @@ private fun TypographyCard() {
             )
         }
     }
+}
+
+/**
+ * Phase G5A interactive showcase section: lets the user switch between all six L1–L4 presets
+ * and exercise live controls, QuickJS reactive compute, Canvas tooltips/panZoom, write
+ * confirmation dialogs, and the isolated L4 artifact sheet directly inside Catalog.
+ */
+@Composable
+private fun GenUiShowcaseSection() {
+    val presets = remember { GenUiShowcasePresets.all() }
+    val wikiIndex = remember { GenUiShowcasePresets.sampleWikiIndex() }
+    var selectedIndex by remember { mutableIntStateOf(0) }
+    val safeIndex = selectedIndex.coerceIn(0, presets.lastIndex)
+    val selected = presets[safeIndex]
+    val colorScheme = MiuixTheme.colorScheme
+    val shapes = GsTheme.shapes
+    val spacing = GsTheme.spacing
+
+    GsCard {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                presets.forEachIndexed { index, preset ->
+                    val active = index == safeIndex
+                    Text(
+                        text = preset.label,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = if (active) colorScheme.onPrimary else colorScheme.onSurface,
+                        modifier = Modifier
+                            .squircleClip(shapes.chip)
+                            .squircleBackground(
+                                if (active) colorScheme.primary else colorScheme.surfaceContainerHigh,
+                                shapes.chip,
+                            )
+                            .clickable { selectedIndex = index }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+            Text(
+                text = "${selected.tierLabel} · ${selected.label}",
+                style = MiuixTheme.textStyles.footnote1,
+                color = colorScheme.primary,
+            )
+            GenUiSurfaceHost(
+                surface = selected.surface,
+                wikiIndex = wikiIndex,
+                actionDispatcher = CatalogShowcaseActionDispatcher,
+            )
+        }
+    }
+}
+
+private object CatalogShowcaseActionDispatcher : GenUiActionDispatcher {
+    override suspend fun dispatchVerified(
+        action: GenUiClientAction,
+        confirmedByUser: Boolean,
+    ): GenUiActionOutcome = GenUiActionOutcome(
+        ok = true,
+        message = if (confirmedByUser) {
+            "Catalog 演练：已确认执行 ${action.name}"
+        } else {
+            "Catalog 演练：已记录 ${action.name}"
+        },
+    )
 }
 
 @Preview(name = "Catalog Light", showBackground = true)
