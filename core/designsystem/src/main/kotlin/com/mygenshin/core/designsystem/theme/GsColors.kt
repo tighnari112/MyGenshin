@@ -42,6 +42,20 @@ fun gsResinStateOf(current: Int, max: Int): GsResinState {
 }
 
 @Immutable
+data class GsSyntaxColors(
+    val keyword: Color,
+    val string: Color,
+    val number: Color,
+    val comment: Color,
+    val boolean: Color,
+    val typeName: Color,
+    val jsonKey: Color,
+    val nullToken: Color,
+    val markBackground: Color,
+    val inlineCodeBackground: Color,
+)
+
+@Immutable
 data class GsColors(
     val pyro: GsElementColors,
     val hydro: GsElementColors,
@@ -61,6 +75,7 @@ data class GsColors(
     val onRarity: Color,
     val avatarScrim: Color,
     val skillIconContainer: Color,
+    val syntax: GsSyntaxColors,
 ) {
     fun element(type: ElementType): GsElementColors = when (type) {
         ElementType.PYRO -> pyro
@@ -133,6 +148,18 @@ val LightGsColors: GsColors = GsColors(
     onRarity = Color(0xFFFFFFFF),
     avatarScrim = Color(0x66000000),
     skillIconContainer = Color(0xFF333B4A),
+    syntax = GsSyntaxColors(
+        keyword = Color(0xFF7C3AED),
+        string = Color(0xFF15803D),
+        number = Color(0xFFC2410C),
+        comment = Color(0xFF6B7280),
+        boolean = Color(0xFF0369A1),
+        typeName = Color(0xFF0F766E),
+        jsonKey = Color(0xFF1D4ED8),
+        nullToken = Color(0xFF9333EA),
+        markBackground = Color(0x33F59E0B),
+        inlineCodeBackground = Color(0x14000000),
+    ),
 )
 
 val DarkGsColors: GsColors = GsColors(
@@ -182,4 +209,16 @@ val DarkGsColors: GsColors = GsColors(
     onRarity = Color(0xFFFFFFFF),
     avatarScrim = Color(0x66000000),
     skillIconContainer = Color(0xFF2B313E),
+    syntax = GsSyntaxColors(
+        keyword = Color(0xFFC084FC),
+        string = Color(0xFF86EFAC),
+        number = Color(0xFFFDBA74),
+        comment = Color(0xFF9CA3AF),
+        boolean = Color(0xFF7DD3FC),
+        typeName = Color(0xFF5EEAD4),
+        jsonKey = Color(0xFF93C5FD),
+        nullToken = Color(0xFFD8B4FE),
+        markBackground = Color(0x40F59E0B),
+        inlineCodeBackground = Color(0x22FFFFFF),
+    ),
 )

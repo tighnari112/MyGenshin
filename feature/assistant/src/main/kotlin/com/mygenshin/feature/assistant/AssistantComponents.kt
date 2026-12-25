@@ -66,6 +66,7 @@ import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.gsBottomSheetSurface
+import com.mygenshin.feature.assistant.rich.RichMarkdownContent
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -296,6 +297,7 @@ internal fun AssistantMessageCard(
         if (segments.isNotEmpty()) {
             AssistantSegments(
                 segments = segments,
+                isStreaming = false,
                 savedTeamKeys = savedTeamKeys,
                 onSaveTeam = onSaveTeam,
                 onOpenCharacterDetail = onOpenCharacterDetail,
@@ -417,6 +419,7 @@ internal fun StreamingMessageCard(
         } else {
             AssistantSegments(
                 segments = segments,
+                isStreaming = true,
                 savedTeamKeys = savedTeamKeys,
                 onSaveTeam = onSaveTeam,
                 onOpenCharacterDetail = onOpenCharacterDetail,
@@ -441,6 +444,7 @@ internal fun StreamingMessageCard(
 @Composable
 private fun AssistantSegments(
     segments: List<AiMessageSegment>,
+    isStreaming: Boolean,
     savedTeamKeys: Set<String>,
     onSaveTeam: (AiTeamSuggestion) -> Unit,
     onOpenCharacterDetail: (String) -> Unit,
@@ -452,17 +456,11 @@ private fun AssistantSegments(
         segments.forEach { segment ->
             when (segment) {
                 is AiMessageSegment.Text -> {
-                    val cleaned = remember(segment.markdown) {
-                        cleanAssistantMarkdown(segment.markdown)
-                    }
-                    if (cleaned.isNotBlank()) {
-                        SelectionContainer {
-                            Text(
-                                text = cleaned,
-                                style = chatBodyTextStyle(),
-                                color = MiuixTheme.colorScheme.onSurface,
-                            )
-                        }
+                    if (segment.markdown.isNotBlank()) {
+                        RichMarkdownContent(
+                            markdown = segment.markdown,
+                            isStreaming = isStreaming,
+                        )
                     }
                 }
 

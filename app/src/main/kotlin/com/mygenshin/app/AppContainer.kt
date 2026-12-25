@@ -12,6 +12,7 @@ import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.crossfade
+import coil3.svg.SvgDecoder
 import com.mygenshin.app.data.AiChatRepositoryImpl
 import com.mygenshin.app.data.AiConfigRepositoryImpl
 import com.mygenshin.app.data.EnkaRepositoryImpl
@@ -245,6 +246,7 @@ class MyGenshinApplication : Application(), SingletonImageLoader.Factory {
         return ImageLoader.Builder(context)
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }))
+                add(SvgDecoder.Factory())
             }
             .memoryCache {
                 MemoryCache.Builder()
