@@ -62,30 +62,44 @@ class BwikiApiClient(
         val cleanQuery = query.trim()
         if (cleanQuery.isEmpty()) return@withContext emptyList()
         val maxResults = limit.coerceIn(1, 12)
-        val candidates = buildSearchFallbackQueries(cleanQuery)
-        val mergedByTitle = LinkedHashMap<String, BwikiSearchHit>()
-        for (q in candidates) {
-            val batch = runCatching { executeSingleSearch(q, maxResults) }.getOrDefault(emptyList())
-            for (hit in batch) {
-                mergedByTitle.putIfAbsent(hit.title, hit)
-            }
-            // Stop early once primary exact query already produced strong hits AND query had no multi-term split
-            if (q == cleanQuery && mergedByTitle.size >= maxResults && candidates.size == 1) break
-            if (mergedByTitle.size >= maxResults * 2) break
-        }
-        val coreTerms = candidates.drop(1).ifEmpty { listOf(cleanQuery) }
-        mergedByTitle.values
+        val primaryHits = runCatching { executeSingleSearch(cleanQuery, maxResults) }.getOrDefault(emptyList())
+        val ordered = LinkedHashMap<String, BwikiSearchHit>()
+        // Always prioritize exact-query MediaWiki relevance order; exact/substring title hits rise first
+        primaryHits
             .sortedByDescending { hit ->
-                var score = 0
-                if (hit.title.equals(cleanQuery, ignoreCase = true)) score += 100
-                if (hit.title.contains(cleanQuery, ignoreCase = true)) score += 50
-                coreTerms.forEach { t ->
-                    if (hit.title.contains(t, ignoreCase = true)) score += 25
+                when {
+                    hit.title.equals(cleanQuery, ignoreCase = true) -> 2
+                    hit.title.contains(cleanQuery, ignoreCase = true) -> 1
+                    else -> 0
                 }
-                if (hit.title.startsWith("教程：") || hit.title == "元素反应" || hit.title == "伤害乘区论") score += 10
-                score
             }
-            .take(maxResults)
+            .forEach { ordered.putIfAbsent(it.title, it) }
+
+        // Only invoke degraded fallback queries when the primary exact query had sparse hits (< 3)
+        if (ordered.size < 3) {
+            val fallbacks = buildSearchFallbackQueries(cleanQuery).drop(1)
+            val fallbackPool = LinkedHashMap<String, BwikiSearchHit>()
+            for (q in fallbacks) {
+                val batch = runCatching { executeSingleSearch(q, maxResults) }.getOrDefault(emptyList())
+                batch.forEach { hit ->
+                    if (!ordered.containsKey(hit.title)) {
+                        fallbackPool.putIfAbsent(hit.title, hit)
+                    }
+                }
+                if (ordered.size + fallbackPool.size >= maxResults * 2) break
+            }
+            fallbackPool.values
+                .sortedByDescending { hit ->
+                    var score = 0
+                    fallbacks.forEach { t ->
+                        if (hit.title.equals(t, ignoreCase = true)) score += 40
+                        else if (hit.title.contains(t, ignoreCase = true)) score += 20
+                    }
+                    score
+                }
+                .forEach { ordered.putIfAbsent(it.title, it) }
+        }
+        ordered.values.take(maxResults)
     }
 
     private fun executeSingleSearch(query: String, limit: Int): List<BwikiSearchHit> {
@@ -250,12 +264,12 @@ class BwikiApiClient(
         private val HEADING_LINE_REGEX = Regex("""^(={2,5})\s*(.+?)\s*\1\s*$""")
         private val SEARCH_SPLIT_REGEX = Regex("""[\s,，、/+|]+""")
         private val GENERIC_SEARCH_SUFFIXES = listOf("反应规则", "伤害公式", "反应公式", "计算公式", "反应", "公式", "机制", "规则", "教程", "系数", "倍率", "效果", "词条", "定义")
-        private val GENERIC_STOP_TOKENS = setOf("反应", "公式", "机制", "规则", "教程", "系数", "倍率", "效果", "怎么算", "是什么", "定义", "伤害")
+        private val GENERIC_STOP_TOKENS = setOf("反应", "公式", "机制", "规则", "教程", "系数", "倍率", "效果", "怎么算", "是什么", "定义", "伤害", "等级", "元素", "角色", "武器")
 
         /**
          * MediaWiki Chinese `srsearch` uses strict AND matching across whitespace and does not
          * segment compound nouns (e.g. `"X 教程"` returns `[]` even when `"教程：元素反应：X"` exists).
-         * Generates ordered fallback queries: exact query -> stripped core noun -> specific tokens.
+         * Generates ordered fallback queries used ONLY when the exact primary query yields < 3 hits.
          */
         internal fun buildSearchFallbackQueries(rawQuery: String): List<String> {
             val clean = rawQuery.trim()
@@ -280,7 +294,10 @@ class BwikiApiClient(
         private fun trimGenericSuffix(term: String): String? {
             for (suffix in GENERIC_SEARCH_SUFFIXES) {
                 if (term.length > suffix.length + 1 && term.endsWith(suffix)) {
-                    return term.removeSuffix(suffix).trim().takeIf { it.length >= 2 }
+                    val stem = term.removeSuffix(suffix).trim()
+                    if (stem.length >= 2 && stem !in GENERIC_STOP_TOKENS) {
+                        return stem
+                    }
                 }
             }
             return null

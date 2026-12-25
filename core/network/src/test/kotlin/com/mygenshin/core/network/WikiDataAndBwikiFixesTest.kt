@@ -166,6 +166,10 @@ class WikiDataAndBwikiFixesTest {
 
         val q2 = BwikiApiClient.buildSearchFallbackQueries("星扩散反应")
         assertEquals(listOf("星扩散反应", "星扩散"), q2)
+
+        // Must NOT degrade compound terms into overly broad generic stems like "等级"
+        val q3 = BwikiApiClient.buildSearchFallbackQueries("等级系数")
+        assertEquals(listOf("等级系数"), q3)
     }
 
     @Test
