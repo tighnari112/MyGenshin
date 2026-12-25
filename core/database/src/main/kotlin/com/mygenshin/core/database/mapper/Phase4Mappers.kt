@@ -2,8 +2,10 @@ package com.mygenshin.core.database.mapper
 
 import com.mygenshin.core.database.entity.EnkaProfileEntity
 import com.mygenshin.core.database.entity.GachaRecordEntity
+import com.mygenshin.core.model.EnkaArtifactStat
 import com.mygenshin.core.model.EnkaProfile
 import com.mygenshin.core.model.GachaRecord
+import com.mygenshin.core.model.GenshinStatCalculator
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -34,7 +36,9 @@ fun GachaRecord.toEntity(): GachaRecordEntity = GachaRecordEntity(
 )
 
 fun EnkaProfileEntity.toDomain(): EnkaProfile? =
-    runCatching { phase4Json.decodeFromString<EnkaProfile>(profileJson) }.getOrNull()
+    runCatching { phase4Json.decodeFromString<EnkaProfile>(profileJson) }
+        .getOrNull()
+        ?.normalizeStatFormatting()
 
 fun EnkaProfile.toEntity(): EnkaProfileEntity = EnkaProfileEntity(
     uid = uid,
@@ -43,3 +47,26 @@ fun EnkaProfile.toEntity(): EnkaProfileEntity = EnkaProfileEntity(
     profileJson = phase4Json.encodeToString(this),
     fetchedAtMillis = fetchedAtMillis,
 )
+
+/**
+ * Normalizes persisted Enka artifact stat display strings using [GenshinStatCalculator.formatEnkaFlatStat]
+ * so previously cached profiles (where flat HP/ATK/DEF had an erroneous `%` suffix) self-heal on read.
+ */
+private fun EnkaProfile.normalizeStatFormatting(): EnkaProfile = copy(
+    characters = characters.map { ch ->
+        ch.copy(
+            artifacts = ch.artifacts.map { art ->
+                art.copy(
+                    mainStat = art.mainStat.normalized(),
+                    subStats = art.subStats.map { it.normalized() },
+                )
+            },
+        )
+    },
+)
+
+private fun EnkaArtifactStat.normalized(): EnkaArtifactStat {
+    if (propId.isBlank() || rawValue == 0.0) return this
+    val formatted = GenshinStatCalculator.formatEnkaFlatStat(propId, rawValue)
+    return if (formatted == valueText) this else copy(valueText = formatted)
+}

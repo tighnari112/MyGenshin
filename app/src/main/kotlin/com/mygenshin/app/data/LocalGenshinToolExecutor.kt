@@ -2,12 +2,14 @@ package com.mygenshin.app.data
 
 import com.mygenshin.core.database.dao.AccountDao
 import com.mygenshin.core.database.dao.BuildPlanDao
+import com.mygenshin.core.database.dao.EnkaDao
 import com.mygenshin.core.database.dao.PlayerCacheDao
 import com.mygenshin.core.database.dao.WikiDao
 import com.mygenshin.core.database.mapper.toDomain
 import com.mygenshin.core.model.AiContextChip
 import com.mygenshin.core.model.BuildPlanCalculator
 import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.EnkaCharacter
 import com.mygenshin.core.model.GenshinTextFormatter
 import com.mygenshin.core.network.OpenAiToolDefinition
 import kotlinx.coroutines.flow.first
@@ -19,6 +21,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import kotlin.math.round
 
 data class ToolExecutionOutput(
     val displayTitle: String,
@@ -32,6 +35,7 @@ class LocalGenshinToolExecutor(
     private val playerCacheDao: PlayerCacheDao,
     private val wikiDao: WikiDao,
     private val buildPlanDao: BuildPlanDao,
+    private val enkaDao: EnkaDao? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -155,7 +159,13 @@ class LocalGenshinToolExecutor(
             when (chip) {
                 AiContextChip.MyBox -> {
                     val out = runGetUserBox(null)
-                    sections += "【已附加：我的角色 Box】\n${out.jsonPayload}"
+                    val enkaSummary = buildEnkaContextSnippet(characterQuery = null)
+                    val combined = if (enkaSummary.isNotBlank()) {
+                        "【已附加：我的角色 Box】\n${out.jsonPayload}\n\n【已缓存 Enka 展柜精确面板】\n$enkaSummary"
+                    } else {
+                        "【已附加：我的角色 Box】\n${out.jsonPayload}"
+                    }
+                    sections += combined
                 }
                 AiContextChip.CurrentAbyss -> {
                     val out = runGetAbyssRecord()
@@ -173,7 +183,9 @@ class LocalGenshinToolExecutor(
                             put("query", chip.characterName)
                         },
                     )
-                    sections += "【已附加角色：${chip.characterName}】\n图鉴信息：${wikiOut.jsonPayload}\n玩家练度：${buildOut.jsonPayload}"
+                    val enkaSummary = buildEnkaContextSnippet(characterQuery = chip.characterName)
+                    val enkaPart = if (enkaSummary.isNotBlank()) "\nEnka 精确面板：$enkaSummary" else ""
+                    sections += "【已附加角色：${chip.characterName}】\n图鉴信息：${wikiOut.jsonPayload}\n玩家练度：${buildOut.jsonPayload}$enkaPart"
                 }
             }
         }
@@ -319,6 +331,54 @@ class LocalGenshinToolExecutor(
             resultSummary = "Lv.${matched.level} · C${matched.activedConstellationNum}",
             jsonPayload = payload,
         )
+    }
+
+    private suspend fun buildEnkaContextSnippet(characterQuery: String?): String {
+        val dao = enkaDao ?: return ""
+        val activeUid = accountDao.getActiveAccount()?.activeGameUid
+        val profile = (activeUid?.let { dao.getProfile(it)?.toDomain() })
+            ?: dao.observeProfiles().first().firstOrNull()?.toDomain()
+            ?: return ""
+        val chars: List<EnkaCharacter> = if (characterQuery.isNullOrBlank()) {
+            profile.characters
+        } else {
+            profile.characters.filter { ch ->
+                ch.name.equals(characterQuery, ignoreCase = true) ||
+                    GenshinTextFormatter.matchesSearch(characterQuery, ch.name, "")
+            }
+        }
+        if (chars.isEmpty()) return ""
+        return buildJsonObject {
+            put("uid", profile.uid)
+            put(
+                "characters",
+                buildJsonArray {
+                    chars.forEach { ch ->
+                        add(
+                            buildJsonObject {
+                                put("name", ch.name)
+                                put("level", ch.level)
+                                put("constellation", ch.constellation)
+                                put("max_hp", round(ch.maxHp))
+                                put("atk", round(ch.atk))
+                                put("def", round(ch.def))
+                                put("crit_rate_pct", round(ch.critRate * 1000.0) / 10.0)
+                                put("crit_dmg_pct", round(ch.critDmg * 1000.0) / 10.0)
+                                put("er_pct", round(ch.energyRecharge * 1000.0) / 10.0)
+                                put("em", round(ch.elementalMastery))
+                                if (ch.elementalBonusName.isNotBlank() && ch.elementalBonusValue > 0.0) {
+                                    put("elemental_bonus", "${ch.elementalBonusName} ${round(ch.elementalBonusValue * 1000.0) / 10.0}%")
+                                }
+                                put("total_cv", round(ch.totalArtifactCritValue * 10.0) / 10.0)
+                                ch.weapon?.let { w ->
+                                    put("weapon", "${w.name}(Lv.${w.level}/R${w.refinement}/基础攻击${round(w.baseAtk).toInt()})")
+                                }
+                            },
+                        )
+                    }
+                },
+            )
+        }.toString()
     }
 
     private suspend fun runQueryWiki(args: JsonObject?): ToolExecutionOutput {

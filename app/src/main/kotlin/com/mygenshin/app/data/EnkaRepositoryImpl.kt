@@ -41,8 +41,11 @@ class EnkaRepositoryImpl(
             val wikiWeapons = wikiDao.observeWeapons().first()
                 .map { it.toDomain() }
                 .associateBy { it.id }
+            val wikiArtifacts = wikiDao.observeArtifacts().first()
+                .map { it.toDomain() }
+                .associateBy { it.id }
 
-            val fresh = apiClient.fetchUidProfile(cleanUid, wikiChars, wikiWeapons)
+            val fresh = apiClient.fetchUidProfile(cleanUid, wikiChars, wikiWeapons, wikiArtifacts)
             enkaDao.upsertProfile(fresh.toEntity())
             fresh
         }

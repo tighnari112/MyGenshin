@@ -46,4 +46,16 @@ class GsIntentRouterTest {
         assertTrue(GsPtcWritePolicy.hasExplicitWriteIntent("帮我保存这个不用班尼特的配队"))
         assertFalse(GsPtcWritePolicy.hasExplicitWriteIntent("只看看养成材料，先不要保存"))
     }
+
+    @Test
+    fun `enka showcase and character panel queries route to Enka APIs`() {
+        val enkaIntent = GsIntentRouter.analyze("帮我读取 Enka 展柜的详细面板分析我的薇斯纳")
+        assertTrue(enkaIntent.needsPersonalData)
+        assertTrue(enkaIntent.suggestedReadApis.contains("gs.box.getEnkaShowcase()"))
+
+        val checkupIntent = GsIntentRouter.analyze("帮我体检一下我的雷电将军圣遗物面板", listOf(AiContextChip.Character("10000052", "雷电将军")))
+        assertEquals(GenUiIntentTier.L1_L3_CHECKUP, checkupIntent.genUiIntent)
+        assertTrue(checkupIntent.suggestedReadApis.contains("gs.box.getEnkaShowcase()"))
+        assertTrue(checkupIntent.suggestedReadApis.contains("gs.box.getEnkaCharacter(name)"))
+    }
 }

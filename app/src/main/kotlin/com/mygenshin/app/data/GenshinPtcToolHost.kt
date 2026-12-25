@@ -21,6 +21,9 @@ import com.mygenshin.core.model.BuildPlanRepository
 import com.mygenshin.core.model.BuildPlanTargetType
 import com.mygenshin.core.model.DayOfWeekKey
 import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.EnkaCharacter
+import com.mygenshin.core.model.EnkaProfile
+import com.mygenshin.core.model.EnkaRepository
 import com.mygenshin.core.model.GenUiBudgetConfig
 import com.mygenshin.core.model.GenUiEnvelope
 import com.mygenshin.core.model.GenUiProvenanceRecord
@@ -72,6 +75,7 @@ class GenshinPtcToolHost(
     private val aiDao: AiDao,
     private val wikiRepository: WikiRepository,
     private val buildPlanRepository: BuildPlanRepository,
+    private val enkaRepository: EnkaRepository,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -338,6 +342,7 @@ class GenshinPtcToolHost(
         "box.list" -> boxList(args)
         "box.getCharacter" -> boxGetCharacter(args)
         "box.getEnkaShowcase" -> boxGetEnkaShowcase(args)
+        "box.getEnkaCharacter" -> boxGetEnkaCharacter(args)
         "wiki.search" -> wikiSearch(args)
         "wiki.getCharacter" -> wikiGetCharacter(args)
         "wiki.getWeapon" -> wikiGetWeapon(args)
@@ -426,6 +431,10 @@ class GenshinPtcToolHost(
         val minLevel = args.intOrNull("minLevel", "min_level") ?: 0
         val limit = (args.intOrNull("limit") ?: 80).coerceIn(1, 120)
 
+        val enkaProfile = enkaDao.getProfile(acc.activeGameUid)?.toDomain()
+            ?: enkaDao.observeProfiles().first().firstOrNull()?.toDomain()
+        val enkaByAvatarId = enkaProfile?.characters?.associateBy { it.avatarId }.orEmpty()
+
         val chars = playerCacheDao.getOwnedCharacters(acc.activeGameUid)
             .mapNotNull { it.toDomain() }
             .filter { filterEl == null || it.element == filterEl }
@@ -440,6 +449,10 @@ class GenshinPtcToolHost(
         val payload = buildJsonObject {
             put("uid", acc.activeGameUid)
             put("total_count", chars.size)
+            if (enkaProfile != null) {
+                put("enka_cached_uid", enkaProfile.uid)
+                put("enka_showcase_count", enkaProfile.characters.size)
+            }
             put(
                 "characters",
                 buildJsonArray {
@@ -449,6 +462,7 @@ class GenshinPtcToolHost(
                                 GsPtcCalculators.cvContribution(sub.propName, GsPtcCalculators.parsePercent(sub.value))
                             }
                         }
+                        val enkaMatch = enkaByAvatarId[c.id]
                         add(
                             buildJsonObject {
                                 put("id", c.id.toString())
@@ -470,6 +484,13 @@ class GenshinPtcToolHost(
                                     if (sets.isNotBlank()) put("artifact_sets", sets)
                                     if (totalCv > 0.0) put("artifact_cv", round(totalCv * 10.0) / 10.0)
                                 }
+                                if (enkaMatch != null) {
+                                    put("has_enka_panel", true)
+                                    put("enka_max_hp", round(enkaMatch.maxHp))
+                                    put("enka_atk", round(enkaMatch.atk))
+                                    put("enka_crit_rate_pct", round(enkaMatch.critRate * 1000.0) / 10.0)
+                                    put("enka_crit_dmg_pct", round(enkaMatch.critDmg * 1000.0) / 10.0)
+                                }
                             },
                         )
                     }
@@ -482,13 +503,39 @@ class GenshinPtcToolHost(
     private suspend fun boxGetCharacter(args: JsonObject?): PtcHostToolOutcome {
         val query = args.str("query", "name", "id")
         val acc = accountDao.getActiveAccount()?.toDomain()
-            ?: return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录")
-        val owned = playerCacheDao.getOwnedCharacters(acc.activeGameUid).mapNotNull { it.toDomain() }
+        val owned = acc?.let { playerCacheDao.getOwnedCharacters(it.activeGameUid).mapNotNull { e -> e.toDomain() } }.orEmpty()
         val matched = owned.firstOrNull {
             it.id.toString() == query ||
                 it.name.equals(query, ignoreCase = true) ||
                 GenshinTextFormatter.matchesSearch(query, it.name, "")
-        } ?: return PtcHostToolOutcome("""{"status":"not_owned","query":"$query"}""", "未拥有 $query")
+        }
+
+        // Resolve Enka showcase (prefer cached, auto-fetch active UID once if missing) to enrich exact combat stats
+        val enkaProfile = resolveEnkaProfile(requestedUid = "", forceRefresh = false, autoFetchIfMissing = true).first
+        val enkaMatch = enkaProfile?.characters?.firstOrNull { ch ->
+            if (matched != null) {
+                ch.avatarId == matched.id || ch.name.equals(matched.name, ignoreCase = true)
+            } else {
+                ch.avatarId.toString() == query ||
+                    ch.name.equals(query, ignoreCase = true) ||
+                    GenshinTextFormatter.matchesSearch(query, ch.name, "")
+            }
+        }
+
+        if (matched == null) {
+            if (enkaMatch != null && enkaProfile != null) {
+                val payload = buildJsonObject {
+                    put("source", "enka_showcase")
+                    put("uid", enkaProfile.uid)
+                    serializeEnkaCharacterFields(enkaMatch, this)
+                }.toString()
+                return PtcHostToolOutcome(payload, "${enkaMatch.name} Enka 面板 Lv.${enkaMatch.level}")
+            }
+            if (acc == null) {
+                return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录且无 Enka 展柜")
+            }
+            return PtcHostToolOutcome("""{"status":"not_owned","query":"$query"}""", "未拥有 $query")
+        }
 
         var totalCv = 0.0
         val artifactsJson = buildJsonArray {
@@ -546,53 +593,240 @@ class GenshinPtcToolHost(
                 },
             )
             put("artifacts", artifactsJson)
+            if (enkaMatch != null && enkaProfile != null) {
+                put("enka_uid", enkaProfile.uid)
+                put("enka_panel", serializeEnkaCharacter(enkaMatch))
+            }
         }.toString()
-        return PtcHostToolOutcome(payload, "${matched.name} Lv.${matched.level}")
+        val suffix = if (enkaMatch != null) " (含 Enka 面板)" else ""
+        return PtcHostToolOutcome(payload, "${matched.name} Lv.${matched.level}$suffix")
     }
 
     private suspend fun boxGetEnkaShowcase(args: JsonObject?): PtcHostToolOutcome {
         val requestedUid = args.str("uid")
-        val profile = if (requestedUid.isNotBlank()) {
-            enkaDao.getProfile(requestedUid)?.toDomain()
-        } else {
-            val activeUid = accountDao.getActiveAccount()?.activeGameUid
-            (activeUid?.let { enkaDao.getProfile(it)?.toDomain() })
-                ?: enkaDao.observeProfiles().first().firstOrNull()?.toDomain()
-        } ?: return PtcHostToolOutcome("""{"status":"empty","characters":[]}""", "暂无展柜缓存")
+        val forceRefresh = args.bool("refresh", false)
+        val (profile, errorMsg) = resolveEnkaProfile(
+            requestedUid = requestedUid,
+            forceRefresh = forceRefresh,
+            autoFetchIfMissing = true,
+        )
+        if (profile == null) {
+            val payload = buildJsonObject {
+                put("status", if (errorMsg != null) "fetch_failed" else "empty")
+                if (requestedUid.isNotBlank()) put("uid", requestedUid)
+                if (errorMsg != null) put("error", errorMsg)
+                put("characters", buildJsonArray {})
+                put("hint", "请先在「角色 → Enka 展柜查询」或传入 9–10 位 UID 查询公开角色展柜，并确保游戏内已开启展示详情。")
+            }.toString()
+            return PtcHostToolOutcome(payload, errorMsg ?: "暂无 Enka 展柜数据")
+        }
 
         val payload = buildJsonObject {
+            put("status", "ok")
             put("uid", profile.uid)
             put("nickname", profile.nickname)
+            put("signature", profile.signature)
             put("level", profile.level)
+            put("world_level", profile.worldLevel)
+            put("achievements", profile.finishAchievementNum)
+            put("tower_floor", profile.towerFloorIndex)
+            put("tower_level", profile.towerLevelIndex)
+            put("fetched_at_millis", profile.fetchedAtMillis)
+            put("character_count", profile.characters.size)
+            if (errorMsg != null) put("refresh_warning", errorMsg)
             put(
                 "characters",
                 buildJsonArray {
-                    profile.characters.forEach { ch ->
+                    profile.characters.forEach { ch -> add(serializeEnkaCharacter(ch)) }
+                },
+            )
+        }.toString()
+        return PtcHostToolOutcome(payload, "Enka 展柜 ${profile.characters.size} 人")
+    }
+
+    private suspend fun boxGetEnkaCharacter(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "name", "id")
+        val requestedUid = args.str("uid")
+        val forceRefresh = args.bool("refresh", false)
+        val (profile, errorMsg) = resolveEnkaProfile(
+            requestedUid = requestedUid,
+            forceRefresh = forceRefresh,
+            autoFetchIfMissing = true,
+        )
+        if (profile == null) {
+            val payload = buildJsonObject {
+                put("status", if (errorMsg != null) "fetch_failed" else "empty")
+                if (errorMsg != null) put("error", errorMsg)
+                put("query", query)
+            }.toString()
+            return PtcHostToolOutcome(payload, errorMsg ?: "暂无 Enka 展柜数据")
+        }
+
+        val matched = profile.characters.firstOrNull { ch ->
+            ch.avatarId.toString() == query ||
+                ch.name.equals(query, ignoreCase = true) ||
+                GenshinTextFormatter.matchesSearch(query, ch.name, "")
+        }
+        if (matched == null) {
+            val payload = buildJsonObject {
+                put("status", "not_in_showcase")
+                put("uid", profile.uid)
+                put("query", query)
+                put(
+                    "available_characters",
+                    buildJsonArray { profile.characters.forEach { add(JsonPrimitive(it.name)) } },
+                )
+            }.toString()
+            return PtcHostToolOutcome(payload, "$query 不在 Enka 展柜中")
+        }
+
+        val payload = buildJsonObject {
+            put("status", "ok")
+            put("uid", profile.uid)
+            put("nickname", profile.nickname)
+            put("fetched_at_millis", profile.fetchedAtMillis)
+            serializeEnkaCharacterFields(matched, this)
+        }.toString()
+        return PtcHostToolOutcome(payload, "Enka 面板：${matched.name} Lv.${matched.level}")
+    }
+
+    /**
+     * Resolves an Enka profile from local Room cache or live Enka API when missing / refresh requested.
+     * Returns `(profile, optionalErrorMessage)`.
+     */
+    private suspend fun resolveEnkaProfile(
+        requestedUid: String,
+        forceRefresh: Boolean,
+        autoFetchIfMissing: Boolean,
+    ): Pair<EnkaProfile?, String?> {
+        val cleanRequested = requestedUid.trim()
+        val activeUid = accountDao.getActiveAccount()?.activeGameUid?.trim().orEmpty()
+        val savedList = enkaDao.observeProfiles().first().mapNotNull { it.toDomain() }
+        val targetUid = when {
+            cleanRequested.isNotBlank() -> cleanRequested
+            activeUid.isNotBlank() -> activeUid
+            savedList.isNotEmpty() -> savedList.first().uid
+            else -> ""
+        }
+        val cached = when {
+            targetUid.isNotBlank() -> enkaDao.getProfile(targetUid)?.toDomain()
+            else -> null
+        } ?: if (cleanRequested.isBlank()) savedList.firstOrNull() else null
+
+        val validUid = targetUid.length in 9..10 && targetUid.all { it.isDigit() }
+        val shouldFetch = validUid && (forceRefresh || (autoFetchIfMissing && cached == null))
+        if (!shouldFetch) {
+            return cached to null
+        }
+        val result = enkaRepository.fetchShowcase(targetUid, forceRefresh = forceRefresh)
+        return result.fold(
+            onSuccess = { it to null },
+            onFailure = { err -> cached to (err.message ?: "Enka 拉取失败") },
+        )
+    }
+
+    private fun serializeEnkaCharacter(ch: EnkaCharacter): JsonObject = buildJsonObject {
+        serializeEnkaCharacterFields(ch, this)
+    }
+
+    private fun serializeEnkaCharacterFields(
+        ch: EnkaCharacter,
+        builder: kotlinx.serialization.json.JsonObjectBuilder,
+    ) {
+        builder.put("avatar_id", ch.avatarId)
+        builder.put("name", ch.name)
+        builder.put("element", ch.element?.displayName ?: "无")
+        builder.put("rarity", ch.rarity.stars)
+        builder.put("level", ch.level)
+        builder.put("constellation", ch.constellation)
+        builder.put("friendship", ch.friendship)
+        builder.put("max_hp", round(ch.maxHp))
+        builder.put("atk", round(ch.atk))
+        builder.put("def", round(ch.def))
+        builder.put("crit_rate_pct", round(ch.critRate * 1000.0) / 10.0)
+        builder.put("crit_dmg_pct", round(ch.critDmg * 1000.0) / 10.0)
+        builder.put("er_pct", round(ch.energyRecharge * 1000.0) / 10.0)
+        builder.put("em", round(ch.elementalMastery))
+        if (ch.elementalBonusName.isNotBlank() && ch.elementalBonusValue > 0.0) {
+            builder.put("elemental_bonus_name", ch.elementalBonusName)
+            builder.put("elemental_bonus_pct", round(ch.elementalBonusValue * 1000.0) / 10.0)
+        }
+        val summedCv = ch.artifacts.sumOf { it.critValue }.takeIf { it > 0.0 } ?: ch.totalArtifactCritValue
+        builder.put("total_cv", round(summedCv * 10.0) / 10.0)
+        builder.put("skills", buildJsonArray { ch.skillLevels.forEach { add(JsonPrimitive(it)) } })
+        val skillLabels = listOf("A", "E", "Q")
+        if (ch.skillLevels.isNotEmpty()) {
+            builder.put(
+                "skills_text",
+                ch.skillLevels.take(3).mapIndexed { idx, lv -> "${skillLabels[idx]} $lv" }.joinToString(" / "),
+            )
+        }
+        ch.weapon?.let { w ->
+            builder.put("weapon_summary", "${w.name}(Lv.${w.level}/R${w.refinement})")
+            builder.put(
+                "weapon",
+                buildJsonObject {
+                    put("item_id", w.itemId)
+                    put("name", w.name)
+                    put("rarity", w.rarity.stars)
+                    put("level", w.level)
+                    put("promote_level", w.promoteLevel)
+                    put("refinement", w.refinement)
+                    put("base_atk", round(w.baseAtk))
+                    if (w.subStatName.isNotBlank()) {
+                        put("sub_stat_name", w.subStatName)
+                        put("sub_stat_value", w.subStatValueText)
+                    }
+                },
+            )
+        }
+        if (ch.artifacts.isNotEmpty()) {
+            val sets = ch.artifacts.groupingBy { it.setName }.eachCount()
+                .filter { it.key.isNotBlank() && it.value >= 2 }
+                .entries.joinToString("+") { "${it.key}x${it.value}" }
+            if (sets.isNotBlank()) builder.put("artifact_sets", sets)
+            builder.put(
+                "artifacts",
+                buildJsonArray {
+                    ch.artifacts.forEach { art ->
                         add(
                             buildJsonObject {
-                                put("name", ch.name)
-                                put("element", ch.element?.displayName ?: "无")
-                                put("level", ch.level)
-                                put("constellation", ch.constellation)
-                                put("max_hp", round(ch.maxHp))
-                                put("atk", round(ch.atk))
-                                put("def", round(ch.def))
-                                put("crit_rate_pct", round(ch.critRate * 1000.0) / 10.0)
-                                put("crit_dmg_pct", round(ch.critDmg * 1000.0) / 10.0)
-                                put("er_pct", round(ch.energyRecharge * 1000.0) / 10.0)
-                                put("em", round(ch.elementalMastery))
-                                put("total_cv", round(ch.totalArtifactCritValue * 10.0) / 10.0)
-                                ch.weapon?.let { w ->
-                                    put("weapon", "${w.name}(Lv.${w.level}/R${w.refinement})")
-                                }
-                                put("skills", buildJsonArray { ch.skillLevels.forEach { add(JsonPrimitive(it)) } })
+                                put("slot", art.slotName)
+                                put("equip_type", art.equipType)
+                                if (art.setName.isNotBlank()) put("set", art.setName)
+                                put("rarity", art.rarity.stars)
+                                put("level", art.level)
+                                put("cv", round(art.critValue * 10.0) / 10.0)
+                                put(
+                                    "main_stat",
+                                    buildJsonObject {
+                                        put("prop_id", art.mainStat.propId)
+                                        put("name", art.mainStat.propName)
+                                        put("value", art.mainStat.valueText)
+                                        put("raw_value", art.mainStat.rawValue)
+                                    },
+                                )
+                                put(
+                                    "sub_stats",
+                                    buildJsonArray {
+                                        art.subStats.forEach { sub ->
+                                            add(
+                                                buildJsonObject {
+                                                    put("prop_id", sub.propId)
+                                                    put("name", sub.propName)
+                                                    put("value", sub.valueText)
+                                                    put("raw_value", sub.rawValue)
+                                                },
+                                            )
+                                        }
+                                    },
+                                )
                             },
                         )
                     }
                 },
             )
-        }.toString()
-        return PtcHostToolOutcome(payload, "展柜 ${profile.characters.size} 人")
+        }
     }
 
     // ======================== Wiki ========================

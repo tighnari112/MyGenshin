@@ -115,11 +115,22 @@ class AppContainer(context: Context) {
         apiClient = miyousheApiClient,
     )
 
+    val gachaRepository: GachaRepository = GachaRepositoryImpl(
+        gachaDao = database.gachaDao(),
+    )
+
+    val enkaRepository: EnkaRepository = EnkaRepositoryImpl(
+        enkaDao = database.enkaDao(),
+        wikiDao = database.wikiDao(),
+        apiClient = enkaApiClient,
+    )
+
     private val toolExecutor = LocalGenshinToolExecutor(
         accountDao = database.accountDao(),
         playerCacheDao = database.playerCacheDao(),
         wikiDao = database.wikiDao(),
         buildPlanDao = database.buildPlanDao(),
+        enkaDao = database.enkaDao(),
     )
 
     private val ptcRuntime: PtcRuntime = QuickJsPtcRuntime()
@@ -135,6 +146,7 @@ class AppContainer(context: Context) {
         aiDao = database.aiDao(),
         wikiRepository = wikiRepository,
         buildPlanRepository = buildPlanRepository,
+        enkaRepository = enkaRepository,
     )
 
     val aiConfigRepository: AiConfigRepository = AiConfigRepositoryImpl(
@@ -150,16 +162,6 @@ class AppContainer(context: Context) {
         toolExecutor = toolExecutor,
         ptcRuntime = ptcRuntime,
         ptcToolHost = ptcToolHost,
-    )
-
-    val gachaRepository: GachaRepository = GachaRepositoryImpl(
-        gachaDao = database.gachaDao(),
-    )
-
-    val enkaRepository: EnkaRepository = EnkaRepositoryImpl(
-        enkaDao = database.enkaDao(),
-        wikiDao = database.wikiDao(),
-        apiClient = enkaApiClient,
     )
 
     private val appContext: Context = context.applicationContext

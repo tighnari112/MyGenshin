@@ -104,8 +104,16 @@ object GenshinStatCalculator {
 
     fun isPercentageProp(propType: String): Boolean = when (propType) {
         "FIGHT_PROP_BASE_HP",
+        "FIGHT_PROP_HP",
+        "FIGHT_PROP_MAX_HP",
+        "FIGHT_PROP_CUR_HP",
         "FIGHT_PROP_BASE_ATTACK",
+        "FIGHT_PROP_BASE_ATK",
+        "FIGHT_PROP_ATTACK",
+        "FIGHT_PROP_CUR_ATTACK",
         "FIGHT_PROP_BASE_DEFENSE",
+        "FIGHT_PROP_DEFENSE",
+        "FIGHT_PROP_CUR_DEFENSE",
         "FIGHT_PROP_ELEMENT_MASTERY",
         "NONE",
         "" -> false
@@ -117,6 +125,18 @@ object GenshinStatCalculator {
             String.format(Locale.US, "%.1f%%", value * 100.0)
         } else {
             value.roundToInt().toString()
+        }
+    }
+
+    /**
+     * Formats an Enka flat stat value where percentages are already scaled to 0..100+
+     * (e.g. `31.1` for `31.1%` crit rate, `4780.0` for flat `4780` HP).
+     */
+    fun formatEnkaFlatStat(propType: String, rawValue: Double): String {
+        return if (isPercentageProp(propType)) {
+            String.format(Locale.US, "%.1f%%", rawValue)
+        } else {
+            rawValue.roundToInt().toString()
         }
     }
 }

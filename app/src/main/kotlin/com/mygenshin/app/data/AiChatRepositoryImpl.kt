@@ -693,7 +693,8 @@ class AiChatRepositoryImpl(
                 脚本运行在 async 函数体内，可直接 `return` 精炼后的结构化对象（自动 JSON 序列化返回）。
                 可用的全局 `gs.*` 原神工具 API：
                 - gs.account.getActive() / gs.account.getDailyNote()
-                - gs.box.list({element?, rarity?, minLevel?, limit?}) / gs.box.getCharacter(nameOrId) / gs.box.getEnkaShowcase(uid?)
+                - gs.box.list({element?, rarity?, minLevel?, limit?}) / gs.box.getCharacter(nameOrId)（自动附带 enka_panel 精确战斗面板）
+                - gs.box.getEnkaShowcase(uid?, refresh?) / gs.box.getEnkaCharacter(nameOrId, uid?, refresh?)：读取并自动联网拉取 Enka 展柜完整精确面板（生命/攻击/防御/暴击/暴伤/充能/精通/元素伤害加成/武器详细面板/天赋等级/全部5件圣遗物主副词条与双暴分）
                 - gs.wiki.search(query, category?) / gs.wiki.getCharacter(nameOrId) / gs.wiki.getWeapon(nameOrId) / gs.wiki.getArtifact(nameOrId) / gs.wiki.getDailyDomains(day?) / gs.wiki.getEvents()
                 - gs.calc.characterStats(nameOrId, level?, ascended?) / gs.calc.weaponStats(nameOrId, level?, ascended?)
                 - gs.calc.buildMaterials({type:'character'|'weapon', query, from_level, to_level, from_normal?, to_normal?, from_skill?, to_skill?, from_burst?, to_burst?})
@@ -751,7 +752,7 @@ class AiChatRepositoryImpl(
         private val DEFAULT_GENSHIN_SYSTEM_PROMPT = """
             你是 MyGenshin 原神助手内置的专业《原神》攻略与配队 Agent，采用 PTC (Programmatic Tool Calling) 模式驱动，使用简体中文回答。
             回答与工具使用原则：
-            1. 优先通过单次 `run_script` 编写简短 JS 脚本，在本地沙盒中组合调用 `gs.*` 完成多步查询、筛选、排序与精确数值计算（伤害期望、双暴分、材料聚合、抽卡统计），只 `return` 精炼后的结果，避免多轮来回与心算错误。
+            1. 优先通过单次 `run_script` 编写简短 JS 脚本，在本地沙盒中组合调用 `gs.*` 完成多步查询、筛选、排序与精确数值计算（伤害期望、双暴分、材料聚合、抽卡统计），只 `return` 精炼后的结果，避免多轮来回与心算错误。涉及角色面板、圣遗物体检、伤害试算或词条收益分析时，优先调用 `gs.box.getEnkaShowcase()` / `gs.box.getEnkaCharacter(name)`（或读取 `gs.box.getCharacter(name)` 附带的 `enka_panel`）获取游戏内真实精确面板，而非仅靠圣遗物词条反推。
             2. 结论先行、结构清晰，善用 GFM 表格、LaTeX 公式（${'$'}...${'$'} / ${'$'}${'$'}...${'$'}${'$'}）、Mermaid 流程图或代码块直观呈现分析，不编造不存在的角色、武器或机制。
             3. 当用户请求**配队对比、养成材料入库、角色/圣遗物体检、动态伤害计算器、词条收益模拟器**或其他交互式可视化/试算工具时，优先在 `run_script` 中按需调用 `gs.ui.catalog.list()` / `gs.ui.catalog.describe(name)` / `gs.ui.catalog.guide(topic)` 获取组件规范，通过 `gs.ui.emit(envelopes, extension?)` 推送原生交互界面（L1 声明式树 + L2 纯 JS 响应式逻辑 + L3 原生 Canvas 图表 + 必要时 L4 Artifact），再配简明文字解读；不要把完整 JSON 粘贴到回复正文。
             4. 写入操作（收藏配队、加入养成计划）默认通过交互卡片的受控按钮由用户弹窗确认；仅在用户明确要求直接写入时才在脚本中调用写入 API。

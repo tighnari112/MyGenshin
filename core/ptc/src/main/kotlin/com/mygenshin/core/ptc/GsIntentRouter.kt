@@ -38,6 +38,7 @@ object GsIntentRouter {
     private val ABYSS_REGEX = Regex("""(深渊|螺旋|剧诗|战绩|满星|12层)""")
     private val GACHA_REGEX = Regex("""(抽卡|祈愿|保底|垫了|歪|欧非|抽数|原石规划)""")
     private val PLAN_REGEX = Regex("""(养成计划|培养计划|今日可刷|秘境|天赋书|突破材料|缺口|养到|拉满|升到90|下一个养谁)""")
+    private val ENKA_PANEL_REGEX = Regex("""(enka|展柜|面板|暴击|暴伤|双暴|圣遗物|词条|攻击力|生命值|充能|精通)""", RegexOption.IGNORE_CASE)
     private val CHECKUP_REGEX = Regex("""(体检|圣遗物|双暴分|词条评价|毕业|面板诊断|练度分析|看看.+练度|评价.+面板)""")
     private val TEAM_REGEX = Regex("""(配队|阵容|组队|两队|队伍|国家队|配队对比|换谁|替代)""")
     private val SIMULATOR_REGEX = Regex(
@@ -67,8 +68,16 @@ object GsIntentRouter {
         if (hasBoxChip || TEAM_REGEX.containsMatchIn(text) || CHECKUP_REGEX.containsMatchIn(text) || SIMULATOR_REGEX.containsMatchIn(text)) {
             if (needsPersonal) apis += "gs.box.list()"
         }
+        if (ENKA_PANEL_REGEX.containsMatchIn(text) || CHECKUP_REGEX.containsMatchIn(text) || SIMULATOR_REGEX.containsMatchIn(text)) {
+            if (needsPersonal || text.contains("enka", ignoreCase = true) || text.contains("展柜")) {
+                apis += "gs.box.getEnkaShowcase()"
+            }
+        }
         if (charChips.isNotEmpty() || CHECKUP_REGEX.containsMatchIn(text)) {
-            if (needsPersonal) apis += "gs.box.getCharacter(name)"
+            if (needsPersonal) {
+                apis += "gs.box.getCharacter(name)"
+                apis += "gs.box.getEnkaCharacter(name)"
+            }
             apis += "gs.wiki.getCharacter(name)"
         }
         if (hasAbyssChip || ABYSS_REGEX.containsMatchIn(text)) {

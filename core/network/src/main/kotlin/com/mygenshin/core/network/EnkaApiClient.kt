@@ -8,6 +8,7 @@ import com.mygenshin.core.model.EnkaWeapon
 import com.mygenshin.core.model.GenshinStatCalculator
 import com.mygenshin.core.model.GenshinTextFormatter
 import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.model.WikiArtifact
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiWeapon
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,7 @@ class EnkaApiClient(
         uid: String,
         wikiCharactersById: Map<String, WikiCharacter>,
         wikiWeaponsById: Map<Int, WikiWeapon>,
+        wikiArtifactsById: Map<Int, WikiArtifact> = emptyMap(),
     ): EnkaProfile = withContext(Dispatchers.IO) {
         val cleanUid = uid.trim()
         require(cleanUid.length in 9..10 && cleanUid.all { it.isDigit() }) {
@@ -58,7 +60,7 @@ class EnkaApiClient(
                 throw IOException(msg)
             }
             val body = response.body.string()
-            parseEnkaResponse(cleanUid, body, wikiCharactersById, wikiWeaponsById)
+            parseEnkaResponse(cleanUid, body, wikiCharactersById, wikiWeaponsById, wikiArtifactsById)
         }
     }
 
@@ -67,6 +69,7 @@ class EnkaApiClient(
         bodyJson: String,
         wikiCharactersById: Map<String, WikiCharacter>,
         wikiWeaponsById: Map<Int, WikiWeapon>,
+        wikiArtifactsById: Map<Int, WikiArtifact> = emptyMap(),
     ): EnkaProfile {
         val root = json.parseToJsonElement(bodyJson).jsonObject
         val player = root["playerInfo"] as? JsonObject
@@ -74,7 +77,7 @@ class EnkaApiClient(
 
         val avatars = (root["avatarInfoList"] as? JsonArray)?.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
-            parseAvatar(obj, wikiCharactersById, wikiWeaponsById)
+            parseAvatar(obj, wikiCharactersById, wikiWeaponsById, wikiArtifactsById)
         }.orEmpty()
 
         return EnkaProfile(
@@ -96,6 +99,7 @@ class EnkaApiClient(
         obj: JsonObject,
         wikiCharactersById: Map<String, WikiCharacter>,
         wikiWeaponsById: Map<Int, WikiWeapon>,
+        wikiArtifactsById: Map<Int, WikiArtifact>,
     ): EnkaCharacter? {
         val avatarId = obj.int("avatarId")
         if (avatarId == 0) return null
@@ -146,7 +150,7 @@ class EnkaApiClient(
             val flat = eq["flat"] as? JsonObject ?: return@forEach
             when (flat.str("itemType")) {
                 "ITEM_WEAPON" -> weapon = parseWeapon(itemId, eq["weapon"] as? JsonObject, flat, wikiWeaponsById)
-                "ITEM_RELIQUARY" -> parseArtifact(itemId, eq["reliquary"] as? JsonObject, flat)?.let { artifacts += it }
+                "ITEM_RELIQUARY" -> parseArtifact(itemId, eq["reliquary"] as? JsonObject, flat, wikiArtifactsById)?.let { artifacts += it }
             }
         }
         val sortedArtifacts = artifacts.sortedBy { slotSortOrder(it.equipType) }
@@ -210,8 +214,12 @@ class EnkaApiClient(
         itemId: Int,
         relObj: JsonObject?,
         flat: JsonObject,
+        wikiArtifactsById: Map<Int, WikiArtifact>,
     ): EnkaArtifact? {
         val equipType = flat.str("equipType")
+        val icon = flat.str("icon")
+        val setId = icon.removePrefix("UI_RelicIcon_").substringBefore('_').toIntOrNull()
+        val setName = setId?.let { wikiArtifactsById[it]?.name }.orEmpty()
         val mainObj = flat["reliquaryMainstat"] as? JsonObject ?: return null
         val mainPropId = mainObj.str("mainPropId")
         val mainRaw = mainObj.double("statValue")
@@ -243,7 +251,8 @@ class EnkaApiClient(
             itemId = itemId,
             equipType = equipType,
             slotName = slotDisplayName(equipType),
-            icon = flat.str("icon"),
+            setName = setName,
+            icon = icon,
             rarity = parseRarity(flat.int("rankLevel", 5)),
             level = ((relObj?.int("level", 1) ?: 1) - 1).coerceAtLeast(0),
             mainStat = mainStat,
@@ -252,14 +261,8 @@ class EnkaApiClient(
         )
     }
 
-    private fun formatEnkaFlatStat(propId: String, rawValue: Double): String {
-        // Enka flat stat values are already scaled (e.g. 31.1 for 31.1% crit rate, 4780 for flat HP)
-        return if (GenshinStatCalculator.isPercentageProp(propId)) {
-            String.format(Locale.US, "%.1f%%", rawValue)
-        } else {
-            String.format(Locale.US, "%.0f", rawValue)
-        }
-    }
+    private fun formatEnkaFlatStat(propId: String, rawValue: Double): String =
+        GenshinStatCalculator.formatEnkaFlatStat(propId, rawValue)
 
     private fun slotDisplayName(equipType: String): String = when (equipType) {
         "EQUIP_BRACER" -> "生之花"

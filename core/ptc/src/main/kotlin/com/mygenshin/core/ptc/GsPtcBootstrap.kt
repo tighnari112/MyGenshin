@@ -38,7 +38,14 @@ object GsPtcBootstrap {
           box: Object.freeze({
             list: (filter) => __call('box.list', filter || {}),
             getCharacter: (nameOrId) => __call('box.getCharacter', { query: nameOrId }),
-            getEnkaShowcase: (uid) => __call('box.getEnkaShowcase', uid ? { uid } : {}),
+            getEnkaShowcase: (uidOrOpts, refresh) => {
+              if (uidOrOpts && typeof uidOrOpts === 'object') {
+                return __call('box.getEnkaShowcase', uidOrOpts);
+              }
+              return __call('box.getEnkaShowcase', { uid: uidOrOpts || '', refresh: !!refresh });
+            },
+            getEnkaCharacter: (nameOrId, uid, refresh) =>
+              __call('box.getEnkaCharacter', { query: nameOrId, uid: uid || '', refresh: !!refresh }),
           }),
           wiki: Object.freeze({
             search: (query, category) => __call('wiki.search', { query, category: category || '' }),
