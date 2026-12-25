@@ -757,10 +757,13 @@ class AiChatRepositoryImpl(
                 在本地 QuickJS (ES2023) 安全沙盒中执行一段 JavaScript 脚本（Programmatic Tool Calling），一次完成多步查询、过滤、排序与精确数值计算。
                 脚本运行在 async 函数体内，可直接 `return` 精炼后的结构化对象（自动 JSON 序列化返回）。
                 可用的全局 `gs.*` 原神工具 API：
-                - gs.account.getActive() / gs.account.getDailyNote()
-                - gs.box.list({element?, rarity?, minLevel?, limit?}) / gs.box.getCharacter(nameOrId)（自动附带 enka_panel 精确战斗面板）
+                - gs.account.getActive() / gs.account.getDailyNote()（含树脂、委托、周本、洞天、参量质变仪、派遣明细）/ gs.account.getSignInStatus()（今日米游社签到状态与奖励）
+                - gs.box.list({element?, rarity?, minLevel?, limit?}) / gs.box.getCharacter(nameOrId)（自动补拉详细练度并附带 enka_panel 精确战斗面板）
                 - gs.box.getEnkaShowcase(uid?, refresh?) / gs.box.getEnkaCharacter(nameOrId, uid?, refresh?)：读取并自动联网拉取 Enka 展柜完整精确面板（生命/攻击/防御/暴击/暴伤/充能/精通/元素伤害加成/武器详细面板/天赋等级/全部5件圣遗物主副词条与双暴分）
-                - gs.wiki.search(query, category?) / gs.wiki.getCharacter(nameOrId) / gs.wiki.getWeapon(nameOrId) / gs.wiki.getArtifact(nameOrId) / gs.wiki.getDailyDomains(day?) / gs.wiki.getEvents()
+                - gs.wiki.search(query, category?)
+                - gs.wiki.getCharacter(nameOrId, {levels?})：返回完整未截断天赋/命座描述、各技能各等级真实倍率表（multipliers，默认含 Lv.1/6/8/9/10/12/13，也可传 levels:[8,9,10] 或 'all'）、词条超链接定义（link_definitions）、90 级基础面板与突破材料（支持旅行者各元素如“冰主/草主/火主”）
+                - gs.wiki.getCharacterMultipliers(nameOrId, levels?)：专查角色 A/E/Q 完整技能倍率表（默认返回全部 1~15 级或按 levels 过滤，含格式化文本与原始 params 数组）
+                - gs.wiki.getWeapon(nameOrId)（含 90 级白字/副属性、完整精炼 1~5 阶描述与突破材料）/ gs.wiki.getArtifact(nameOrId)（含 2/4 件套与 5 部位详情）/ gs.wiki.getDailyDomains(day?)（支持 monday~sunday 或 'all'）/ gs.wiki.getEvents()
                 - gs.calc.characterStats(nameOrId, level?, ascended?) / gs.calc.weaponStats(nameOrId, level?, ascended?)
                 - gs.calc.buildMaterials({type:'character'|'weapon', query, from_level, to_level, from_normal?, to_normal?, from_skill?, to_skill?, from_burst?, to_burst?})
                 - gs.calc.artifactCritValue(artifacts)
@@ -819,7 +822,7 @@ class AiChatRepositoryImpl(
         private val DEFAULT_GENSHIN_SYSTEM_PROMPT = """
             你是 MyGenshin 原神助手内置的专业《原神》攻略与配队 Agent，采用 PTC (Programmatic Tool Calling) 模式驱动，使用简体中文回答。
             回答与工具使用原则：
-            1. 优先通过单次 `run_script` 编写简短 JS 脚本，在本地沙盒中组合调用 `gs.*` 完成多步查询、筛选、排序与精确数值计算（伤害期望、双暴分、材料聚合、抽卡统计），只 `return` 精炼后的结果，避免多轮来回与心算错误。涉及角色面板、圣遗物体检、伤害试算或词条收益分析时，优先调用 `gs.box.getEnkaShowcase()` / `gs.box.getEnkaCharacter(name)`（或读取 `gs.box.getCharacter(name)` 附带的 `enka_panel`）获取游戏内真实精确面板，而非仅靠圣遗物词条反推。
+            1. 优先通过单次 `run_script` 编写简短 JS 脚本，在本地沙盒中组合调用 `gs.*` 完成多步查询、筛选、排序与精确数值计算（伤害期望、双暴分、材料聚合、抽卡统计），只 `return` 精炼后的结果，避免多轮来回与心算错误。涉及角色面板、圣遗物体检、伤害试算或词条收益分析时，优先调用 `gs.box.getEnkaShowcase()` / `gs.box.getEnkaCharacter(name)`（或读取 `gs.box.getCharacter(name)` 附带的 `enka_panel`）获取游戏内真实精确面板，并调用 `gs.wiki.getCharacter(name)` / `gs.wiki.getCharacterMultipliers(name)` 读取对应天赋等级的真实技能倍率与词条机制（严禁声称缺少倍率数据源而要求用户手填）。
             2. 结论先行、结构清晰，善用 GFM 表格、LaTeX 公式（${'$'}...${'$'} / ${'$'}${'$'}...${'$'}${'$'}）、Mermaid 流程图或代码块直观呈现分析，不编造不存在的角色、武器或机制。
             3. 当用户请求**配队对比、养成材料入库、角色/圣遗物体检、动态伤害计算器、词条收益模拟器**或其他交互式可视化/试算工具时，优先在 `run_script` 中按需调用 `gs.ui.catalog.list()` / `gs.ui.catalog.describe(name)` / `gs.ui.catalog.guide(topic)` 获取组件规范，通过 `gs.ui.emit(envelopes, extension?)` 推送原生交互界面（L1 声明式树 + L2 纯 JS 响应式逻辑 + L3 原生 Canvas 图表 + 必要时 L4 Artifact），再配简明文字解读；不要把完整 JSON 粘贴到回复正文。
             4. 写入操作（收藏配队、加入养成计划）默认通过交互卡片的受控按钮由用户弹窗确认；仅在用户明确要求直接写入时才在脚本中调用写入 API。

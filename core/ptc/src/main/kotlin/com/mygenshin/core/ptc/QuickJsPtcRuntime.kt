@@ -41,7 +41,7 @@ data class PtcExecutionResult(
     val subCalls: List<PtcSubCallTrace>,
 ) {
     /** Compact JSON payload returned back to the LLM as the tool execution result. */
-    fun toLlmToolPayload(maxChars: Int = 12_000): String {
+    fun toLlmToolPayload(maxChars: Int = 28_000): String {
         val raw = buildJsonObject {
             put("ok", ok)
             put("duration_ms", durationMs)
@@ -75,7 +75,15 @@ data class PtcExecutionResult(
         return if (raw.length <= maxChars) {
             raw
         } else {
-            raw.take(maxChars - 80) + "...(truncated; total ${raw.length} chars)\"}"
+            val budget = (maxChars - 300).coerceAtLeast(1_000)
+            buildJsonObject {
+                put("ok", ok)
+                put("duration_ms", durationMs)
+                put("truncated", true)
+                put("original_chars", raw.length)
+                put("hint", "返回体超出单次上限，请在 JS 脚本中仅挑选所需字段或指定 levels 数组后 return。")
+                put("preview", valueJson.take(budget))
+            }.toString()
         }
     }
 }

@@ -34,6 +34,7 @@ object GsPtcBootstrap {
           account: Object.freeze({
             getActive: () => __call('account.getActive', {}),
             getDailyNote: () => __call('account.getDailyNote', {}),
+            getSignInStatus: () => __call('account.getSignInStatus', {}),
           }),
           box: Object.freeze({
             list: (filter) => __call('box.list', filter || {}),
@@ -49,7 +50,12 @@ object GsPtcBootstrap {
           }),
           wiki: Object.freeze({
             search: (query, category) => __call('wiki.search', { query, category: category || '' }),
-            getCharacter: (nameOrId) => __call('wiki.getCharacter', { query: nameOrId }),
+            getCharacter: (nameOrId, opts) => {
+              const base = (opts && typeof opts === 'object') ? Object.assign({}, opts, { query: nameOrId }) : { query: nameOrId };
+              return __call('wiki.getCharacter', base);
+            },
+            getCharacterMultipliers: (nameOrId, levels) =>
+              __call('wiki.getCharacterMultipliers', { query: nameOrId, levels: levels === undefined ? null : levels }),
             getWeapon: (nameOrId) => __call('wiki.getWeapon', { query: nameOrId }),
             getArtifact: (nameOrId) => __call('wiki.getArtifact', { query: nameOrId }),
             getDailyDomains: (day) => __call('wiki.getDailyDomains', day ? { day } : {}),

@@ -151,6 +151,7 @@ class AppContainer(context: Context) {
         wikiRepository = wikiRepository,
         buildPlanRepository = buildPlanRepository,
         enkaRepository = enkaRepository,
+        playerDataRepository = playerDataRepository,
     )
 
     val aiConfigRepository: AiConfigRepository = AiConfigRepositoryImpl(

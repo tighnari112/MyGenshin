@@ -180,6 +180,7 @@ object GenshinTextFormatter {
         "钟离" to listOf("岩神", "帝君", "摩拉克斯", "岩王爷", "zl", "zhongli"),
         "温迪" to listOf("风神", "巴巴托斯", "摸鱼", "wd", "venti"),
         "玛薇卡" to listOf("火神", "mwk", "hs", "mavuika"),
+        "安娜丝塔夏" to listOf("冰神", "女皇", "冰之女皇", "至冬女皇", "娜丝塔夏", "anstx", "bs", "anastasya"),
         "枫原万叶" to listOf("万叶", "叶天帝", "wy", "fywy", "kazuha"),
         "达达利亚" to listOf("公子", "鸭鸭", "ddly", "gz", "childe", "tartaglia"),
         "胡桃" to listOf("堂主", "ht", "hutao"),

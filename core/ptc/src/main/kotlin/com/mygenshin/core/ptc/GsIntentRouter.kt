@@ -73,6 +73,9 @@ object GsIntentRouter {
                 apis += "gs.box.getEnkaShowcase()"
             }
         }
+        if (SIMULATOR_REGEX.containsMatchIn(text)) {
+            apis += "gs.wiki.getCharacterMultipliers(name)"
+        }
         if (charChips.isNotEmpty() || CHECKUP_REGEX.containsMatchIn(text)) {
             if (needsPersonal) {
                 apis += "gs.box.getCharacter(name)"
