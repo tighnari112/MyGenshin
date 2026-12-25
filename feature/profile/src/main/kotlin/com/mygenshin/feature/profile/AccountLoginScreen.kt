@@ -3,6 +3,7 @@ package com.mygenshin.feature.profile
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -22,7 +23,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -82,6 +85,10 @@ fun AccountLoginScreen(
     onBack: () -> Unit,
 ) {
     val spacing = GsTheme.spacing
+    val webViewHolder = remember { arrayOfNulls<WebView>(1) }
+    var webPortalUrl by remember { mutableStateOf(WEB_URL_MIYOUSHE) }
+    var webAuthDetected by remember { mutableStateOf(false) }
+
     LaunchedEffect(state.mode, state.qrSession?.ticket, state.qrStatus) {
         val shouldPoll = state.mode == LoginMode.QR &&
             state.qrSession != null &&
@@ -154,10 +161,55 @@ fun AccountLoginScreen(
                     item(key = "web_hint") {
                         GsCard {
                             Text(
-                                text = "登录后点击下方「提取凭证并绑定」即可完成。",
+                                text = if (webAuthDetected) {
+                                    "已检测到登录凭证，点击下方「提取凭证并绑定」即可完成。"
+                                } else {
+                                    "请在下方网页完成登录；若当前页面无法登录，可切换至「通行证页」。"
+                                },
                                 style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                color = if (webAuthDetected) {
+                                    MiuixTheme.colorScheme.primary
+                                } else {
+                                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                },
                             )
+                            Spacer(Modifier.height(spacing.sm))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                TextButton(
+                                    text = "米游社网页",
+                                    onClick = {
+                                        webPortalUrl = WEB_URL_MIYOUSHE
+                                        webViewHolder[0]?.loadUrl(WEB_URL_MIYOUSHE)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    colors = if (webPortalUrl == WEB_URL_MIYOUSHE) {
+                                        ButtonDefaults.textButtonColorsPrimary()
+                                    } else {
+                                        ButtonDefaults.textButtonColors()
+                                    },
+                                )
+                                TextButton(
+                                    text = "通行证页",
+                                    onClick = {
+                                        webPortalUrl = WEB_URL_PASSPORT
+                                        webViewHolder[0]?.loadUrl(WEB_URL_PASSPORT)
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    colors = if (webPortalUrl == WEB_URL_PASSPORT) {
+                                        ButtonDefaults.textButtonColorsPrimary()
+                                    } else {
+                                        ButtonDefaults.textButtonColors()
+                                    },
+                                )
+                                TextButton(
+                                    text = "刷新",
+                                    onClick = { webViewHolder[0]?.reload() },
+                                    colors = ButtonDefaults.textButtonColors(),
+                                )
+                            }
                         }
                     }
                     item(key = "web_view") {
@@ -182,7 +234,11 @@ fun AccountLoginScreen(
                                     )
                                 }
                             } else {
-                                MiuixWebLoginView()
+                                MiuixWebLoginView(
+                                    initialUrl = webPortalUrl,
+                                    webViewHolder = webViewHolder,
+                                    onAuthCookieDetected = { detected -> webAuthDetected = detected },
+                                )
                             }
                         }
                     }
@@ -191,13 +247,14 @@ fun AccountLoginScreen(
                             TextButton(
                                 text = if (state.isSubmittingWeb) "绑定中…" else "提取凭证并绑定",
                                 onClick = {
-                                    val cookie = readMiyousheCookies()
-                                    onAction(
-                                        AccountLoginAction.SubmitCookie(
-                                            rawCookie = cookie,
-                                            source = LoginSource.WEB,
-                                        ),
-                                    )
+                                    extractMiyousheCookies(webViewHolder[0]) { cookie ->
+                                        onAction(
+                                            AccountLoginAction.SubmitCookie(
+                                                rawCookie = cookie,
+                                                source = LoginSource.WEB,
+                                            ),
+                                        )
+                                    }
                                 },
                                 enabled = !state.isSubmittingWeb,
                                 modifier = Modifier.fillMaxWidth(),
@@ -366,16 +423,43 @@ private fun QrLoginCard(
     }
 }
 
+private const val WEB_URL_MIYOUSHE = "https://m.miyoushe.com/ys/"
+private const val WEB_URL_PASSPORT = "https://user.mihoyo.com/"
+
+private val MIYOUSHE_COOKIE_URLS = listOf(
+    "https://m.miyoushe.com/",
+    "https://www.miyoushe.com/",
+    "https://bbs.miyoushe.com/",
+    "https://miyoushe.com/",
+    "https://passport.miyoushe.com/",
+    "https://passport-api.miyoushe.com/",
+    "https://bbs-api.miyoushe.com/",
+    "https://user.mihoyo.com/",
+    "https://mihoyo.com/",
+    "https://passport-api.mihoyo.com/",
+    "https://api-takumi.mihoyo.com/",
+    "https://api-takumi-record.mihoyo.com/",
+    "https://webstatic.mihoyo.com/",
+    "https://act.mihoyo.com/",
+)
+
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
-private fun MiuixWebLoginView() {
-    val webViewHolder = remember { arrayOfNulls<WebView>(1) }
+private fun MiuixWebLoginView(
+    initialUrl: String,
+    webViewHolder: Array<WebView?>,
+    onAuthCookieDetected: (Boolean) -> Unit,
+) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
             WebView(context).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                @Suppress("DEPRECATION")
+                settings.databaseEnabled = true
+                settings.javaScriptCanOpenWindowsAutomatically = true
+                settings.setSupportMultipleWindows(false)
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 settings.userAgentString = settings.userAgentString.replace("; wv", "")
                 val cookieManager = CookieManager.getInstance()
@@ -386,8 +470,33 @@ private fun MiuixWebLoginView() {
                     false
                 }
                 webChromeClient = WebChromeClient()
-                webViewClient = WebViewClient()
-                loadUrl("https://m.miyoushe.com/ys/")
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                    ): Boolean {
+                        val scheme = request?.url?.scheme?.lowercase().orEmpty()
+                        // Block custom app scheme hijacks (mihoyobbs://, miyoushe://, intent://)
+                        // so login stays cleanly inside the WebView (critical on Zhuoyitong/HarmonyOS).
+                        return scheme != "http" && scheme != "https"
+                    }
+
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        super.onPageFinished(view, url)
+                        runCatching { CookieManager.getInstance().flush() }
+                        val cmCookies = readMiyousheCookies(url)
+                        if (hasMiyousheAuthCookie(cmCookies)) {
+                            onAuthCookieDetected(true)
+                        } else if (view != null) {
+                            view.evaluateJavascript("document.cookie") { jsRaw ->
+                                val jsCookie = decodeJsCookieString(jsRaw)
+                                val combined = mergeCookieStrings(cmCookies, jsCookie)
+                                onAuthCookieDetected(hasMiyousheAuthCookie(combined))
+                            }
+                        }
+                    }
+                }
+                loadUrl(initialUrl)
                 webViewHolder[0] = this
             }
         },
@@ -401,16 +510,34 @@ private fun MiuixWebLoginView() {
     }
 }
 
-private fun readMiyousheCookies(): String {
+private fun readMiyousheCookies(currentUrl: String? = null): String {
     val cookieManager = CookieManager.getInstance()
-    val userCookie = cookieManager.getCookie("https://user.mihoyo.com").orEmpty()
-    val miyousheCookie = cookieManager.getCookie("https://m.miyoushe.com").orEmpty()
-    val bbsCookie = cookieManager.getCookie("https://bbs.miyoushe.com").orEmpty()
-    val takumiCookie = cookieManager.getCookie("https://api-takumi.mihoyo.com").orEmpty()
-    return mergeCookieStrings(
-        mergeCookieStrings(userCookie, miyousheCookie),
-        mergeCookieStrings(bbsCookie, takumiCookie),
-    )
+    runCatching { cookieManager.flush() }
+    val collected = mutableListOf<String>()
+    if (!currentUrl.isNullOrBlank()) {
+        cookieManager.getCookie(currentUrl)?.takeIf { it.isNotBlank() }?.let { collected += it }
+    }
+    for (url in MIYOUSHE_COOKIE_URLS) {
+        cookieManager.getCookie(url)?.takeIf { it.isNotBlank() }?.let { collected += it }
+    }
+    return mergeCookieStrings(*collected.toTypedArray())
+}
+
+private fun extractMiyousheCookies(
+    webView: WebView?,
+    onResult: (String) -> Unit,
+) {
+    val currentUrl = webView?.url
+    val cmCookies = readMiyousheCookies(currentUrl)
+    if (webView == null) {
+        onResult(cmCookies)
+        return
+    }
+    webView.evaluateJavascript("document.cookie") { jsRaw ->
+        val jsCookie = decodeJsCookieString(jsRaw)
+        val merged = mergeCookieStrings(cmCookies, jsCookie)
+        onResult(merged)
+    }
 }
 
 private val previewQrState = AccountLoginUiState(

@@ -46,19 +46,67 @@ sealed interface AccountLoginAction {
 
 /**
  * Merges Cookie strings captured from multiple miHoYo/Miyoushe domains into one Cookie header.
- * Duplicate cookie names keep the first non-empty value.
+ * Ignores empty values (e.g. `ltoken_v2=`) so cleared cookies on one domain never shadow valid
+ * tokens captured on another domain, and strips surrounding quotes if present.
  */
 fun mergeCookieStrings(vararg rawCookies: String): String {
     val merged = LinkedHashMap<String, String>()
     rawCookies.forEach { raw ->
-        raw.split(';').forEach { part ->
+        raw.replace("\r", "").replace("\n", ";").split(';').forEach { part ->
             val trimmed = part.trim()
             if (trimmed.isEmpty()) return@forEach
-            val name = trimmed.substringBefore('=').trim()
-            if (name.isNotEmpty() && merged[name].isNullOrBlank()) {
-                merged[name] = trimmed
+            val eqIdx = trimmed.indexOf('=')
+            if (eqIdx <= 0) return@forEach
+            val name = trimmed.substring(0, eqIdx).trim()
+            val value = trimmed.substring(eqIdx + 1).trim().removeSurrounding("\"")
+            if (name.isEmpty() || value.isEmpty()) return@forEach
+            val existingValue = merged[name]
+            if (existingValue.isNullOrBlank()) {
+                merged[name] = value
             }
         }
     }
-    return merged.values.joinToString("; ")
+    return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }
+}
+
+/**
+ * Unescapes the raw JSON string literal returned by `WebView.evaluateJavascript("document.cookie")`.
+ */
+fun decodeJsCookieString(rawJsResult: String?): String {
+    val trimmed = rawJsResult?.trim().orEmpty()
+    if (trimmed.isEmpty() || trimmed == "null" || trimmed == "\"\"") return ""
+    val unquoted = if (trimmed.length >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+        trimmed.substring(1, trimmed.length - 1)
+    } else {
+        trimmed
+    }
+    return unquoted
+        .replace("\\\"", "\"")
+        .replace("\\\\", "\\")
+        .replace("\\u003d", "=")
+        .replace("\\u003D", "=")
+        .replace("\\u003b", ";")
+        .replace("\\u003B", ";")
+}
+
+private val AUTH_COOKIE_KEYS = setOf(
+    "ltoken_v2",
+    "ltoken",
+    "cookie_token_v2",
+    "cookie_token",
+    "stoken_v2",
+    "stoken",
+    "login_ticket",
+)
+
+fun hasMiyousheAuthCookie(mergedCookie: String): Boolean {
+    if (mergedCookie.isBlank()) return false
+    return mergedCookie.split(';').any { part ->
+        val trimmed = part.trim()
+        val eqIdx = trimmed.indexOf('=')
+        if (eqIdx <= 0) return@any false
+        val name = trimmed.substring(0, eqIdx).trim().lowercase()
+        val value = trimmed.substring(eqIdx + 1).trim().removeSurrounding("\"")
+        name in AUTH_COOKIE_KEYS && value.isNotEmpty()
+    }
 }

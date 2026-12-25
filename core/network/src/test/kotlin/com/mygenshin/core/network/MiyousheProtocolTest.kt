@@ -139,4 +139,53 @@ class MiyousheProtocolTest {
         assertEquals("https://webstatic.mihoyo.com/", verifyReq.header("Referer"))
         assertNotNull(verifyReq.header("DS"))
     }
+
+    @Test
+    fun `parses Set-Cookie headers from web QR login and signs user game roles request with DS`() {
+        val setCookies = listOf(
+            "ltoken_v2=v2_qr_ltoken; Path=/; Domain=.miyoushe.com; HttpOnly; Secure",
+            "ltmid_v2=mid_qr_01; Path=/; Domain=.miyoushe.com; HttpOnly",
+            "ltuid_v2=1008601; Path=/; Domain=.miyoushe.com",
+            "cookie_token_v2=v2_qr_ctoken; Path=/; Domain=.miyoushe.com; HttpOnly",
+            "account_mid_v2=mid_qr_01; Path=/; Domain=.miyoushe.com",
+            "account_id_v2=1008601; Path=/; Domain=.miyoushe.com",
+        )
+        val rawCookie = MiyousheCookieParser.parseSetCookieHeaders(setCookies)
+        val creds = MiyousheCookieParser.parseCredentials(rawCookie)
+        assertNotNull(creds)
+        requireNotNull(creds)
+        assertEquals("1008601", creds.accountId)
+        assertEquals("mid_qr_01", creds.mid)
+        assertEquals("v2_qr_ltoken", creds.ltoken)
+        assertEquals("v2_qr_ctoken", creds.cookieToken)
+
+        val client = MiyousheApiClient()
+        val rolesReq = client.buildUserGameRolesRequest(
+            credentials = creds,
+            deviceId = "dev-qr-1",
+            deviceFp = "38d81ede0ecc5",
+        )
+        assertNotNull(rolesReq.header("DS"))
+        assertEquals("5", rolesReq.header("x-rpc-client_type"))
+        assertEquals("hk4e_cn", rolesReq.url.queryParameter("game_biz"))
+    }
+
+    @Test
+    fun `cookie parser handles quoted values, login_ticket, and v2 stoken pairing`() {
+        val quoted = """ltuid_v2="12345"; ltoken_v2="v2_tok"; Path=/"""
+        val creds = MiyousheCookieParser.parseCredentials(quoted)
+        assertNotNull(creds)
+        assertEquals("12345", creds?.accountId)
+        assertEquals("v2_tok", creds?.ltoken)
+
+        val ticketPair = MiyousheCookieParser.extractLoginTicket("login_uid=998877; login_ticket=tk_abc123")
+        assertEquals("tk_abc123" to "998877", ticketPair)
+
+        val stokenV2Header = MiyousheCookieParser.buildSTokenCookieHeader(
+            stoken = "v2_stoken_val",
+            mid = "mid_123",
+            uid = "10086",
+        )
+        assertEquals("stoken=v2_stoken_val; mid=mid_123", stokenV2Header)
+    }
 }

@@ -52,6 +52,7 @@ sealed interface QrLoginPollResult {
         val gameToken: String = "",
         val stoken: String = "",
         val mid: String = "",
+        val rawCookie: String = "",
     ) : QrLoginPollResult
     data object Expired : QrLoginPollResult
     data class Failed(val message: String) : QrLoginPollResult

@@ -39,16 +39,33 @@ class MiyousheAccountRepositoryImpl(
         gameToken: String,
         stoken: String,
         mid: String,
+        rawCookie: String,
     ): Result<MiyousheAccount> =
         runCatching {
-            val credentials = if (stoken.isNotBlank()) {
-                apiClient.exchangeSTokenForCredentials(
-                    accountId = accountId,
-                    stoken = stoken,
-                    mid = mid,
-                )
+            val fromSetCookie = if (rawCookie.isNotBlank()) {
+                MiyousheCookieParser.parseCredentials(rawCookie)
             } else {
-                apiClient.exchangeGameTokenForCredentials(accountId, gameToken)
+                null
+            }
+            val credentials = when {
+                fromSetCookie != null && (fromSetCookie.ltoken.isNotBlank() || fromSetCookie.cookieToken.isNotBlank()) -> {
+                    val merged = fromSetCookie.copy(
+                        accountId = fromSetCookie.accountId.ifBlank { accountId },
+                        mid = fromSetCookie.mid.ifBlank { mid },
+                        stoken = fromSetCookie.stoken.ifBlank { stoken },
+                    )
+                    merged.copy(rawCookie = MiyousheCookieParser.buildRecordCookieHeader(merged))
+                }
+                stoken.isNotBlank() -> {
+                    apiClient.exchangeSTokenForCredentials(
+                        accountId = accountId,
+                        stoken = stoken,
+                        mid = mid,
+                    )
+                }
+                else -> {
+                    apiClient.exchangeGameTokenForCredentials(accountId, gameToken)
+                }
             }
             bindAndPersistAccount(credentials)
         }
@@ -56,25 +73,47 @@ class MiyousheAccountRepositoryImpl(
     override suspend fun loginWithCookie(rawCookie: String): Result<MiyousheAccount> =
         runCatching {
             var credentials = MiyousheCookieParser.parseCredentials(rawCookie)
-                ?: throw MiyousheApiException(
+            if (credentials == null) {
+                val loginTicketPair = MiyousheCookieParser.extractLoginTicket(rawCookie)
+                if (loginTicketPair != null && loginTicketPair.second.isNotBlank()) {
+                    val derivedLToken = apiClient.fetchLTokenByLoginTicket(
+                        loginTicket = loginTicketPair.first,
+                        uid = loginTicketPair.second,
+                    ).getOrDefault("")
+                    if (derivedLToken.isNotBlank()) {
+                        val base = MiyousheCredentials(
+                            accountId = loginTicketPair.second,
+                            ltoken = derivedLToken,
+                            rawCookie = rawCookie,
+                        )
+                        credentials = base.copy(
+                            rawCookie = MiyousheCookieParser.buildRecordCookieHeader(base),
+                        )
+                    }
+                }
+            }
+            if (credentials == null) {
+                val foundKeys = MiyousheCookieParser.extractCookieNames(rawCookie)
+                val keyHint = if (foundKeys.isEmpty()) {
+                    "未读取到任何 Cookie，请确认网页内已完成登录（若在卓易通/兼容环境中，可尝试切换上方「通行证页」登录或使用扫码登录）"
+                } else {
+                    "未找到登录凭证（ltoken/cookie_token/stoken），当前仅读取到：${foundKeys.take(6).joinToString(", ")}。请确认已在网页中完成登录，或切换「通行证页」后再提取"
+                }
+                throw MiyousheApiException(
                     kind = MiyousheApiException.Kind.COOKIE_EXPIRED,
-                    message = "Cookie 格式无效，请确认包含 ltoken/cookie_token 或 stoken",
+                    message = keyHint,
                 )
+            }
             // If user provided stoken + mid without ltoken/cookie_token, derive them automatically
             if (credentials.stoken.isNotBlank() && (credentials.ltoken.isBlank() || credentials.cookieToken.isBlank())) {
-                val derivedLToken = apiClient.fetchLTokenBySToken(
+                val exchanged = apiClient.exchangeSTokenForCredentials(
+                    accountId = credentials.accountId,
                     stoken = credentials.stoken,
                     mid = credentials.mid,
-                    uid = credentials.accountId,
-                ).getOrDefault(credentials.ltoken)
-                val derivedCookieToken = apiClient.fetchCookieTokenBySToken(
-                    stoken = credentials.stoken,
-                    mid = credentials.mid,
-                    uid = credentials.accountId,
-                ).getOrDefault(credentials.cookieToken)
+                )
                 credentials = credentials.copy(
-                    ltoken = derivedLToken.ifBlank { credentials.ltoken },
-                    cookieToken = derivedCookieToken.ifBlank { credentials.cookieToken },
+                    ltoken = exchanged.ltoken.ifBlank { credentials.ltoken },
+                    cookieToken = exchanged.cookieToken.ifBlank { credentials.cookieToken },
                 )
                 credentials = credentials.copy(
                     rawCookie = MiyousheCookieParser.buildRecordCookieHeader(credentials),

@@ -107,6 +107,7 @@ class AccountLoginViewModel(
                             gameToken = result.gameToken,
                             stoken = result.stoken,
                             mid = result.mid,
+                            rawCookie = result.rawCookie,
                         )
                         completeResult.onSuccess {
                             _uiState.update { it.copy(loginSucceeded = true, errorMessage = null) }

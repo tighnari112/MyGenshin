@@ -13,6 +13,7 @@ interface AccountRepository {
         gameToken: String = "",
         stoken: String = "",
         mid: String = "",
+        rawCookie: String = "",
     ): Result<MiyousheAccount>
     suspend fun loginWithCookie(rawCookie: String): Result<MiyousheAccount>
 
