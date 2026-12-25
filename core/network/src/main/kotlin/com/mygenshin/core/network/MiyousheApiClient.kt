@@ -94,37 +94,46 @@ class MiyousheApiClient(
             fpMutex.withLock {
                 val deviceId = deviceIdentityStore.getOrCreateDeviceId()
                 val (cachedFp, updatedAt) = deviceIdentityStore.getCachedDeviceFp()
+                val validCachedFp = cachedFp.takeIf { MiyousheCookieParser.isValidDeviceFp(it) }.orEmpty()
                 val now = System.currentTimeMillis()
-                if (!forceRefreshFp && cachedFp.isNotBlank() && now - updatedAt < DEVICE_FP_TTL_MS) {
-                    return@withContext deviceId to cachedFp
+                if (!forceRefreshFp && validCachedFp.isNotBlank() && now - updatedAt < DEVICE_FP_TTL_MS) {
+                    return@withContext deviceId to validCachedFp
                 }
+                val seedFp = validCachedFp.ifBlank { deterministicSeedFp(deviceId) }
                 val freshFp = runCatching {
                     fetchDeviceFp(
                         deviceId = deviceId,
-                        seedFp = cachedFp.ifBlank { DEFAULT_SEED_FP },
+                        seedFp = seedFp,
                         profile = deviceIdentityStore.deviceProfile(),
                     )
                 }.getOrDefault("")
-                if (freshFp.isNotBlank()) {
+                if (MiyousheCookieParser.isValidDeviceFp(freshFp)) {
                     deviceIdentityStore.saveDeviceFp(freshFp, now)
                     deviceId to freshFp
                 } else {
-                    deviceId to cachedFp.ifBlank { DEFAULT_SEED_FP }
+                    deviceId to seedFp
                 }
             }
         }
 
-    internal fun fetchDeviceFp(
+    internal fun deterministicSeedFp(deviceId: String): String {
+        val hash = MiyousheDsSigner.md5Hex("mygenshin_fp:$deviceId")
+        return "38d7f${hash.take(8)}"
+    }
+
+    internal fun buildDeviceFpExtFields(
         deviceId: String,
-        seedFp: String,
         profile: MiyousheDeviceProfile,
-    ): String {
-        val hexChars = "0123456789abcdef"
-        val seedId = buildString(16) {
-            repeat(16) { append(hexChars[Random.nextInt(hexChars.length)]) }
-        }
-        val nowMs = System.currentTimeMillis().toString()
-        val extFields = buildJsonObject {
+        nowMs: Long = System.currentTimeMillis(),
+    ): JsonObject {
+        // Deterministic realistic elapsed durations per device (never raw epoch ms!)
+        val seedInt = (deviceId.hashCode() and 0x7FFFFFFF)
+        val installDays = 35L + (seedInt % 60)
+        val updateDays = 2L + (seedInt % 14)
+        val installDiffMs = installDays * 86_400_000L + (seedInt % 3_600_000L)
+        val updateDiffMs = updateDays * 86_400_000L + ((seedInt / 7) % 3_600_000L)
+        val osBuildTimeMs = (nowMs - (90L + (seedInt % 120)) * 86_400_000L).coerceAtLeast(1_600_000_000_000L)
+        return buildJsonObject {
             put("proxyStatus", 0)
             put("isRoot", 0)
             put("romCapacity", "512")
@@ -142,11 +151,11 @@ class MiyousheApiClient(
             put("devId", "REL")
             put("serialNumber", "unknown")
             put("sdCapacity", "125943")
-            put("buildTime", nowMs)
+            put("buildTime", osBuildTimeMs.toString())
             put("buildUser", "android-build")
             put("simState", 5)
             put("ramRemain", "4096")
-            put("appUpdateTimeDiff", nowMs.toLong())
+            put("appUpdateTimeDiff", updateDiffMs)
             put(
                 "deviceInfo",
                 "${profile.brand}/${profile.productName}/${profile.productName}:${profile.osVersion}/${profile.display}/1:user/release-keys",
@@ -175,18 +184,31 @@ class MiyousheApiClient(
             put("ramCapacity", "12288")
             put("magnetometer", "0.0x0.0x0.0")
             put("display", profile.display)
-            put("appInstallTimeDiff", nowMs.toLong())
-            put("packageVersion", MiyousheDsSigner.SDK_VERSION)
+            put("appInstallTimeDiff", installDiffMs)
+            put("packageVersion", MiyousheDsSigner.APP_VERSION)
             put("gyroscope", "0.0x0.0x0.0")
             put("batteryStatus", 80)
             put("hasKeyboard", 0)
             put("board", profile.board)
-        }.toString()
+        }
+    }
+
+    internal fun fetchDeviceFp(
+        deviceId: String,
+        seedFp: String,
+        profile: MiyousheDeviceProfile,
+    ): String {
+        val hexChars = "0123456789abcdef"
+        val seedId = buildString(16) {
+            repeat(16) { append(hexChars[Random.nextInt(hexChars.length)]) }
+        }
+        val nowMs = System.currentTimeMillis()
+        val extFields = buildDeviceFpExtFields(deviceId, profile, nowMs).toString()
 
         val payload = buildJsonObject {
             put("device_id", deviceId)
             put("seed_id", seedId)
-            put("seed_time", nowMs)
+            put("seed_time", nowMs.toString())
             put("platform", "2")
             put("device_fp", seedFp)
             put("app_name", "bbs_cn")
@@ -392,7 +414,8 @@ class MiyousheApiClient(
     internal fun parseDeviceFpFromData(data: JsonObject): String {
         val code = data.int("code", 200)
         if (code != 200) return ""
-        return data.str("device_fp")
+        val fp = data.str("device_fp")
+        return if (MiyousheCookieParser.isValidDeviceFp(fp)) fp else ""
     }
 
     internal fun parseGeetestChallenge(data: JsonObject, useBbsEndpoint: Boolean): GeetestChallenge {
@@ -783,7 +806,41 @@ class MiyousheApiClient(
         server: String,
     ): DailyNote = withContext(Dispatchers.IO) {
         val params = mapOf("role_id" to gameUid, "server" to server)
-        val data = executeRecordGet(URL_DAILY_NOTE, params, credentials)
+        val data = try {
+            executeRecordGet(URL_DAILY_NOTE, params, credentials)
+        } catch (err: MiyousheApiException) {
+            if (err.kind == MiyousheApiException.Kind.VERIFICATION_REQUIRED && credentials.stoken.isNotBlank()) {
+                val widgetData = runCatching { fetchWidgetDailyNote(credentials) }.getOrNull()
+                if (widgetData != null) {
+                    return@withContext parseDailyNote(gameUid, widgetData)
+                }
+            }
+            throw err
+        }
+        parseDailyNote(gameUid, data)
+    }
+
+    private suspend fun fetchWidgetDailyNote(credentials: MiyousheCredentials): JsonObject {
+        val (deviceId, deviceFp) = ensureDeviceIdentity()
+        val ds = MiyousheDsSigner.createDs2(
+            body = "",
+            queryParams = emptyMap(),
+            salt = MiyousheDsSigner.SALT_6X,
+        )
+        val req = Request.Builder()
+            .url(URL_GENSHIN_WIDGET_V2)
+            .get()
+            .addBbsAppVerificationHeaders(
+                credentials = credentials,
+                ds = ds,
+                deviceId = deviceId,
+                deviceFp = deviceFp,
+            )
+            .build()
+        return executeAndUnwrap(req)
+    }
+
+    private fun parseDailyNote(gameUid: String, data: JsonObject): DailyNote {
         val expeditions = (data["expeditions"] as? JsonArray)?.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             ExpeditionInfo(
@@ -797,7 +854,7 @@ class MiyousheApiClient(
         val transformerReached = recoveryTime?.bool("reached") ?: false
         val transformerText = formatTransformerText(recoveryTime, transformerReached)
 
-        DailyNote(
+        return DailyNote(
             gameUid = gameUid,
             currentResin = data.int("current_resin"),
             maxResin = data.int("max_resin", 200),
@@ -974,15 +1031,26 @@ class MiyousheApiClient(
         deviceFp: String,
     ): Request.Builder {
         val profile = deviceIdentityStore.deviceProfile()
+        // Keep x-rpc-device_fp / x-rpc-device_id 100% consistent with Cookie DEVICEFP / _MHYUUID
+        // so Miyoushe anti-bot does not flag header-vs-cookie fingerprint mismatch (retcode 1034).
+        val effectiveFp = MiyousheCookieParser.extractDeviceFp(credentials.rawCookie)
+            .ifBlank { deviceFp }
+        val effectiveDeviceId = MiyousheCookieParser.extractDeviceId(credentials.rawCookie)
+            .ifBlank { deviceId }
+        val cookieHeader = MiyousheCookieParser.buildRecordCookieHeader(
+            credentials = credentials,
+            deviceFp = effectiveFp,
+            deviceId = effectiveDeviceId,
+        )
         return this
             .header("Accept", "application/json, text/plain, */*")
-            .header("Cookie", MiyousheCookieParser.buildRecordCookieHeader(credentials))
+            .header("Cookie", cookieHeader)
             .header("DS", ds)
             .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
             .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
             .header("x-rpc-channel", CHANNEL_CN)
-            .header("x-rpc-device_id", deviceId)
-            .header("x-rpc-device_fp", deviceFp)
+            .header("x-rpc-device_id", effectiveDeviceId)
+            .header("x-rpc-device_fp", effectiveFp)
             .header("x-rpc-device_name", encodeDeviceName(profile))
             .header("x-rpc-device_model", sanitizeHeaderValue(profile.model))
             .header("x-rpc-sys_version", sanitizeHeaderValue(profile.osVersion))
@@ -1360,6 +1428,8 @@ class MiyousheApiClient(
             "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByLtoken"
         private const val URL_DAILY_NOTE =
             "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/dailyNote"
+        private const val URL_GENSHIN_WIDGET_V2 =
+            "https://api-takumi-record.mihoyo.com/game_record/app/genshin/aapi/widget/v2"
         private const val URL_CHARACTER_LIST =
             "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/character/list"
         private const val URL_CHARACTER_DETAIL =

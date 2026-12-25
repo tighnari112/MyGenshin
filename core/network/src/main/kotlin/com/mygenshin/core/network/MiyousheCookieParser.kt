@@ -52,6 +52,26 @@ object MiyousheCookieParser {
     fun extractCookieNames(rawCookie: String): List<String> =
         parseToMap(rawCookie).keys.toList()
 
+    /**
+     * Extracts a valid non-placeholder `DEVICEFP` cookie if present in the user's raw Cookie,
+     * so request headers (`x-rpc-device_fp`) stay consistent with Cookie `DEVICEFP`.
+     */
+    fun extractDeviceFp(rawCookie: String): String {
+        val fp = parseToMap(rawCookie).lookup("DEVICEFP", "device_fp")
+        return if (isValidDeviceFp(fp)) fp else ""
+    }
+
+    fun extractDeviceId(rawCookie: String): String =
+        parseToMap(rawCookie).lookup("_MHYUUID", "MHYUUID", "DEVICEID")
+
+    fun isValidDeviceFp(fp: String): Boolean {
+        val clean = fp.trim()
+        if (clean.length !in 10..20) return false
+        if (clean.equals("38d7ee834d1e9", ignoreCase = true)) return false
+        if (clean.all { it == '0' }) return false
+        return clean.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    }
+
     fun extractLoginTicket(rawCookie: String): Pair<String, String>? {
         val map = parseToMap(rawCookie)
         val ticket = map.lookup("login_ticket")
@@ -91,7 +111,11 @@ object MiyousheCookieParser {
         )
     }
 
-    fun buildRecordCookieHeader(credentials: MiyousheCredentials): String {
+    fun buildRecordCookieHeader(
+        credentials: MiyousheCredentials,
+        deviceFp: String = "",
+        deviceId: String = "",
+    ): String {
         val parts = LinkedHashMap<String, String>()
         parts.putAll(parseToMap(credentials.rawCookie))
 
@@ -119,6 +143,12 @@ object MiyousheCookieParser {
             } else {
                 parts["cookie_token"] = credentials.cookieToken
             }
+        }
+        if (isValidDeviceFp(deviceFp)) {
+            parts["DEVICEFP"] = deviceFp
+        }
+        if (deviceId.isNotBlank()) {
+            parts.putIfAbsent("_MHYUUID", deviceId)
         }
         // Keep stoken out of web game_record cookies (client_type=5) to avoid cross-client risk flags.
         parts.remove("stoken")

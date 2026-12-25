@@ -145,7 +145,7 @@ class MiyoushePlayerDataRepositoryImpl(
     }
 
     companion object {
-        private const val DAILY_NOTE_THROTTLE_MS = 60_000L // 1 minute anti-spam guard
+        private const val DAILY_NOTE_THROTTLE_MS = 300_000L // 5 minutes (local resin estimator ticks continuously)
         private const val BOX_THROTTLE_MS = 180_000L // 3 minutes
         private const val CHRONICLE_THROTTLE_MS = 180_000L // 3 minutes
     }

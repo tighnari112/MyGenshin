@@ -188,4 +188,43 @@ class MiyousheProtocolTest {
         )
         assertEquals("stoken=v2_stoken_val; mid=mid_123", stokenV2Header)
     }
+
+    @Test
+    fun `device fp ext_fields use realistic time diffs, APP_VERSION, and align Cookie DEVICEFP with headers`() {
+        val client = MiyousheApiClient()
+        val nowMs = 1_750_000_000_000L
+        val ext = client.buildDeviceFpExtFields(
+            deviceId = "device-uuid-test",
+            profile = MiyousheDeviceProfile(),
+            nowMs = nowMs,
+        )
+        assertEquals(MiyousheDsSigner.APP_VERSION, (ext["packageVersion"] as kotlinx.serialization.json.JsonPrimitive).content)
+        val installDiff = (ext["appInstallTimeDiff"] as kotlinx.serialization.json.JsonPrimitive).content.toLong()
+        val updateDiff = (ext["appUpdateTimeDiff"] as kotlinx.serialization.json.JsonPrimitive).content.toLong()
+        val buildTime = (ext["buildTime"] as kotlinx.serialization.json.JsonPrimitive).content.toLong()
+        assertTrue(installDiff in 1_000L until 365L * 86_400_000L)
+        assertTrue(updateDiff in 1_000L until installDiff)
+        assertTrue(buildTime < nowMs - 86_400_000L)
+
+        // Burned public default FP must be rejected
+        assertFalse(MiyousheCookieParser.isValidDeviceFp("38d7ee834d1e9"))
+        assertTrue(MiyousheCookieParser.isValidDeviceFp(client.deterministicSeedFp("device-uuid-test")))
+
+        // When Cookie carries DEVICEFP, request header must match Cookie DEVICEFP
+        val credsWithFp = com.mygenshin.core.model.MiyousheCredentials(
+            accountId = "10086",
+            mid = "mid_1",
+            ltoken = "v2_lt",
+            cookieToken = "v2_ct",
+            rawCookie = "ltoken_v2=v2_lt; DEVICEFP=38d81ede0ecc5; _MHYUUID=cookie-uuid-99",
+        )
+        val req = client.buildUserGameRolesRequest(
+            credentials = credsWithFp,
+            deviceId = "other-dev",
+            deviceFp = "38d7faabbccdd",
+        )
+        assertEquals("38d81ede0ecc5", req.header("x-rpc-device_fp"))
+        assertEquals("cookie-uuid-99", req.header("x-rpc-device_id"))
+        assertTrue(req.header("Cookie").orEmpty().contains("DEVICEFP=38d81ede0ecc5"))
+    }
 }

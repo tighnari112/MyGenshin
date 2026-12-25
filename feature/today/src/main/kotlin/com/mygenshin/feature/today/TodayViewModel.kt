@@ -216,7 +216,7 @@ class TodayViewModel(
                 noteUiState.update {
                     it.copy(
                         isRefreshing = false,
-                        verificationRequired = verificationRequired || it.verificationRequired,
+                        verificationRequired = verificationRequired,
                         errorMessage = if (verificationRequired) null else error.toUserMessage(),
                     )
                 }
