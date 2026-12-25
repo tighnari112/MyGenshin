@@ -213,7 +213,8 @@ class MiyousheProtocolTest {
         assertFalse(MiyousheCookieParser.isValidDeviceFp("38d7ee834d1e9"))
         assertTrue(MiyousheCookieParser.isValidDeviceFp(client.deterministicSeedFp("device-uuid-test")))
 
-        // When Cookie carries DEVICEFP, request header must match Cookie DEVICEFP
+        // Request headers always keep the registered (deviceId, deviceFp) pair intact
+        // rather than mixing Cookie _MHYUUID with an unrelated deviceFp.
         val credsWithFp = com.mygenshin.core.model.MiyousheCredentials(
             accountId = "10086",
             mid = "mid_1",
@@ -223,11 +224,11 @@ class MiyousheProtocolTest {
         )
         val req = client.buildUserGameRolesRequest(
             credentials = credsWithFp,
-            deviceId = "other-dev",
+            deviceId = "registered-dev-uuid",
             deviceFp = "38d7faabbccdd",
         )
-        assertEquals("38d81ede0ecc5", req.header("x-rpc-device_fp"))
-        assertEquals("cookie-uuid-99", req.header("x-rpc-device_id"))
+        assertEquals("38d7faabbccdd", req.header("x-rpc-device_fp"))
+        assertEquals("registered-dev-uuid", req.header("x-rpc-device_id"))
         assertTrue(req.header("Cookie").orEmpty().contains("ltoken_v2=v2_lt"))
         assertTrue(req.header("Cookie").orEmpty().contains("cookie_token_v2=v2_ct"))
     }

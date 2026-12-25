@@ -6,6 +6,7 @@ import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -70,6 +71,7 @@ fun GsGeetestVerifySheet(
     var reloadNonce by remember { mutableIntStateOf(0) }
     var isCreating by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
+    var useOfficialWebFallback by remember { mutableStateOf(false) }
     var challenge by remember { mutableStateOf<GeetestChallenge?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -79,10 +81,12 @@ fun GsGeetestVerifySheet(
             errorMessage = null
             isCreating = false
             isSubmitting = false
+            useOfficialWebFallback = false
             return@LaunchedEffect
         }
         isCreating = true
         isSubmitting = false
+        useOfficialWebFallback = false
         errorMessage = null
         challenge = null
         onCreateChallenge()
@@ -108,13 +112,44 @@ fun GsGeetestVerifySheet(
                 .navigationBarsPadding(),
         ) {
             Text(
-                text = "请在下方手动完成米游社极验安全验证，通过后将自动继续刷新数据。",
+                text = if (useOfficialWebFallback) {
+                    "请在下方米游社官方战绩页完成安全验证（若弹出滑块/点选请完成），看到实时便笺后点击「已完成，刷新数据」。"
+                } else {
+                    "请在下方手动完成米游社极验安全验证，通过后将自动继续刷新数据。"
+                },
                 style = MiuixTheme.textStyles.body2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(spacing.md))
 
             when {
+                useOfficialWebFallback -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(440.dp)
+                            .squircleClip(GsTheme.shapes.cardInner),
+                    ) {
+                        if (LocalInspectionMode.current) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "米游社官方战绩页验证（预览）",
+                                    style = MiuixTheme.textStyles.body2,
+                                    color = colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                        } else {
+                            OfficialRecordFallbackWebView(
+                                cookieHeader = challenge?.webCookieHeader.orEmpty(),
+                                userAgent = challenge?.userAgent.orEmpty(),
+                            )
+                        }
+                    }
+                }
+
                 isCreating -> {
                     Column(
                         modifier = Modifier
@@ -170,7 +205,7 @@ fun GsGeetestVerifySheet(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         ) {
                             TextButton(
                                 text = if (copied) "已复制" else "复制错误信息",
@@ -179,6 +214,14 @@ fun GsGeetestVerifySheet(
                                     copied = true
                                 },
                                 colors = ButtonDefaults.textButtonColors(),
+                            )
+                            TextButton(
+                                text = "改用官方网页验证",
+                                onClick = {
+                                    errorMessage = null
+                                    useOfficialWebFallback = true
+                                },
+                                colors = ButtonDefaults.textButtonColorsPrimary(),
                             )
                         }
                     }
@@ -236,7 +279,7 @@ fun GsGeetestVerifySheet(
             Spacer(Modifier.height(spacing.md))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
@@ -244,11 +287,30 @@ fun GsGeetestVerifySheet(
                     onClick = onDismiss,
                     colors = ButtonDefaults.textButtonColors(),
                 )
-                TextButton(
-                    text = "重新获取验证",
-                    onClick = { reloadNonce += 1 },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
+                if (useOfficialWebFallback) {
+                    TextButton(
+                        text = "已完成，刷新数据",
+                        onClick = {
+                            onDismiss()
+                            onVerified()
+                        },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                } else {
+                    TextButton(
+                        text = "官方网页验证",
+                        onClick = {
+                            errorMessage = null
+                            useOfficialWebFallback = true
+                        },
+                        colors = ButtonDefaults.textButtonColors(),
+                    )
+                    TextButton(
+                        text = "重新获取验证",
+                        onClick = { reloadNonce += 1 },
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                    )
+                }
             }
             Spacer(Modifier.height(spacing.md))
         }
@@ -515,6 +577,80 @@ private fun buildGeetestHtml(
     """.trimIndent()
 }
 
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+@Composable
+private fun OfficialRecordFallbackWebView(
+    cookieHeader: String,
+    userAgent: String,
+) {
+    val webViewHolder = remember { arrayOfNulls<WebView>(1) }
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { context ->
+            WebView(context).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                @Suppress("DEPRECATION")
+                settings.databaseEnabled = true
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                settings.userAgentString = userAgent.ifBlank {
+                    settings.userAgentString.replace("; wv", "").ifBlank { MOBILE_CHROME_UA }
+                }
+
+                val cookieManager = CookieManager.getInstance()
+                cookieManager.setAcceptCookie(true)
+                cookieManager.setAcceptThirdPartyCookies(this, true)
+                if (cookieHeader.isNotBlank()) {
+                    val domains = listOf(".mihoyo.com", ".miyoushe.com")
+                    val urls = listOf("https://webstatic.mihoyo.com/", "https://api-takumi-record.mihoyo.com/", "https://m.miyoushe.com/")
+                    cookieHeader.split(';').forEach { part ->
+                        val trimmed = part.trim()
+                        val eqIdx = trimmed.indexOf('=')
+                        if (eqIdx > 0) {
+                            val name = trimmed.substring(0, eqIdx).trim()
+                            val value = trimmed.substring(eqIdx + 1).trim()
+                            if (name.isNotEmpty() && value.isNotEmpty()) {
+                                for (domain in domains) {
+                                    for (u in urls) {
+                                        cookieManager.setCookie(u, "$name=$value; Domain=$domain; Path=/; Secure")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    runCatching { cookieManager.flush() }
+                }
+
+                setOnTouchListener { v, _ ->
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    false
+                }
+                webChromeClient = WebChromeClient()
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                    ): Boolean {
+                        val scheme = request?.url?.scheme?.lowercase().orEmpty()
+                        return scheme != "http" && scheme != "https"
+                    }
+                }
+                loadUrl(OFFICIAL_DAILY_NOTE_WEB_URL)
+                webViewHolder[0] = this
+            }
+        },
+    )
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewHolder[0]?.stopLoading()
+            webViewHolder[0]?.destroy()
+            webViewHolder[0] = null
+        }
+    }
+}
+
 private const val GEETEST_BASE_URL = "https://static.geetest.com"
+private const val OFFICIAL_DAILY_NOTE_WEB_URL =
+    "https://webstatic.mihoyo.com/app/community-game-records/index.html?bbs_presentation_style=fullscreen&v=101&gid=2#/ys/daily"
 private const val MOBILE_CHROME_UA =
     "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"

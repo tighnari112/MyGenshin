@@ -158,11 +158,11 @@ class MiyousheApiClient(
             put("deviceType", profile.productName)
             put("devId", "REL")
             put("serialNumber", "unknown")
-            put("sdCapacity", "125943")
+            put("sdCapacity", 512215)
             put("buildTime", osBuildTimeMs.toString())
             put("buildUser", "android-build")
             put("simState", 5)
-            put("ramRemain", "4096")
+            put("ramRemain", "239814")
             put("appUpdateTimeDiff", updateDiffMs)
             put(
                 "deviceInfo",
@@ -183,7 +183,7 @@ class MiyousheApiClient(
             put("osVersion", profile.osVersion)
             put("vendor", "unknown")
             put("accelerometer", "0.0x9.8x0.0")
-            put("sdRemain", "100000")
+            put("sdRemain", 239600)
             put("buildTags", "release-keys")
             put("packageName", "com.mihoyo.hyperion")
             put("networkType", "WiFi")
@@ -207,14 +207,15 @@ class MiyousheApiClient(
         profile: MiyousheDeviceProfile,
     ): String {
         val hexChars = "0123456789abcdef"
-        val seedId = buildString(16) {
+        val hardwareDeviceId = buildString(16) {
             repeat(16) { append(hexChars[Random.nextInt(hexChars.length)]) }
         }
+        val seedId = UUID.randomUUID().toString().lowercase()
         val nowMs = System.currentTimeMillis()
         val extFields = buildDeviceFpExtFields(deviceId, profile, nowMs).toString()
 
         val payload = buildJsonObject {
-            put("device_id", deviceId)
+            put("device_id", hardwareDeviceId)
             put("seed_id", seedId)
             put("seed_time", nowMs.toString())
             put("platform", "2")
@@ -241,6 +242,7 @@ class MiyousheApiClient(
             val profile = deviceIdentityStore.deviceProfile()
             val ua = buildHyperionUserAgent(profile)
             val challengePath = lastBlockedChallengePath.get().ifBlank { URL_DAILY_NOTE }
+            val webCookieHeader = MiyousheCookieParser.buildRecordCookieHeader(credentials)
             activeVerificationPath.set(challengePath)
             val primaryAttempt = runCatching {
                 val req = buildCreateCardVerificationRequest(
@@ -255,6 +257,7 @@ class MiyousheApiClient(
                     useBbsEndpoint = false,
                     challengePath = challengePath,
                     userAgent = ua,
+                    webCookieHeader = webCookieHeader,
                 )
             }
             if (primaryAttempt.isSuccess) return@withContext primaryAttempt.getOrThrow()
@@ -271,6 +274,7 @@ class MiyousheApiClient(
                     useBbsEndpoint = true,
                     challengePath = challengePath,
                     userAgent = ua,
+                    webCookieHeader = webCookieHeader,
                 )
             }
 
@@ -468,6 +472,7 @@ class MiyousheApiClient(
         useBbsEndpoint: Boolean,
         challengePath: String = URL_DAILY_NOTE,
         userAgent: String = "",
+        webCookieHeader: String = "",
     ): GeetestChallenge {
         val gt = data.str("gt")
         val challenge = data.str("challenge")
@@ -485,6 +490,7 @@ class MiyousheApiClient(
             useBbsEndpoint = useBbsEndpoint,
             challengePath = challengePath,
             userAgent = userAgent,
+            webCookieHeader = webCookieHeader,
         )
     }
 
@@ -1085,7 +1091,8 @@ class MiyousheApiClient(
 
     /**
      * Clean header set for `card/wapi/createVerification` & `card/wapi/verifyVerification`,
-     * aligned with live-verified clients (no conflicting x-rpc-page / x-rpc-tool_verison / Referer).
+     * aligned with Snap.Hutao's XRpc client. Always keeps `(deviceId, deviceFp)` paired
+     * identically to the `bbs_device_id` registered in `getFp`.
      */
     private fun Request.Builder.addCardVerificationHeaders(
         credentials: MiyousheCredentials,
@@ -1095,15 +1102,7 @@ class MiyousheApiClient(
         challengePath: String,
     ): Request.Builder {
         val profile = deviceIdentityStore.deviceProfile()
-        val effectiveFp = MiyousheCookieParser.extractDeviceFp(credentials.rawCookie)
-            .ifBlank { deviceFp }
-        val effectiveDeviceId = MiyousheCookieParser.extractDeviceId(credentials.rawCookie)
-            .ifBlank { deviceId }
-        val cookieHeader = MiyousheCookieParser.buildRecordCookieHeader(
-            credentials = credentials,
-            deviceFp = effectiveFp,
-            deviceId = effectiveDeviceId,
-        )
+        val cookieHeader = MiyousheCookieParser.buildRecordCookieHeader(credentials)
         return this
             .header("Accept", "application/json")
             .header("Cookie", cookieHeader)
@@ -1111,8 +1110,8 @@ class MiyousheApiClient(
             .header("User-Agent", buildHyperionUserAgent(profile))
             .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
             .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
-            .header("x-rpc-device_id", effectiveDeviceId)
-            .header("x-rpc-device_fp", effectiveFp)
+            .header("x-rpc-device_id", deviceId)
+            .header("x-rpc-device_fp", deviceFp)
             .header("x-rpc-challenge_game", CHALLENGE_GAME_GENSHIN)
             .header("x-rpc-challenge_path", challengePath)
     }
@@ -1124,17 +1123,7 @@ class MiyousheApiClient(
         deviceFp: String,
     ): Request.Builder {
         val profile = deviceIdentityStore.deviceProfile()
-        // Keep x-rpc-device_fp / x-rpc-device_id 100% consistent with Cookie DEVICEFP / _MHYUUID
-        // so Miyoushe anti-bot does not flag header-vs-cookie fingerprint mismatch (retcode 1034).
-        val effectiveFp = MiyousheCookieParser.extractDeviceFp(credentials.rawCookie)
-            .ifBlank { deviceFp }
-        val effectiveDeviceId = MiyousheCookieParser.extractDeviceId(credentials.rawCookie)
-            .ifBlank { deviceId }
-        val cookieHeader = MiyousheCookieParser.buildRecordCookieHeader(
-            credentials = credentials,
-            deviceFp = effectiveFp,
-            deviceId = effectiveDeviceId,
-        )
+        val cookieHeader = MiyousheCookieParser.buildRecordCookieHeader(credentials)
         return this
             .header("Accept", "application/json, text/plain, */*")
             .header("Cookie", cookieHeader)
@@ -1142,8 +1131,8 @@ class MiyousheApiClient(
             .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
             .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
             .header("x-rpc-channel", CHANNEL_CN)
-            .header("x-rpc-device_id", effectiveDeviceId)
-            .header("x-rpc-device_fp", effectiveFp)
+            .header("x-rpc-device_id", deviceId)
+            .header("x-rpc-device_fp", deviceFp)
             .header("x-rpc-device_name", encodeDeviceName(profile))
             .header("x-rpc-device_model", sanitizeHeaderValue(profile.model))
             .header("x-rpc-sys_version", sanitizeHeaderValue(profile.osVersion))

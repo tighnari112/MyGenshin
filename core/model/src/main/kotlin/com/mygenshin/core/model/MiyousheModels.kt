@@ -221,6 +221,7 @@ data class GeetestChallenge(
     val useBbsEndpoint: Boolean = false,
     val challengePath: String = "",
     val userAgent: String = "",
+    val webCookieHeader: String = "",
 )
 
 @Serializable

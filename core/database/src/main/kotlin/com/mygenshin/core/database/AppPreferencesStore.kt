@@ -98,7 +98,7 @@ class AppPreferencesStore(context: Context) {
         private val KEY_FONT_WEIGHT = intPreferencesKey("theme_font_weight")
         private val KEY_WIKI_SYNC_MILLIS = longPreferencesKey("wiki_sync_millis")
         private val KEY_DEVICE_ID = stringPreferencesKey("miyoushe_device_id")
-        private val KEY_DEVICE_FP = stringPreferencesKey("miyoushe_device_fp_v2")
-        private val KEY_DEVICE_FP_UPDATED_AT = longPreferencesKey("miyoushe_device_fp_updated_at_v2")
+        private val KEY_DEVICE_FP = stringPreferencesKey("miyoushe_device_fp_v3")
+        private val KEY_DEVICE_FP_UPDATED_AT = longPreferencesKey("miyoushe_device_fp_updated_at_v3")
     }
 }
