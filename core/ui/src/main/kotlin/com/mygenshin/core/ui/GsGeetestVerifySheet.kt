@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,10 +28,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mygenshin.core.designsystem.theme.GsTheme
@@ -148,17 +152,35 @@ fun GsGeetestVerifySheet(
                 }
 
                 errorMessage != null -> {
+                    @Suppress("DEPRECATION")
+                    val clipboard = LocalClipboardManager.current
+                    var copied by remember(errorMessage) { mutableStateOf(false) }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = spacing.md),
                         verticalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
-                        Text(
-                            text = errorMessage.orEmpty(),
-                            style = MiuixTheme.textStyles.body2,
-                            color = colorScheme.error,
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                style = MiuixTheme.textStyles.body2,
+                                color = colorScheme.error,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(
+                                text = if (copied) "已复制" else "复制错误信息",
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(errorMessage.orEmpty()))
+                                    copied = true
+                                },
+                                colors = ButtonDefaults.textButtonColors(),
+                            )
+                        }
                     }
                 }
 
@@ -243,6 +265,8 @@ private fun GeetestInteractiveWebView(
     val isDark = GsTheme.isDark
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val webViewHolder = remember { arrayOfNulls<WebView>(1) }
+    val latestOnSuccess by rememberUpdatedState(onSuccess)
+    val latestOnError by rememberUpdatedState(onError)
 
     val html = remember(challenge.gt, challenge.challenge, challenge.newCaptcha, isDark) {
         buildGeetestHtml(
@@ -279,18 +303,13 @@ private fun GeetestInteractiveWebView(
                 addJavascriptInterface(
                     GeetestJsBridge(
                         mainHandler = mainHandler,
-                        onSuccess = onSuccess,
-                        onError = onError,
+                        onSuccess = { latestOnSuccess(it) },
+                        onError = { latestOnError(it) },
                     ),
                     "GeetestBridge",
                 )
-                loadDataWithBaseURL(
-                    "https://act.mihoyo.com/",
-                    html,
-                    "text/html",
-                    "UTF-8",
-                    null,
-                )
+                // Tag and initial load happen once inside `update` so Geetest's single-use
+                // challenge is never initialized twice on mount.
                 webViewHolder[0] = this
             }
         },
@@ -298,7 +317,7 @@ private fun GeetestInteractiveWebView(
             if (webView.tag != challenge.challenge) {
                 webView.tag = challenge.challenge
                 webView.loadDataWithBaseURL(
-                    "https://act.mihoyo.com/",
+                    GEETEST_BASE_URL,
                     html,
                     "text/html",
                     "UTF-8",
@@ -395,12 +414,15 @@ private fun buildGeetestHtml(
           <script>
             (function() {
               var scripts = [
+                "https://static.geetest.com/static/js/gt.0.5.0.js",
+                "https://static.geevisit.com/static/js/gt.0.5.0.js",
                 "https://static.geetest.com/static/js/gt.0.4.9.js",
                 "https://static.geevisit.com/static/js/gt.0.4.9.js",
                 "https://static.geetest.com/static/tools/gt.js",
                 "https://static.geevisit.com/static/tools/gt.js"
               ];
               var idx = 0;
+              var submitted = false;
 
               function setStatus(text) {
                 var el = document.getElementById("status");
@@ -418,6 +440,7 @@ private fun buildGeetestHtml(
                   challenge: "$safeChallenge",
                   new_captcha: ${if (newCaptcha) "true" else "false"},
                   offline: false,
+                  api_server: "api.geetest.com",
                   product: "popup",
                   width: "100%",
                   https: true,
@@ -428,15 +451,16 @@ private fun buildGeetestHtml(
                     setStatus("请点击下方按钮并手动完成安全验证");
                   });
                   captchaObj.onSuccess(function() {
+                    if (submitted) return;
                     var result = captchaObj.getValidate();
                     if (result && result.geetest_validate) {
+                      submitted = true;
+                      var ch = (result.geetest_challenge || "$safeChallenge").trim();
+                      var vl = String(result.geetest_validate).trim();
+                      var sc = (result.geetest_seccode ? String(result.geetest_seccode).trim() : (vl + "|jordan"));
                       setStatus("验证通过，正在提交…");
                       if (window.GeetestBridge) {
-                        window.GeetestBridge.onGeetestSuccess(
-                          result.geetest_challenge || "$safeChallenge",
-                          result.geetest_validate,
-                          result.geetest_seccode || (result.geetest_validate + "|jordan")
-                        );
+                        window.GeetestBridge.onGeetestSuccess(ch, vl, sc);
                       }
                     }
                   });
@@ -474,5 +498,6 @@ private fun buildGeetestHtml(
     """.trimIndent()
 }
 
+private const val GEETEST_BASE_URL = "https://webstatic.mihoyo.com/"
 private const val MOBILE_CHROME_UA =
     "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"

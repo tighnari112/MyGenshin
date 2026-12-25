@@ -84,4 +84,59 @@ class MiyousheProtocolTest {
         assertTrue(challenge.newCaptcha)
         assertFalse(challenge.useBbsEndpoint)
     }
+
+    @Test
+    fun `mapApiError avoids duplicate retcode suffix and classifies 10041`() {
+        val client = MiyousheApiClient()
+        val (kindBlank, msgBlank) = client.mapApiError(-1, "")
+        assertEquals(com.mygenshin.core.model.MiyousheApiException.Kind.NETWORK_OR_API_ERROR, kindBlank)
+        assertEquals("请求失败 (-1)", msgBlank)
+        assertFalse(msgBlank.contains("(-1) (-1)"))
+
+        val (_, msgNamed) = client.mapApiError(-1, "param error")
+        assertEquals("param error (-1)", msgNamed)
+
+        val (kindVerify, _) = client.mapApiError(10041, "")
+        assertEquals(com.mygenshin.core.model.MiyousheApiException.Kind.VERIFICATION_REQUIRED, kindVerify)
+    }
+
+    @Test
+    fun `card verification requests align with current CN Hyperion headers and is_high=false`() {
+        val client = MiyousheApiClient()
+        val creds = com.mygenshin.core.model.MiyousheCredentials(
+            accountId = "123456",
+            mid = "mid_xyz",
+            ltoken = "v2_ltoken",
+            cookieToken = "v2_cookie",
+        )
+        val createReq = client.buildCreateCardVerificationRequest(
+            credentials = creds,
+            deviceId = "dev-1",
+            deviceFp = "38d81ede0ecc5",
+        )
+        assertEquals("false", createReq.url.queryParameter("is_high"))
+        assertEquals("com.mihoyo.hyperion", createReq.header("X-Requested-With"))
+        assertEquals("https://webstatic.mihoyo.com/", createReq.header("Referer"))
+        assertEquals("https://webstatic.mihoyo.com", createReq.header("Origin"))
+        assertEquals("2", createReq.header("x-rpc-challenge_game"))
+        assertEquals("miyousheluodi", createReq.header("x-rpc-channel"))
+        assertEquals(MiyousheDsSigner.APP_VERSION, createReq.header("x-rpc-app_version"))
+
+        val verifyReq = client.buildVerifyVerificationRequest(
+            credentials = creds,
+            validation = com.mygenshin.core.model.GeetestValidation(
+                challenge = "abcdef1234567890abcdef1234567890ab",
+                validate = "val123",
+                seccode = "val123|jordan",
+            ),
+            deviceId = "dev-1",
+            deviceFp = "38d81ede0ecc5",
+            useBbsEndpoint = false,
+        )
+        assertEquals("POST", verifyReq.method)
+        assertEquals("com.mihoyo.hyperion", verifyReq.header("X-Requested-With"))
+        assertEquals("2", verifyReq.header("x-rpc-challenge_game"))
+        assertEquals("https://webstatic.mihoyo.com/", verifyReq.header("Referer"))
+        assertNotNull(verifyReq.header("DS"))
+    }
 }

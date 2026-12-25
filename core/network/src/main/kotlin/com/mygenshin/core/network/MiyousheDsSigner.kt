@@ -8,7 +8,8 @@ import kotlin.random.Random
  */
 object MiyousheDsSigner {
 
-    const val APP_VERSION = "2.71.1"
+    const val APP_VERSION = "2.119.2"
+    const val SDK_VERSION = "2.44.0"
     const val CLIENT_TYPE_ANDROID = "2"
     const val CLIENT_TYPE_WEB = "5"
     const val BBS_APP_ID = "bll8iq97cem8"
@@ -28,7 +29,7 @@ object MiyousheDsSigner {
         queryParams: Map<String, String> = emptyMap(),
         salt: String = SALT_4X,
         timestampSeconds: Long = System.currentTimeMillis() / 1000L,
-        randomInt: Int = Random.nextInt(100_000, 200_000),
+        randomInt: Int = Random.nextInt(100_001, 200_000),
     ): String {
         val sortedQuery = queryParams.entries
             .sortedBy { it.key }
