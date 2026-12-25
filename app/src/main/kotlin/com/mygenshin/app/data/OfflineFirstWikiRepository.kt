@@ -225,7 +225,11 @@ class OfflineFirstWikiRepository(
                             detail.constellations.isEmpty() ||
                             detail.baseProps.isEmpty()
                         if (!TravelerIdResolver.isStaleOrBrokenDetail(detail) && !incomplete) {
-                            return Result.success(detail)
+                            val healed = healCharacterDetailIfNeeded(resolvedId, detail)
+                            if (healed != detail) {
+                                wikiDao.updateCharacterDetail(resolvedId, json.encodeToString(healed))
+                            }
+                            return Result.success(healed)
                         }
                     }
             }
@@ -238,7 +242,7 @@ class OfflineFirstWikiRepository(
                 yattaDetail.baseProps.isEmpty() ||
                 yattaDetail.promotes.isEmpty()
 
-            val finalDetail = if (needsSnapSupplement && !TravelerIdResolver.isTravelerId(resolvedId)) {
+            val merged = if (needsSnapSupplement && !TravelerIdResolver.isTravelerId(resolvedId)) {
                 val snapDetail = runCatching { snapClient.fetchCharacterDetail(resolvedId) }.getOrNull()
                 when {
                     yattaDetail != null && snapDetail != null -> mergeCharacterDetails(yattaDetail, snapDetail)
@@ -249,6 +253,7 @@ class OfflineFirstWikiRepository(
             } else {
                 yattaDetail ?: snapClient.fetchCharacterDetail(resolvedId)
             }
+            val finalDetail = healCharacterDetailIfNeeded(resolvedId, merged)
             wikiDao.updateCharacterDetail(resolvedId, json.encodeToString(finalDetail))
             finalDetail
         }.recoverCatching { err ->
@@ -264,8 +269,36 @@ class OfflineFirstWikiRepository(
         }
     }
 
+    private suspend fun healCharacterDetailIfNeeded(
+        resolvedId: String,
+        detail: WikiCharacterDetail,
+    ): WikiCharacterDetail {
+        val cleanedTalents = detail.talents.filterNot {
+            it.name.isBlank() && it.description.isBlank() && it.levels.isEmpty()
+        }
+        val hasRawParam = detail.linkDefinitions.values.any { it.description.contains("{PARAM#") }
+        val resolvedLinks = if (hasRawParam && !TravelerIdResolver.isTravelerId(resolvedId)) {
+            val proudParams = runCatching { snapClient.fetchCharacterProudParams(resolvedId) }.getOrDefault(emptyMap())
+            if (proudParams.isNotEmpty()) {
+                detail.linkDefinitions.mapValues { (_, def) ->
+                    def.copy(description = SnapMetadataApiClient.resolveParamPlaceholders(def.description, proudParams))
+                }
+            } else {
+                detail.linkDefinitions
+            }
+        } else {
+            detail.linkDefinitions
+        }
+        return if (cleanedTalents.size != detail.talents.size || resolvedLinks != detail.linkDefinitions) {
+            detail.copy(talents = cleanedTalents, linkDefinitions = resolvedLinks)
+        } else {
+            detail
+        }
+    }
+
     override suspend fun getWeaponDetail(id: Int, forceRefresh: Boolean): Result<WikiWeaponDetail> {
         val localEntity = wikiDao.getWeapon(id)
+        val expectedType = localEntity?.toDomain()?.weaponType
         if (!forceRefresh) {
             val cached = localEntity?.detailJson
             if (!cached.isNullOrBlank()) {
@@ -273,7 +306,15 @@ class OfflineFirstWikiRepository(
                     .onSuccess { detail ->
                         val incomplete = detail.baseProps.isEmpty() ||
                             (detail.summary.rarity.stars >= 3 && detail.refinements.isEmpty())
-                        if (!incomplete) return Result.success(detail)
+                        if (!incomplete) {
+                            // Auto-heal stale cached weapon details that previously misparsed Chinese type strings as SWORD
+                            if (expectedType != null && detail.summary.weaponType != expectedType) {
+                                val healed = detail.copy(summary = detail.summary.copy(weaponType = expectedType))
+                                wikiDao.updateWeaponDetail(id, json.encodeToString(healed))
+                                return Result.success(healed)
+                            }
+                            return Result.success(detail)
+                        }
                     }
             }
         }

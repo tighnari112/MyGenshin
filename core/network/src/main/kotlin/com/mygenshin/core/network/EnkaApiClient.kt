@@ -103,19 +103,56 @@ class EnkaApiClient(
     ): EnkaCharacter? {
         val avatarId = obj.int("avatarId")
         if (avatarId == 0) return null
-        val wikiChar = wikiCharactersById[avatarId.toString()]
-            ?: wikiCharactersById.entries.firstOrNull { it.key.startsWith("$avatarId-") }?.value
+        val skillDepotId = obj.int("skillDepotId")
+        val travelerElementSlug = travelerElementSlugFromDepot(skillDepotId)
+        val wikiChar = if (travelerElementSlug != null) {
+            wikiCharactersById["$avatarId-$travelerElementSlug"]
+                ?: wikiCharactersById[avatarId.toString()]
+                ?: wikiCharactersById.entries.firstOrNull { it.key.startsWith("$avatarId-") }?.value
+        } else {
+            wikiCharactersById[avatarId.toString()]
+                ?: wikiCharactersById.entries.firstOrNull { it.key.startsWith("$avatarId-") }?.value
+        }
 
         val propMap = obj["propMap"] as? JsonObject
         val level = ((propMap?.get("4001") as? JsonObject)?.str("val")?.toIntOrNull()) ?: 1
         val constellation = (obj["talentIdList"] as? JsonArray)?.size ?: 0
         val friendship = (obj["fetterInfo"] as? JsonObject)?.int("expLevel") ?: 0
-        val skillLevels = (obj["skillLevelMap"] as? JsonObject)
+        val isTraveler = avatarId == 10000005 || avatarId == 10000007
+        val baseSkillLevels = (obj["skillLevelMap"] as? JsonObject)
             ?.entries
-            ?.sortedBy { it.key.toIntOrNull() ?: Int.MAX_VALUE }
+            ?.sortedWith(
+                compareBy<Map.Entry<String, kotlinx.serialization.json.JsonElement>> { entry ->
+                    val sid = entry.key.toIntOrNull() ?: Int.MAX_VALUE
+                    // Traveler normal attack skillId is 10054x/10055x while E/Q are 10067..10605
+                    if (isTraveler && sid in 100540..100559) 0 else 1
+                }.thenBy { it.key.toIntOrNull() ?: Int.MAX_VALUE },
+            )
             ?.mapNotNull { (it.value as? JsonPrimitive)?.intOrNull }
             ?.take(3)
-            .orEmpty()
+            ?.toMutableList()
+            ?: mutableListOf()
+
+        // Apply constellation/passive extra skill levels (e.g., C3/C5 +3, Tartaglia A +1).
+        // Across all Genshin avatars, ProudSkillGroupId % 100 is 30/31 (A), 32 (E), 39 (Q).
+        val extraLevelMap = obj["proudSkillExtraLevelMap"] as? JsonObject
+        if (extraLevelMap != null && baseSkillLevels.isNotEmpty()) {
+            for ((groupKey, valEl) in extraLevelMap.entries) {
+                val groupId = groupKey.toIntOrNull() ?: continue
+                val bonus = (valEl as? JsonPrimitive)?.intOrNull ?: continue
+                if (bonus <= 0) continue
+                val slotIndex = when (groupId % 100) {
+                    30, 31 -> 0
+                    32 -> 1
+                    39 -> 2
+                    else -> -1
+                }
+                if (slotIndex in baseSkillLevels.indices) {
+                    baseSkillLevels[slotIndex] = baseSkillLevels[slotIndex] + bonus
+                }
+            }
+        }
+        val skillLevels = baseSkillLevels.toList()
 
         val fight = obj["fightPropMap"] as? JsonObject
         val maxHp = fight.double("2000").takeIf { it > 0.0 } ?: fight.double("1")
@@ -280,6 +317,17 @@ class EnkaApiClient(
         "EQUIP_RING" -> 4
         "EQUIP_DRESS" -> 5
         else -> 9
+    }
+
+    private fun travelerElementSlugFromDepot(skillDepotId: Int): String? = when (skillDepotId) {
+        502, 702 -> "pyro"
+        503, 703 -> "hydro"
+        504, 704 -> "anemo"
+        505, 705 -> "cryo"
+        506, 706 -> "geo"
+        507, 707 -> "electro"
+        508, 708 -> "dendro"
+        else -> null
     }
 
     private fun parseRarity(stars: Int): Rarity = when (stars) {

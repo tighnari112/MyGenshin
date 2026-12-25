@@ -35,6 +35,7 @@ import com.mygenshin.core.model.EnkaRepository
 import com.mygenshin.core.model.GachaRepository
 import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.WikiRepository
+import com.mygenshin.core.network.BwikiApiClient
 import com.mygenshin.core.network.EnkaApiClient
 import com.mygenshin.core.network.MiyousheApiClient
 import com.mygenshin.core.network.MiyousheDeviceIdentityStore
@@ -66,6 +67,7 @@ class AppContainer(context: Context) {
     private val database: MyGenshinDatabase = MyGenshinDatabase.create(context)
     private val yattaApiClient: YattaApiClient = YattaApiClient()
     private val snapMetadataApiClient: SnapMetadataApiClient = SnapMetadataApiClient()
+    private val bwikiApiClient: BwikiApiClient = BwikiApiClient()
     private val deviceIdentityStore: MiyousheDeviceIdentityStore = object : MiyousheDeviceIdentityStore {
         override suspend fun getOrCreateDeviceId(): String =
             preferencesStore.getOrCreateDeviceId { UUID.randomUUID().toString().lowercase() }
@@ -152,6 +154,8 @@ class AppContainer(context: Context) {
         buildPlanRepository = buildPlanRepository,
         enkaRepository = enkaRepository,
         playerDataRepository = playerDataRepository,
+        snapClient = snapMetadataApiClient,
+        bwikiClient = bwikiApiClient,
     )
 
     val aiConfigRepository: AiConfigRepository = AiConfigRepositoryImpl(

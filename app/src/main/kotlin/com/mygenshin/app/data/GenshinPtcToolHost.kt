@@ -41,7 +41,10 @@ import com.mygenshin.core.model.TravelerIdResolver
 import com.mygenshin.core.model.UigfGachaParser
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiCharacterDetail
+import com.mygenshin.core.model.WikiLinkDefinition
 import com.mygenshin.core.model.WikiRepository
+import com.mygenshin.core.network.BwikiApiClient
+import com.mygenshin.core.network.SnapMetadataApiClient
 import com.mygenshin.core.ptc.GsPtcCalculators
 import com.mygenshin.core.ptc.GsPtcWritePolicy
 import com.mygenshin.core.ptc.PtcHostToolOutcome
@@ -82,6 +85,8 @@ class GenshinPtcToolHost(
     private val buildPlanRepository: BuildPlanRepository,
     private val enkaRepository: EnkaRepository,
     private val playerDataRepository: PlayerDataRepository,
+    private val snapClient: SnapMetadataApiClient = SnapMetadataApiClient(),
+    private val bwikiClient: BwikiApiClient = BwikiApiClient(),
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -357,6 +362,9 @@ class GenshinPtcToolHost(
         "wiki.getArtifact" -> wikiGetArtifact(args)
         "wiki.getDailyDomains" -> wikiGetDailyDomains(args)
         "wiki.getEvents" -> wikiGetEvents()
+        "wiki.searchGlossary" -> wikiSearchGlossary(args)
+        "wiki.searchEncyclopedia" -> wikiSearchEncyclopedia(args)
+        "wiki.getEncyclopediaPage" -> wikiGetEncyclopediaPage(args)
         "calc.characterStats" -> calcCharacterStats(args)
         "calc.weaponStats" -> calcWeaponStats(args)
         "calc.buildMaterials" -> calcBuildMaterials(args)
@@ -529,6 +537,18 @@ class GenshinPtcToolHost(
                                     if (sets.isNotBlank()) put("artifact_sets", sets)
                                     if (totalCv > 0.0) put("artifact_cv", round(totalCv * 10.0) / 10.0)
                                 }
+                                if (c.skills.isNotEmpty()) {
+                                    val activeSkills = c.skills.filter { it.isActive }.ifEmpty { c.skills.take(3) }
+                                    if (activeSkills.isNotEmpty()) {
+                                        put("skills_text", activeSkills.joinToString(" / ") { "${it.name} Lv.${it.level}" })
+                                    }
+                                } else if (enkaMatch != null && enkaMatch.skillLevels.isNotEmpty()) {
+                                    val labels = listOf("A", "E", "Q")
+                                    put(
+                                        "skills_text",
+                                        enkaMatch.skillLevels.take(3).mapIndexed { i, lv -> "${labels[i]} $lv" }.joinToString(" / "),
+                                    )
+                                }
                                 if (enkaMatch != null) {
                                     put("has_enka_panel", true)
                                     put("enka_max_hp", round(enkaMatch.maxHp))
@@ -547,12 +567,14 @@ class GenshinPtcToolHost(
 
     private suspend fun boxGetCharacter(args: JsonObject?): PtcHostToolOutcome {
         val query = args.str("query", "name", "id")
+        val travelerElement = parseTravelerElementQuery(query)
         val acc = accountDao.getActiveAccount()?.toDomain()
         val owned = acc?.let { playerCacheDao.getOwnedCharacters(it.activeGameUid).mapNotNull { e -> e.toDomain() } }.orEmpty()
         var matched = owned.firstOrNull {
             it.id.toString() == query ||
                 it.name.equals(query, ignoreCase = true) ||
-                GenshinTextFormatter.matchesSearch(query, it.name, "")
+                GenshinTextFormatter.matchesSearch(query, it.name, "") ||
+                (travelerElement != null && TravelerIdResolver.isTravelerId(it.id.toString()))
         }
         // Auto-sync full Miyoushe detail (weapons/artifacts/skills) once if only summary is cached
         if (matched != null && !matched.hasFullDetail) {
@@ -569,7 +591,8 @@ class GenshinPtcToolHost(
             } else {
                 ch.avatarId.toString() == query ||
                     ch.name.equals(query, ignoreCase = true) ||
-                    GenshinTextFormatter.matchesSearch(query, ch.name, "")
+                    GenshinTextFormatter.matchesSearch(query, ch.name, "") ||
+                    (travelerElement != null && TravelerIdResolver.isTravelerId(ch.avatarId.toString()))
             }
         }
 
@@ -641,21 +664,47 @@ class GenshinPtcToolHost(
                     },
                 )
             }
-            put(
-                "skills",
-                buildJsonArray {
-                    matched.skills.forEach { sk ->
-                        add(
-                            buildJsonObject {
-                                put("skill_id", sk.skillId)
-                                put("name", sk.name)
-                                put("level", sk.level)
-                                put("is_active", sk.isActive)
-                            },
-                        )
-                    }
-                },
-            )
+            if (matched.skills.isNotEmpty()) {
+                put("skills_source", "miyoushe_detail")
+                put(
+                    "skills",
+                    buildJsonArray {
+                        matched.skills.forEach { sk ->
+                            add(
+                                buildJsonObject {
+                                    put("skill_id", sk.skillId)
+                                    put("name", sk.name)
+                                    put("level", sk.level)
+                                    put("is_active", sk.isActive)
+                                },
+                            )
+                        }
+                    },
+                )
+            } else if (enkaMatch != null && enkaMatch.skillLevels.isNotEmpty()) {
+                val labels = listOf("普通攻击(A)", "元素战技(E)", "元素爆发(Q)")
+                put("skills_source", "enka_showcase")
+                put(
+                    "skills_text",
+                    enkaMatch.skillLevels.take(3).mapIndexed { i, lv -> "${listOf("A", "E", "Q")[i]} $lv" }.joinToString(" / "),
+                )
+                put(
+                    "skills",
+                    buildJsonArray {
+                        enkaMatch.skillLevels.take(3).forEachIndexed { idx, lv ->
+                            add(
+                                buildJsonObject {
+                                    put("name", labels[idx])
+                                    put("level", lv)
+                                    put("is_active", true)
+                                },
+                            )
+                        }
+                    },
+                )
+            } else {
+                put("skills", buildJsonArray {})
+            }
             put("artifacts", artifactsJson)
             if (enkaMatch != null && enkaProfile != null) {
                 put("enka_uid", enkaProfile.uid)
@@ -726,10 +775,12 @@ class GenshinPtcToolHost(
             return PtcHostToolOutcome(payload, errorMsg ?: "暂无 Enka 展柜数据")
         }
 
+        val travelerElement = parseTravelerElementQuery(query)
         val matched = profile.characters.firstOrNull { ch ->
             ch.avatarId.toString() == query ||
                 ch.name.equals(query, ignoreCase = true) ||
-                GenshinTextFormatter.matchesSearch(query, ch.name, "")
+                GenshinTextFormatter.matchesSearch(query, ch.name, "") ||
+                (travelerElement != null && TravelerIdResolver.isTravelerId(ch.avatarId.toString()))
         }
         if (matched == null) {
             val payload = buildJsonObject {
@@ -969,6 +1020,18 @@ class GenshinPtcToolHost(
                         )
                     }
             }
+            if (category.isBlank() || category == "glossary") {
+                searchGlossaryEntries(query, limit = if (category == "glossary") 12 else 6).forEach { def ->
+                    add(
+                        buildJsonObject {
+                            put("type", "glossary")
+                            put("key", def.key)
+                            put("name", def.name)
+                            put("description", def.description)
+                        },
+                    )
+                }
+            }
         }
         return PtcHostToolOutcome(
             buildJsonObject { put("items", items) }.toString(),
@@ -1044,21 +1107,23 @@ class GenshinPtcToolHost(
             put(
                 "talents",
                 buildJsonArray {
-                    detail.talents.forEach { t ->
-                        add(
-                            buildJsonObject {
-                                put("skill_id", t.skillId)
-                                put("name", t.name)
-                                put("type", t.type)
-                                put("role", talentTypeLabel(t.type))
-                                put("description", GenshinTextFormatter.cleanDescription(t.description))
-                                if (t.levels.isNotEmpty()) {
-                                    put("max_level", t.levels.maxOf { it.level })
-                                    put("multipliers", buildTalentMultipliersJson(t.levels, requestedLevels, includeRawParams = false))
-                                }
-                            },
-                        )
-                    }
+                    detail.talents
+                        .filterNot { it.name.isBlank() && it.description.isBlank() && it.levels.isEmpty() }
+                        .forEach { t ->
+                            add(
+                                buildJsonObject {
+                                    put("skill_id", t.skillId)
+                                    put("name", t.name)
+                                    put("type", t.type)
+                                    put("role", talentTypeLabel(t.type))
+                                    put("description", GenshinTextFormatter.cleanDescription(t.description))
+                                    if (t.levels.isNotEmpty()) {
+                                        put("max_level", t.levels.maxOf { it.level })
+                                        put("multipliers", buildTalentMultipliersJson(t.levels, requestedLevels, includeRawParams = false))
+                                    }
+                                },
+                            )
+                        }
                 },
             )
             put(
@@ -1382,6 +1447,131 @@ class GenshinPtcToolHost(
             )
         }.toString()
         return PtcHostToolOutcome(payload, "活动 ${events.size} 条")
+    }
+
+    private suspend fun wikiSearchGlossary(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "name", "term")
+        if (query.isBlank()) {
+            return PtcHostToolOutcome("""{"items":[]}""", "空术语查询")
+        }
+        val hits = searchGlossaryEntries(query, limit = 16)
+        val payload = buildJsonObject {
+            put("query", query)
+            put("count", hits.size)
+            put(
+                "items",
+                buildJsonArray {
+                    hits.forEach { def ->
+                        add(
+                            buildJsonObject {
+                                put("key", def.key)
+                                put("name", def.name)
+                                put("description", def.description)
+                            },
+                        )
+                    }
+                },
+            )
+            if (hits.isEmpty()) {
+                put("hint", "内置术语词典未命中，请调用 gs.wiki.searchEncyclopedia('$query') 或 gs.wiki.getEncyclopediaPage('元素反应', '$query') 查询 BWIKI 权威机制文档。")
+            }
+        }.toString()
+        return PtcHostToolOutcome(payload, "术语命中 ${hits.size} 条")
+    }
+
+    private suspend fun searchGlossaryEntries(query: String, limit: Int): List<WikiLinkDefinition> {
+        val clean = query.trim()
+        if (clean.isEmpty()) return emptyList()
+        val merged = LinkedHashMap<String, WikiLinkDefinition>()
+        // 1. Local cached character link_definitions (already parameter-resolved when healed)
+        runCatching { wikiDao.getCachedCharacterDetails() }.getOrDefault(emptyList()).forEach { row ->
+            val raw = row.detailJson ?: return@forEach
+            if (!raw.contains(clean, ignoreCase = true)) return@forEach
+            val detail = runCatching { json.decodeFromString<WikiCharacterDetail>(raw) }.getOrNull() ?: return@forEach
+            detail.linkDefinitions.values.forEach { def ->
+                if (def.name.contains(clean, ignoreCase = true) || def.description.contains(clean, ignoreCase = true)) {
+                    merged.putIfAbsent(def.key, def)
+                }
+            }
+        }
+        // 2. Snap.Metadata global HyperLinkName.json (128+ official game glossary terms)
+        val hyperLinks = runCatching { snapClient.fetchHyperLinks() }.getOrDefault(emptyList())
+        hyperLinks.forEach { def ->
+            if (def.name.contains(clean, ignoreCase = true) || def.description.contains(clean, ignoreCase = true)) {
+                merged.putIfAbsent(def.key, def)
+            }
+        }
+        return merged.values
+            .sortedByDescending { if (it.name.contains(clean, ignoreCase = true)) 2 else 1 }
+            .take(limit)
+    }
+
+    private suspend fun wikiSearchEncyclopedia(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "term", "title")
+        val limit = (args.intOrNull("limit") ?: 6).coerceIn(1, 10)
+        if (query.isBlank()) {
+            return PtcHostToolOutcome("""{"items":[]}""", "空百科查询")
+        }
+        return runCatching {
+            val hits = bwikiClient.searchPages(query, limit)
+            val payload = buildJsonObject {
+                put("source", "BWIKI (wiki.biligame.com/ys)")
+                put("query", query)
+                put("count", hits.size)
+                put(
+                    "items",
+                    buildJsonArray {
+                        hits.forEach { hit ->
+                            add(
+                                buildJsonObject {
+                                    put("title", hit.title)
+                                    put("snippet", hit.snippet)
+                                },
+                            )
+                        }
+                    },
+                )
+            }.toString()
+            PtcHostToolOutcome(payload, "百科命中 ${hits.size} 篇")
+        }.getOrElse { err ->
+            PtcHostToolOutcome(
+                buildJsonObject {
+                    put("status", "fetch_failed")
+                    put("error", err.message ?: "BWIKI 搜索失败")
+                    put("items", buildJsonArray {})
+                }.toString(),
+                "百科搜索失败",
+            )
+        }
+    }
+
+    private suspend fun wikiGetEncyclopediaPage(args: JsonObject?): PtcHostToolOutcome {
+        val title = args.str("title", "query", "page")
+        val keyword = args.str("keyword", "section")
+        if (title.isBlank()) {
+            return PtcHostToolOutcome("""{"__ptc_error":"请提供 BWIKI 词条标题 title"}""", "缺少词条标题", isError = true)
+        }
+        return runCatching {
+            val excerpt = bwikiClient.fetchPageContent(title = title, keyword = keyword)
+            val payload = buildJsonObject {
+                put("source", "BWIKI (wiki.biligame.com/ys)")
+                put("title", excerpt.title)
+                if (excerpt.matchedKeyword.isNotBlank()) put("keyword", excerpt.matchedKeyword)
+                put("total_chars", excerpt.totalChars)
+                put("truncated", excerpt.truncated)
+                put("content", excerpt.content)
+            }.toString()
+            PtcHostToolOutcome(payload, "百科：${excerpt.title}")
+        }.getOrElse { err ->
+            PtcHostToolOutcome(
+                buildJsonObject {
+                    put("status", "fetch_failed")
+                    put("title", title)
+                    put("error", err.message ?: "读取 BWIKI 词条失败")
+                }.toString(),
+                "读取百科失败",
+            )
+        }
     }
 
     // ======================== Calculators ========================

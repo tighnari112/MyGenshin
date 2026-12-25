@@ -79,6 +79,15 @@ class SnapMetadataApiClient(
             .toSet()
     }
 
+    suspend fun fetchHyperLinks(): List<WikiLinkDefinition> =
+        loadHyperLinks().values.toList()
+
+    suspend fun fetchCharacterProudParams(id: String): Map<Int, List<Double>> {
+        val numericId = TravelerIdResolver.numericCharacterId(id)?.toString() ?: return emptyMap()
+        val avatarObj = fetchJsonElement("Avatar/$numericId.json").jsonObject
+        return extractProudParamsMap(avatarObj["SkillDepot"] as? JsonObject)
+    }
+
     suspend fun fetchCharacterDetail(id: String): WikiCharacterDetail {
         val numericId = TravelerIdResolver.numericCharacterId(id)?.toString()
             ?: throw IOException("Snap.Metadata 不支持非数字角色 ID: $id")
@@ -196,14 +205,21 @@ class SnapMetadataApiClient(
         }.orEmpty()
 
         val skillDepot = obj["SkillDepot"] as? JsonObject
+        val proudParamsById = extractProudParamsMap(skillDepot)
         val talents = mutableListOf<CharacterTalent>()
         var talentOrder = 0
         (skillDepot?.get("Skills") as? JsonArray)?.forEach { el ->
             val sObj = el as? JsonObject ?: return@forEach
-            talents += parseSkill(key = (talentOrder++).toString(), obj = sObj, type = 0)
+            val parsed = parseSkill(key = (talentOrder++).toString(), obj = sObj, type = 0)
+            if (parsed.name.isNotBlank() || parsed.description.isNotBlank() || parsed.levels.isNotEmpty()) {
+                talents += parsed
+            }
         }
         (skillDepot?.get("EnergySkill") as? JsonObject)?.let { energyObj ->
-            talents += parseSkill(key = (talentOrder++).toString(), obj = energyObj, type = 1)
+            val parsed = parseSkill(key = (talentOrder++).toString(), obj = energyObj, type = 1)
+            if (parsed.name.isNotBlank() || parsed.description.isNotBlank() || parsed.levels.isNotEmpty()) {
+                talents += parsed
+            }
         }
         (skillDepot?.get("Inherents") as? JsonArray)?.forEach { el ->
             val pObj = el as? JsonObject ?: return@forEach
@@ -257,7 +273,10 @@ class SnapMetadataApiClient(
                     val numericKey = fullKey.drop(1).toIntOrNull()
                     val found = numericKey?.let { hyperLinksById[it] }
                     if (found != null) {
-                        linkDefinitions[fullKey] = found.copy(key = fullKey)
+                        linkDefinitions[fullKey] = found.copy(
+                            key = fullKey,
+                            description = resolveParamPlaceholders(found.description, proudParamsById),
+                        )
                     }
                 }
             }
@@ -691,6 +710,28 @@ class SnapMetadataApiClient(
         else -> "SNAP_WEAPON_CURVE_$code"
     }
 
+    private fun extractProudParamsMap(skillDepot: JsonObject?): Map<Int, List<Double>> {
+        if (skillDepot == null) return emptyMap()
+        val map = LinkedHashMap<Int, List<Double>>()
+        fun collectFromObj(obj: JsonObject?) {
+            val proud = obj?.get("Proud") as? JsonObject ?: return
+            (proud["Parameters"] as? JsonArray)?.forEach { el ->
+                val lvObj = el as? JsonObject ?: return@forEach
+                val id = lvObj.int("Id")
+                val params = (lvObj["Parameters"] as? JsonArray)
+                    ?.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
+                    .orEmpty()
+                if (id > 0 && params.isNotEmpty()) {
+                    map[id] = params
+                }
+            }
+        }
+        (skillDepot["Inherents"] as? JsonArray)?.forEach { collectFromObj(it as? JsonObject) }
+        (skillDepot["Skills"] as? JsonArray)?.forEach { collectFromObj(it as? JsonObject) }
+        collectFromObj(skillDepot["EnergySkill"] as? JsonObject)
+        return map
+    }
+
     private fun JsonObject.str(key: String): String =
         (this[key] as? JsonPrimitive)?.content.orEmpty()
 
@@ -704,6 +745,41 @@ class SnapMetadataApiClient(
         private val AVATAR_PROMOTE_CAPS = intArrayOf(20, 40, 50, 60, 70, 80, 90)
         private val WEAPON_PROMOTE_CAPS = intArrayOf(20, 40, 50, 60, 70, 80, 90)
         private val LINK_KEY_REGEX = Regex("""\{LINK#([A-Za-z0-9_]+)\}""")
+        private val HYPERLINK_PARAM_REGEX = Regex("""\{PARAM#P(\d+)\|(\d+)S(\d+)(?::([A-Za-z0-9]+))?\}""")
+
+        /**
+         * Resolves Snap/Yatta HyperLink parameter templates like `{PARAM#P1402201|3S1:I}` or
+         * `{PARAM#P1132101|5S100}` against a character's ProudSkill parameter map.
+         */
+        fun resolveParamPlaceholders(
+            text: String,
+            proudParamsById: Map<Int, List<Double>>,
+        ): String {
+            if (text.isBlank() || !text.contains("{PARAM#") || proudParamsById.isEmpty()) return text
+            return HYPERLINK_PARAM_REGEX.replace(text) { m ->
+                val proudId = m.groupValues[1].toIntOrNull() ?: return@replace m.value
+                val paramIndex = (m.groupValues[2].toIntOrNull() ?: return@replace m.value) - 1
+                val scale = m.groupValues[3].toDoubleOrNull() ?: 1.0
+                val fmt = m.groupValues[4].uppercase()
+                val rawVal = proudParamsById[proudId]?.getOrNull(paramIndex) ?: return@replace m.value
+                val scaled = rawVal * scale
+                when (fmt) {
+                    "I" -> kotlin.math.round(scaled).toLong().toString()
+                    "F1" -> String.format(java.util.Locale.US, "%.1f", scaled)
+                    "F2" -> String.format(java.util.Locale.US, "%.2f", scaled)
+                    "P" -> "${kotlin.math.round(scaled * 100.0).toLong()}%"
+                    "F1P" -> String.format(java.util.Locale.US, "%.1f%%", scaled * 100.0)
+                    else -> {
+                        val rounded = kotlin.math.round(scaled)
+                        if (kotlin.math.abs(scaled - rounded) < 1e-6) {
+                            rounded.toLong().toString()
+                        } else {
+                            String.format(java.util.Locale.US, "%.2f", scaled).trimEnd('0').trimEnd('.')
+                        }
+                    }
+                }
+            }
+        }
 
         val DEFAULT_MIRROR_BASES: List<String> = listOf(
             "https://raw.githubusercontent.com/wangdage12/Snap.Metadata/main/Genshin/CHS",

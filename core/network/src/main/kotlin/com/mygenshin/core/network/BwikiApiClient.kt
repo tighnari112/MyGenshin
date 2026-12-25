@@ -1,0 +1,343 @@
+package com.mygenshin.core.network
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+
+data class BwikiSearchHit(
+    val title: String,
+    val snippet: String,
+)
+
+data class BwikiPageExcerpt(
+    val title: String,
+    val matchedKeyword: String,
+    val content: String,
+    val totalChars: Int,
+    val truncated: Boolean,
+)
+
+/**
+ * Lightweight read-only client for Bilibili Genshin Wiki (BWIKI) public MediaWiki API.
+ *
+ * Supplies authoritative Chinese game mechanics, elemental reaction formulas (including 6.x/7.x
+ * Lunar & Star-shining reactions such as 星扩散 / 星超导 / 极星辉域 / 星辉风旋), in-game tutorials,
+ * ICD rules, and damage multiplier documentation that structured entity APIs (Yatta / Snap) omit.
+ */
+class BwikiApiClient(
+    private val httpClient: OkHttpClient = YattaApiClient.defaultOkHttpClient(),
+    private val json: Json = YattaApiClient.defaultJson(),
+    private val apiUrl: String = DEFAULT_API_URL,
+) {
+    private data class CachedPage(
+        val title: String,
+        val cleanedText: String,
+        val fetchedAtMillis: Long,
+    )
+
+    private val cacheMutex = Mutex()
+    private val pageCache = LinkedHashMap<String, CachedPage>()
+
+    suspend fun searchPages(query: String, limit: Int = 6): List<BwikiSearchHit> = withContext(Dispatchers.IO) {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) return@withContext emptyList()
+        val url = apiUrl.toHttpUrl().newBuilder()
+            .addQueryParameter("action", "query")
+            .addQueryParameter("list", "search")
+            .addQueryParameter("srsearch", cleanQuery)
+            .addQueryParameter("srlimit", limit.coerceIn(1, 12).toString())
+            .addQueryParameter("format", "json")
+            .build()
+        val root = executeGetJson(url.toString())
+        val searchArr = (root["query"] as? JsonObject)?.get("search") as? JsonArray ?: return@withContext emptyList()
+        searchArr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
+            val title = (obj["title"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            if (title.isEmpty()) return@mapNotNull null
+            val rawSnippet = (obj["snippet"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            BwikiSearchHit(
+                title = title,
+                snippet = stripHtmlTags(rawSnippet).replace(MULTI_SPACE_REGEX, " ").trim(),
+            )
+        }
+    }
+
+    suspend fun fetchPageContent(
+        title: String,
+        keyword: String = "",
+        maxChars: Int = DEFAULT_MAX_CHARS,
+    ): BwikiPageExcerpt = withContext(Dispatchers.IO) {
+        val cleanTitle = title.trim()
+        require(cleanTitle.isNotEmpty()) { "词条标题不能为空" }
+        val now = System.currentTimeMillis()
+        val cached = cacheMutex.withLock {
+            pageCache[cleanTitle]?.takeIf { now - it.fetchedAtMillis < PAGE_CACHE_TTL_MS }
+        }
+        val (resolvedTitle, cleaned) = if (cached != null) {
+            cached.title to cached.cleanedText
+        } else {
+            val url = apiUrl.toHttpUrl().newBuilder()
+                .addQueryParameter("action", "query")
+                .addQueryParameter("prop", "revisions")
+                .addQueryParameter("rvprop", "content")
+                .addQueryParameter("rvslots", "main")
+                .addQueryParameter("redirects", "1")
+                .addQueryParameter("titles", cleanTitle)
+                .addQueryParameter("format", "json")
+                .build()
+            val root = executeGetJson(url.toString())
+            val pagesObj = (root["query"] as? JsonObject)?.get("pages") as? JsonObject
+                ?: throw IOException("BWIKI 返回缺少 pages 字段")
+            val firstPage = pagesObj.values.firstOrNull() as? JsonObject
+                ?: throw IOException("BWIKI 未找到词条：$cleanTitle")
+            if (firstPage.containsKey("missing")) {
+                throw IOException("BWIKI 不存在词条：$cleanTitle")
+            }
+            val actualTitle = (firstPage["title"] as? JsonPrimitive)?.contentOrNull?.ifBlank { cleanTitle } ?: cleanTitle
+            val revisions = firstPage["revisions"] as? JsonArray
+            val rev0 = revisions?.firstOrNull() as? JsonObject
+            val slots = rev0?.get("slots") as? JsonObject
+            val mainSlot = slots?.get("main") as? JsonObject
+            val rawWikitext = (mainSlot?.get("*") as? JsonPrimitive)?.contentOrNull
+                ?: (rev0?.get("*") as? JsonPrimitive)?.contentOrNull
+                ?: ""
+            val cleanText = cleanWikitext(rawWikitext)
+            cacheMutex.withLock {
+                if (pageCache.size >= 32) {
+                    val oldestKey = pageCache.keys.firstOrNull()
+                    if (oldestKey != null) pageCache.remove(oldestKey)
+                }
+                pageCache[cleanTitle] = CachedPage(actualTitle, cleanText, now)
+                if (actualTitle != cleanTitle) {
+                    pageCache[actualTitle] = CachedPage(actualTitle, cleanText, now)
+                }
+            }
+            actualTitle to cleanText
+        }
+
+        val (excerpt, truncated) = extractRelevantSections(
+            cleaned = cleaned,
+            keyword = keyword.trim(),
+            maxChars = maxChars.coerceIn(800, 14_000),
+        )
+        BwikiPageExcerpt(
+            title = resolvedTitle,
+            matchedKeyword = keyword.trim(),
+            content = excerpt,
+            totalChars = cleaned.length,
+            truncated = truncated,
+        )
+    }
+
+    private fun executeGetJson(url: String): JsonObject {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "MyGenshin-Android/0.1 (BwikiClient)")
+            .header("Accept", "application/json")
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                throw IOException("BWIKI 请求失败 (HTTP ${resp.code})")
+            }
+            val body = resp.body.string()
+            if (body.isBlank()) throw IOException("BWIKI 返回为空")
+            return json.parseToJsonElement(body).jsonObject
+        }
+    }
+
+    companion object {
+        const val DEFAULT_API_URL = "https://wiki.biligame.com/ys/api.php"
+        private const val PAGE_CACHE_TTL_MS = 15 * 60 * 1000L
+        private const val DEFAULT_MAX_CHARS = 6_500
+
+        private val COMMENT_REGEX = Regex("""<!--.*?-->""", setOf(RegexOption.DOT_MATCHES_ALL))
+        private val REF_REGEX = Regex("""<ref[^>]*>.*?</ref>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        private val REF_SELF_REGEX = Regex("""<ref[^>]*/>""", RegexOption.IGNORE_CASE)
+        private val BR_REGEX = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
+        private val SUB_REGEX = Regex("""<sub>(.*?)</sub>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+        private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
+        private val COLOR_TEMPLATE_REGEX = Regex("""\{\{颜色\|[^|{}]*\|([^{}|]+?)(?:\|[^{}]*)?\}\}""")
+        private val SINGLE_COLOR_TEMPLATE_REGEX = Regex("""\{\{颜色\|([^{}|]+?)\}\}""")
+        private val EFFECT_OR_ICON_TEMPLATE_REGEX = Regex("""\{\{(?:效果|图标)\|([^{}|]+?)(?:\|[^{}]*)?\}\}""")
+        private val CARD_ICON_TEMPLATE_REGEX = Regex("""\{\{卡牌图标\|[^{}|]*\|[^{}|]*\|([^{}|]+?)(?:\|[^{}]*)?\}\}""")
+        private val INFO_TEMPLATE_REGEX = Regex("""\{\{#info:([^{}|]+?)(?:\|[^{}]*)?\}\}""")
+        private val TUTORIAL_DESC_REGEX = Regex("""\|教程说明=([\s\S]*?)\n\}\}""")
+        private val WIKI_LINK_LABEL_REGEX = Regex("""\[\[(?:[^|\]]+\|)+([^\]]+)\]\]""")
+        private val WIKI_LINK_PLAIN_REGEX = Regex("""\[\[([^\]]+)\]\]""")
+        private val FILE_LINK_REGEX = Regex("""\[\[(?:File|文件):[^\]]+\]\]""", RegexOption.IGNORE_CASE)
+        private val QUOTE_MARKUP_REGEX = Regex("""'{2,5}""")
+        private val TABLE_OPEN_REGEX = Regex("""^\{\|.*$""", RegexOption.MULTILINE)
+        private val TABLE_CLOSE_REGEX = Regex("""^\|\}$""", RegexOption.MULTILINE)
+        private val TABLE_ROW_SEP_REGEX = Regex("""^\|-.*$""", RegexOption.MULTILINE)
+        private val TABLE_ATTR_PREFIX_REGEX = Regex("""^[|!]\s*(?:(?:rowspan|colspan|style|class|align|width)=[^\n|]+\s*)+\|""", RegexOption.MULTILINE)
+        private val SIMPLE_TEMPLATE_REGEX = Regex("""\{\{[^{}]*\}\}""")
+        private val MULTI_SPACE_REGEX = Regex("""[ \t]{2,}""")
+        private val MULTI_NEWLINE_REGEX = Regex("""\n{3,}""")
+        private val HEADING_LINE_REGEX = Regex("""^(={2,5})\s*(.+?)\s*\1\s*$""")
+
+        internal fun stripHtmlTags(raw: String): String = raw
+            .replace("&nbsp;", " ")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace(HTML_TAG_REGEX, "")
+
+        /**
+         * Strips MediaWiki markup, CSS/HTML wrappers, and BWIKI templates into concise readable text
+         * while preserving formulas, tables, headings, and tutorial descriptions.
+         */
+        internal fun cleanWikitext(raw: String): String {
+            if (raw.isBlank()) return ""
+            var text = raw.replace("\r\n", "\n")
+                .replace(COMMENT_REGEX, "")
+                .replace(REF_REGEX, "")
+                .replace(REF_SELF_REGEX, "")
+                .replace(FILE_LINK_REGEX, "")
+
+            // Preserve BWIKI tutorial block bodies before removing remaining templates
+            if (text.contains("{{教程/列")) {
+                val tutorialParts = TUTORIAL_DESC_REGEX.findAll(text)
+                    .mapIndexed { idx, m -> "【教程 ${idx + 1}】${m.groupValues[1].trim()}" }
+                    .toList()
+                if (tutorialParts.isNotEmpty()) {
+                    text = tutorialParts.joinToString("\n\n")
+                }
+            }
+
+            text = text
+                .replace(BR_REGEX, "\n")
+                .replace(SUB_REGEX) { "（${it.groupValues[1]}）" }
+                .replace(COLOR_TEMPLATE_REGEX) { it.groupValues[1] }
+                .replace(SINGLE_COLOR_TEMPLATE_REGEX) { it.groupValues[1] }
+                .replace(EFFECT_OR_ICON_TEMPLATE_REGEX) { it.groupValues[1] }
+                .replace(CARD_ICON_TEMPLATE_REGEX) { it.groupValues[1] }
+                .replace(INFO_TEMPLATE_REGEX) { "（${it.groupValues[1]}）" }
+                .replace(WIKI_LINK_LABEL_REGEX) { it.groupValues[1] }
+                .replace(WIKI_LINK_PLAIN_REGEX) { it.groupValues[1] }
+                .replace(QUOTE_MARKUP_REGEX, "")
+                .replace(TABLE_OPEN_REGEX, "")
+                .replace(TABLE_CLOSE_REGEX, "")
+                .replace(TABLE_ROW_SEP_REGEX, "---")
+                .replace(TABLE_ATTR_PREFIX_REGEX, "| ")
+
+            // Iteratively unwrap any remaining simple leaf templates
+            repeat(3) {
+                val next = text.replace(SIMPLE_TEMPLATE_REGEX, "")
+                if (next == text) return@repeat
+                text = next
+            }
+
+            text = stripHtmlTags(text)
+                .lines()
+                .map { line ->
+                    val trimmed = line.trim()
+                    when {
+                        trimmed == "---" -> "---"
+                        trimmed.startsWith("!") -> "| " + trimmed.removePrefix("!").trim().replace("!!", " | ")
+                        trimmed.startsWith("|") -> "| " + trimmed.removePrefix("|").trim().replace("||", " | ")
+                        else -> trimmed
+                    }
+                }
+                .filterNot { it.startsWith("[[Category:") || it.startsWith("[[分类:") }
+                .joinToString("\n")
+                .replace(MULTI_SPACE_REGEX, " ")
+                .replace(MULTI_NEWLINE_REGEX, "\n\n")
+                .trim()
+
+            return text
+        }
+
+        /**
+         * Extracts the most relevant sections for [keyword] when a wiki article is longer than [maxChars].
+         */
+        internal fun extractRelevantSections(
+            cleaned: String,
+            keyword: String,
+            maxChars: Int = DEFAULT_MAX_CHARS,
+        ): Pair<String, Boolean> {
+            if (cleaned.length <= maxChars || keyword.isBlank()) {
+                return if (cleaned.length <= maxChars) {
+                    cleaned to false
+                } else {
+                    cleaned.take(maxChars) to true
+                }
+            }
+
+            data class Section(val heading: String, val body: String)
+            val sections = mutableListOf<Section>()
+            var currentHeading = "导语"
+            val currentBody = StringBuilder()
+            for (line in cleaned.lines()) {
+                val hm = HEADING_LINE_REGEX.matchEntire(line.trim())
+                if (hm != null) {
+                    if (currentBody.isNotEmpty()) {
+                        sections += Section(currentHeading, currentBody.toString().trim())
+                        currentBody.clear()
+                    }
+                    currentHeading = hm.groupValues[2].trim()
+                } else {
+                    currentBody.appendLine(line)
+                }
+            }
+            if (currentBody.isNotEmpty()) {
+                sections += Section(currentHeading, currentBody.toString().trim())
+            }
+
+            val terms = keyword.split(Regex("""[\s,，、/+]+"""))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (terms.isEmpty()) {
+                return cleaned.take(maxChars) to true
+            }
+
+            val scored = sections.mapIndexed { idx, sec ->
+                val headingHits = terms.count { sec.heading.contains(it, ignoreCase = true) }
+                val bodyHits = terms.count { sec.body.contains(it, ignoreCase = true) }
+                val formulaBonus = if (sec.heading.contains("公式") || sec.heading.contains("反应强度") || sec.heading.contains("倍率")) 1 else 0
+                Triple(idx, sec, headingHits * 10 + bodyHits * 3 + formulaBonus)
+            }.filter { it.third > 0 }
+                .sortedWith(compareByDescending<Triple<Int, Section, Int>> { it.third }.thenBy { it.first })
+
+            if (scored.isEmpty()) {
+                return cleaned.take(maxChars) to true
+            }
+
+            val selectedIndices = LinkedHashSet<Int>()
+            var accLen = 0
+            for ((idx, sec, _) in scored) {
+                val formattedLen = sec.heading.length + sec.body.length + 12
+                if (accLen > 0 && accLen + formattedLen > maxChars) continue
+                selectedIndices += idx
+                accLen += formattedLen
+            }
+            if (selectedIndices.isEmpty()) {
+                val top = scored.first().second
+                val rendered = "## ${top.heading}\n${top.body}".take(maxChars)
+                return rendered to true
+            }
+
+            val assembled = selectedIndices.sorted()
+                .joinToString("\n\n") { idx ->
+                    val s = sections[idx]
+                    "## ${s.heading}\n${s.body}"
+                }
+            return if (assembled.length <= maxChars) {
+                assembled to (selectedIndices.size < sections.size)
+            } else {
+                assembled.take(maxChars) to true
+            }
+        }
+    }
+}

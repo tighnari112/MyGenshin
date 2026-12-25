@@ -101,12 +101,18 @@ class YattaApiClient(
                     ?.sortedBy { it.level }
                     .orEmpty()
 
+                val tName = tObj.stringOrEmpty("name")
+                val tDesc = GenshinTextFormatter.cleanDescriptionKeepingLinks(tObj.stringOrEmpty("description"))
+                if (tName.isBlank() && tDesc.isBlank() && levels.isEmpty()) {
+                    return@mapNotNull null
+                }
+
                 CharacterTalent(
                     key = key,
                     skillId = tObj.intOrDefault("skillId", 0),
                     type = tObj.intOrDefault("type", 0),
-                    name = tObj.stringOrEmpty("name"),
-                    description = GenshinTextFormatter.cleanDescriptionKeepingLinks(tObj.stringOrEmpty("description")),
+                    name = tName,
+                    description = tDesc,
                     icon = tObj.stringOrEmpty("icon"),
                     levels = levels,
                 )
@@ -463,12 +469,12 @@ class YattaApiClient(
         else -> null
     }
 
-    private fun parseWeaponType(raw: String): WeaponType = when (raw) {
-        "WEAPON_SWORD_ONE_HAND" -> WeaponType.SWORD
-        "WEAPON_CLAYMORE" -> WeaponType.CLAYMORE
-        "WEAPON_POLE" -> WeaponType.POLEARM
-        "WEAPON_BOW" -> WeaponType.BOW
-        "WEAPON_CATALYST" -> WeaponType.CATALYST
+    internal fun parseWeaponType(raw: String): WeaponType = when (raw.trim()) {
+        "WEAPON_SWORD_ONE_HAND", "单手剑", "Sword" -> WeaponType.SWORD
+        "WEAPON_CLAYMORE", "双手剑", "Claymore" -> WeaponType.CLAYMORE
+        "WEAPON_POLE", "长柄武器", "Polearm" -> WeaponType.POLEARM
+        "WEAPON_BOW", "弓", "Bow" -> WeaponType.BOW
+        "WEAPON_CATALYST", "法器", "Catalyst" -> WeaponType.CATALYST
         else -> WeaponType.SWORD
     }
 
