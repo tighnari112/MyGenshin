@@ -124,6 +124,11 @@ data class AiChatMessage(
     val content: String,
     val toolTraces: List<AiToolCallTrace> = emptyList(),
     val contextLabels: List<String> = emptyList(),
+    val promptTokens: Int? = null,
+    val completionTokens: Int? = null,
+    val totalTokens: Int? = null,
+    val isUsageEstimated: Boolean = false,
+    val tokensPerSecond: Float? = null,
     val createdAtMillis: Long = 0L,
 )
 
@@ -173,6 +178,11 @@ data class SavedTeamPlan(
 
 sealed interface AiStreamEvent {
     data class TextDelta(val delta: String) : AiStreamEvent
+    data class MetricsUpdate(
+        val completionTokens: Int,
+        val tokensPerSecond: Float?,
+        val isEstimated: Boolean = true,
+    ) : AiStreamEvent
     data class ToolStarted(val trace: AiToolCallTrace) : AiStreamEvent
     data class ToolFinished(val trace: AiToolCallTrace) : AiStreamEvent
     data class Completed(

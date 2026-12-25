@@ -4,18 +4,21 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
 import top.yukonga.miuix.kmp.icon.symbol.Ai
 import top.yukonga.miuix.kmp.icon.symbol.Alarm
+import top.yukonga.miuix.kmp.icon.symbol.AuthenticityCheck
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Book
 import top.yukonga.miuix.kmp.icon.symbol.Bookmark
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Compass
+import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.DailySelection
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Profile
+import top.yukonga.miuix.kmp.icon.symbol.Redo
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Settings
@@ -53,4 +56,7 @@ object GsIcons {
     val Appearance: VariableSymbol = MiuixIcons.Symbol.SystemPersonalization
     val VisibilityOn: VariableSymbol = MiuixIcons.Symbol.Show
     val VisibilityOff: VariableSymbol = MiuixIcons.Symbol.Hide
+    val Copy: VariableSymbol = MiuixIcons.Symbol.Copy
+    val Check: VariableSymbol = MiuixIcons.Symbol.AuthenticityCheck
+    val Redo: VariableSymbol = MiuixIcons.Symbol.Redo
 }

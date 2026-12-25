@@ -42,6 +42,17 @@ class OpenAiSseParserTest {
     }
 
     @Test
+    fun `parses trailing usage chunk even when choices array is empty`() {
+        val usageLine = """data: {"id":"chatcmpl-1","choices":[],"usage":{"prompt_tokens":320,"completion_tokens":180,"total_tokens":500}}"""
+        val chunk = OpenAiSseParser.parseLine(usageLine)
+        assertNotNull(chunk)
+        assertNotNull(chunk?.usage)
+        assertEquals(320, chunk?.usage?.promptTokens)
+        assertEquals(180, chunk?.usage?.completionTokens)
+        assertEquals(500, chunk?.usage?.totalTokens)
+    }
+
+    @Test
     fun `normalizes OpenAI compatible base URLs cleanly`() {
         assertEquals(
             "https://api.deepseek.com/v1/chat/completions",

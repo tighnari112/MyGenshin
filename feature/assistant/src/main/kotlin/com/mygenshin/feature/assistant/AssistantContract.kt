@@ -60,6 +60,8 @@ data class AssistantUiState(
     val isStreaming: Boolean = false,
     val streamingText: String = "",
     val streamingTraces: List<AiToolCallTrace> = emptyList(),
+    val streamingCompletionTokens: Int = 0,
+    val streamingTokensPerSecond: Float? = null,
     val isLoadingMessages: Boolean = false,
     val errorMessage: String? = null,
     val showHistorySheet: Boolean = false,

@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,11 +38,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mygenshin.core.designsystem.effect.GsBackdrop
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.icon.GsIcons
@@ -53,6 +56,7 @@ import com.mygenshin.core.model.AiMessageSegment
 import com.mygenshin.core.model.AiTeamCardParser
 import com.mygenshin.core.model.AiTeamMemberSuggestion
 import com.mygenshin.core.model.AiTeamSuggestion
+import com.mygenshin.core.model.AiTokenMeter
 import com.mygenshin.core.model.AiToolCallTrace
 import com.mygenshin.core.model.SavedTeamPlan
 import com.mygenshin.core.model.WikiCharacter
@@ -62,6 +66,7 @@ import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.gsBottomSheetSurface
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -75,8 +80,15 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Composable
+private fun chatBodyTextStyle(): TextStyle = MiuixTheme.textStyles.body2.copy(
+    fontSize = 14.sp,
+    lineHeight = 21.sp,
+)
 
 @Composable
 internal fun AiConfigBanner(onOpenAiSettings: () -> Unit) {
@@ -199,7 +211,7 @@ internal fun UserMessageBubble(message: AiChatMessage) {
             ) {
                 Text(
                     text = message.content,
-                    style = MiuixTheme.textStyles.body1,
+                    style = chatBodyTextStyle(),
                     color = colorScheme.onPrimaryContainer,
                 )
             }
@@ -220,9 +232,60 @@ internal fun AssistantMessageCard(
     val spacing = GsTheme.spacing
     val clipboardManager = LocalClipboardManager.current
     var copied by remember(message.id) { mutableStateOf(false) }
+    var showTokenDetail by remember(message.id) { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_800L)
+            copied = false
+        }
+    }
 
     val segments = remember(message.content, wikiCharacters) {
         AiTeamCardParser.parseSegments(message.content, wikiCharacters, isStreaming = false)
+    }
+
+    val fallbackEstimatedCompletion = remember(message.content, message.totalTokens, message.completionTokens) {
+        if (message.totalTokens == null && message.completionTokens == null) {
+            AiTokenMeter.estimateTokens(message.content)
+        } else {
+            null
+        }
+    }
+    val effectiveTotal = message.totalTokens ?: fallbackEstimatedCompletion
+    val effectiveCompletion = message.completionTokens ?: fallbackEstimatedCompletion
+    val effectiveEstimated = if (message.totalTokens == null && message.completionTokens == null) {
+        true
+    } else {
+        message.isUsageEstimated
+    }
+    val compactUsage = remember(
+        effectiveTotal,
+        effectiveCompletion,
+        effectiveEstimated,
+        message.tokensPerSecond,
+    ) {
+        AiTokenMeter.formatCompactSummary(
+            totalTokens = effectiveTotal,
+            completionTokens = effectiveCompletion,
+            isEstimated = effectiveEstimated,
+            tokensPerSecond = message.tokensPerSecond,
+        )
+    }
+    val detailedUsage = remember(
+        message.promptTokens,
+        effectiveCompletion,
+        effectiveTotal,
+        effectiveEstimated,
+        message.tokensPerSecond,
+    ) {
+        AiTokenMeter.formatDetailedBreakdown(
+            promptTokens = message.promptTokens,
+            completionTokens = effectiveCompletion,
+            totalTokens = effectiveTotal,
+            isEstimated = effectiveEstimated,
+            tokensPerSecond = message.tokensPerSecond,
+        )
     }
 
     GsCard {
@@ -238,26 +301,79 @@ internal fun AssistantMessageCard(
                 onOpenCharacterDetail = onOpenCharacterDetail,
             )
         }
-        Spacer(Modifier.height(spacing.md))
+        Spacer(Modifier.height(spacing.sm))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
-                text = if (copied) "已复制" else "复制",
+            MessageFooterIconAction(
+                symbol = if (copied) GsIcons.Check else GsIcons.Copy,
+                contentDescription = if (copied) "已复制" else "复制回复",
+                tint = if (copied) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
                 onClick = {
                     clipboardManager.setText(AnnotatedString(message.content))
                     copied = true
                 },
-                colors = ButtonDefaults.textButtonColors(),
             )
-            TextButton(
-                text = "重新生成",
+            MessageFooterIconAction(
+                symbol = GsIcons.Refresh,
+                contentDescription = "重新生成",
+                tint = colorScheme.onSurfaceVariantSummary,
                 onClick = onRegenerate,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+            Spacer(Modifier.weight(1f))
+            if (compactUsage.isNotEmpty()) {
+                Text(
+                    text = compactUsage,
+                    modifier = Modifier
+                        .squircleClip(GsTheme.shapes.tag)
+                        .clickable { showTokenDetail = !showTokenDetail }
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    style = MiuixTheme.textStyles.footnote2.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (showTokenDetail && detailedUsage.isNotEmpty()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = detailedUsage,
+                modifier = Modifier.fillMaxWidth(),
+                style = MiuixTheme.textStyles.footnote2.copy(
+                    fontFeatureSettings = "tnum",
+                ),
+                color = colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.End,
             )
         }
+    }
+}
+
+@Composable
+private fun MessageFooterIconAction(
+    symbol: VariableSymbol,
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .squircleClip(10.dp)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = rememberSymbolPainter(symbol, weight = SymbolWeights.Regular),
+            contentDescription = contentDescription,
+            modifier = Modifier.size(18.dp),
+            tint = tint,
+        )
     }
 }
 
@@ -265,14 +381,25 @@ internal fun AssistantMessageCard(
 internal fun StreamingMessageCard(
     content: String,
     traces: List<AiToolCallTrace>,
+    completionTokens: Int,
+    tokensPerSecond: Float?,
     wikiCharacters: List<WikiCharacter>,
     savedTeamKeys: Set<String>,
     onSaveTeam: (AiTeamSuggestion) -> Unit,
     onOpenCharacterDetail: (String) -> Unit,
 ) {
     val spacing = GsTheme.spacing
+    val colorScheme = MiuixTheme.colorScheme
     val segments = remember(content, wikiCharacters) {
         AiTeamCardParser.parseSegments(content, wikiCharacters, isStreaming = true)
+    }
+    val liveMetrics = remember(completionTokens, tokensPerSecond) {
+        AiTokenMeter.formatCompactSummary(
+            totalTokens = null,
+            completionTokens = completionTokens.takeIf { it > 0 },
+            isEstimated = true,
+            tokensPerSecond = tokensPerSecond,
+        )
     }
     GsCard {
         if (traces.isNotEmpty()) {
@@ -283,7 +410,7 @@ internal fun StreamingMessageCard(
             Text(
                 text = "正在思考…",
                 style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(spacing.xs))
             InfiniteProgressIndicator(Modifier.fillMaxWidth())
@@ -294,6 +421,19 @@ internal fun StreamingMessageCard(
                 onSaveTeam = onSaveTeam,
                 onOpenCharacterDetail = onOpenCharacterDetail,
             )
+            if (liveMetrics.isNotEmpty()) {
+                Spacer(Modifier.height(spacing.sm))
+                Text(
+                    text = "生成中 · $liveMetrics",
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MiuixTheme.textStyles.footnote2.copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = colorScheme.onSurfaceVariantSummary,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -316,11 +456,13 @@ private fun AssistantSegments(
                         cleanAssistantMarkdown(segment.markdown)
                     }
                     if (cleaned.isNotBlank()) {
-                        Text(
-                            text = cleaned,
-                            style = MiuixTheme.textStyles.body1,
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
+                        SelectionContainer {
+                            Text(
+                                text = cleaned,
+                                style = chatBodyTextStyle(),
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
 

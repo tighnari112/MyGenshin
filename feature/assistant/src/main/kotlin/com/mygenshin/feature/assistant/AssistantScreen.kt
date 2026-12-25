@@ -174,6 +174,8 @@ fun AssistantScreen(
                     StreamingMessageCard(
                         content = state.streamingText,
                         traces = state.streamingTraces,
+                        completionTokens = state.streamingCompletionTokens,
+                        tokensPerSecond = state.streamingTokensPerSecond,
                         wikiCharacters = state.wikiCharacters,
                         savedTeamKeys = state.savedTeamKeys,
                         onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },

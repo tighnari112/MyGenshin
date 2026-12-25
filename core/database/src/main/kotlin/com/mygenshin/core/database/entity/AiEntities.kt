@@ -37,6 +37,11 @@ data class AiChatMessageEntity(
     val content: String,
     val toolTracesJson: String,
     val contextLabelsJson: String,
+    val promptTokens: Int? = null,
+    val completionTokens: Int? = null,
+    val totalTokens: Int? = null,
+    val isUsageEstimated: Boolean = false,
+    val tokensPerSecond: Float? = null,
     val createdAtMillis: Long,
 )
 

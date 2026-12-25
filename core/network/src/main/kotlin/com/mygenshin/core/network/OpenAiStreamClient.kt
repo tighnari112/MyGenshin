@@ -45,6 +45,7 @@ data class OpenAiStreamRoundResult(
     val content: String,
     val toolCalls: List<AssembledToolCall>,
     val finishReason: String?,
+    val usage: OpenAiTokenUsage? = null,
 )
 
 class OpenAiHttpException(
@@ -102,6 +103,7 @@ class OpenAiStreamClient(
         maxOutputTokens: Int? = null,
         supportsReasoning: Boolean = false,
         sessionId: String? = null,
+        includeUsage: Boolean = true,
         onTextDelta: suspend (String) -> Unit,
     ): OpenAiStreamRoundResult {
         val endpoint = normalizeEndpoint(baseUrl)
@@ -109,6 +111,9 @@ class OpenAiStreamClient(
         val bodyObj = buildJsonObject {
             put("model", model)
             put("stream", true)
+            if (includeUsage) {
+                put("stream_options", buildJsonObject { put("include_usage", true) })
+            }
             if (!strictOpenAiReasoning) {
                 put("temperature", temperature.toDouble())
             }
@@ -141,6 +146,7 @@ class OpenAiStreamClient(
         val contentBuilder = StringBuilder()
         val toolAccumulator = OpenAiToolCallAccumulator()
         var lastFinishReason: String? = null
+        var lastUsage: OpenAiTokenUsage? = null
 
         try {
             call.execute().use { response ->
@@ -169,6 +175,9 @@ class OpenAiStreamClient(
                     if (chunk.finishReason != null) {
                         lastFinishReason = chunk.finishReason
                     }
+                    if (chunk.usage != null) {
+                        lastUsage = chunk.usage
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -180,6 +189,7 @@ class OpenAiStreamClient(
             content = contentBuilder.toString(),
             toolCalls = toolAccumulator.buildAll(),
             finishReason = lastFinishReason,
+            usage = lastUsage,
         )
     }
 

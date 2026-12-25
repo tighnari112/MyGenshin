@@ -51,7 +51,7 @@ import com.mygenshin.core.database.entity.WeaponEntity
         GachaRecordEntity::class,
         EnkaProfileEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class MyGenshinDatabase : RoomDatabase() {
@@ -72,12 +72,22 @@ abstract class MyGenshinDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ai_chat_messages ADD COLUMN promptTokens INTEGER")
+                db.execSQL("ALTER TABLE ai_chat_messages ADD COLUMN completionTokens INTEGER")
+                db.execSQL("ALTER TABLE ai_chat_messages ADD COLUMN totalTokens INTEGER")
+                db.execSQL("ALTER TABLE ai_chat_messages ADD COLUMN isUsageEstimated INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE ai_chat_messages ADD COLUMN tokensPerSecond REAL")
+            }
+        }
+
         fun create(context: Context): MyGenshinDatabase = Room.databaseBuilder(
             context.applicationContext,
             MyGenshinDatabase::class.java,
             "mygenshin.db",
         )
-            .addMigrations(MIGRATION_4_5)
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
             .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
     }

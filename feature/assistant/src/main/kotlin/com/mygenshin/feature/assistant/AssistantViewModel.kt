@@ -213,6 +213,8 @@ class AssistantViewModel(
                 isStreaming = true,
                 streamingText = "",
                 streamingTraces = emptyList(),
+                streamingCompletionTokens = 0,
+                streamingTokensPerSecond = null,
                 errorMessage = null,
             )
         }
@@ -247,6 +249,8 @@ class AssistantViewModel(
                             isStreaming = false,
                             streamingText = "",
                             streamingTraces = emptyList(),
+                            streamingCompletionTokens = 0,
+                            streamingTokensPerSecond = null,
                         )
                     }
                     streamJob = null
@@ -275,6 +279,13 @@ class AssistantViewModel(
                 state.copy(streamingText = state.streamingText + event.delta)
             }
 
+            is AiStreamEvent.MetricsUpdate -> _uiState.update { state ->
+                state.copy(
+                    streamingCompletionTokens = event.completionTokens,
+                    streamingTokensPerSecond = event.tokensPerSecond,
+                )
+            }
+
             is AiStreamEvent.ToolStarted -> _uiState.update { state ->
                 val trace = event.trace.copy(isRunning = true)
                 val traces = state.streamingTraces.filterNot { it.id == trace.id } + trace
@@ -296,6 +307,8 @@ class AssistantViewModel(
                     isStreaming = false,
                     streamingText = "",
                     streamingTraces = emptyList(),
+                    streamingCompletionTokens = 0,
+                    streamingTokensPerSecond = null,
                 )
             }
 
@@ -304,6 +317,8 @@ class AssistantViewModel(
                     isStreaming = false,
                     streamingText = "",
                     streamingTraces = emptyList(),
+                    streamingCompletionTokens = 0,
+                    streamingTokensPerSecond = null,
                     errorMessage = event.message,
                 )
             }
@@ -319,6 +334,8 @@ class AssistantViewModel(
                 isStreaming = false,
                 streamingText = "",
                 streamingTraces = emptyList(),
+                streamingCompletionTokens = 0,
+                streamingTokensPerSecond = null,
             )
         }
     }

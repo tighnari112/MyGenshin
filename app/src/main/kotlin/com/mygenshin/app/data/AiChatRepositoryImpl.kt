@@ -12,6 +12,7 @@ import com.mygenshin.core.model.AiMessageRole
 import com.mygenshin.core.model.AiModelMetadataCatalog
 import com.mygenshin.core.model.AiStreamEvent
 import com.mygenshin.core.model.AiTeamSuggestion
+import com.mygenshin.core.model.AiTokenMeter
 import com.mygenshin.core.model.AiToolCallTrace
 import com.mygenshin.core.model.SavedTeamPlan
 import com.mygenshin.core.network.OpenAiChatRequestMessage
@@ -148,12 +149,49 @@ class AiChatRepositoryImpl(
         val allTraces = mutableListOf<AiToolCallTrace>()
         val finalTextBuilder = StringBuilder()
         var useTools = config.enableToolCalling
+        var includeUsage = true
         val toolDefs = if (useTools) toolExecutor.toolDefinitions() else emptyList()
+
+        var serverPromptTokens = 0
+        var serverCompletionTokens = 0
+        var serverTotalTokens = 0
+        var hasServerUsage = false
+
+        var firstTextTokenNanos = 0L
+        var lastTextTokenNanos = 0L
+        var lastMetricsEmitNanos = 0L
+        var lastRoundStartNanos = System.nanoTime()
 
         try {
             var round = 0
             while (round < MAX_TOOL_ROUNDS) {
                 round++
+                lastRoundStartNanos = System.nanoTime()
+                val onDelta: suspend (String) -> Unit = { delta ->
+                    val nowNanos = System.nanoTime()
+                    if (firstTextTokenNanos == 0L) {
+                        firstTextTokenNanos = nowNanos
+                    }
+                    lastTextTokenNanos = nowNanos
+                    finalTextBuilder.append(delta)
+                    emit(AiStreamEvent.TextDelta(delta))
+                    if (nowNanos - lastMetricsEmitNanos >= 180_000_000L) {
+                        lastMetricsEmitNanos = nowNanos
+                        val estComp = AiTokenMeter.estimateTokens(finalTextBuilder.toString())
+                        val elapsedMs = (nowNanos - firstTextTokenNanos) / 1_000_000L
+                        val liveTps = AiTokenMeter.computeTokensPerSecond(
+                            completionTokens = estComp,
+                            durationMillis = if (elapsedMs >= 150L) elapsedMs else (nowNanos - lastRoundStartNanos) / 1_000_000L,
+                        )
+                        emit(
+                            AiStreamEvent.MetricsUpdate(
+                                completionTokens = estComp,
+                                tokensPerSecond = liveTps,
+                                isEstimated = true,
+                            ),
+                        )
+                    }
+                }
                 val roundResult = try {
                     streamClient.streamChatCompletion(
                         baseUrl = config.baseUrl,
@@ -165,33 +203,43 @@ class AiChatRepositoryImpl(
                         maxOutputTokens = config.maxOutputTokens,
                         supportsReasoning = config.supportsReasoning,
                         sessionId = sessionId,
-                        onTextDelta = { delta ->
-                            finalTextBuilder.append(delta)
-                            emit(AiStreamEvent.TextDelta(delta))
-                        },
+                        includeUsage = includeUsage,
+                        onTextDelta = onDelta,
                     )
                 } catch (httpErr: OpenAiHttpException) {
-                    // Graceful fallback if provider rejects tools parameter (e.g., 400 on some gateways)
-                    if (useTools && httpErr.statusCode == 400 && round == 1) {
-                        useTools = false
+                    // Graceful fallback if provider rejects stream_options or tools parameter (HTTP 400)
+                    if (httpErr.statusCode == 400 && round == 1 && (includeUsage || useTools)) {
+                        val mentionsStreamOptions = httpErr.message.contains("stream_options", ignoreCase = true)
+                        if (mentionsStreamOptions && includeUsage) {
+                            includeUsage = false
+                        } else {
+                            includeUsage = false
+                            useTools = false
+                        }
+                        lastRoundStartNanos = System.nanoTime()
                         streamClient.streamChatCompletion(
                             baseUrl = config.baseUrl,
                             apiKey = apiKey,
                             model = config.model,
                             temperature = config.temperature,
                             messages = apiMessages,
-                            tools = emptyList(),
+                            tools = if (useTools) toolDefs else emptyList(),
                             maxOutputTokens = config.maxOutputTokens,
                             supportsReasoning = config.supportsReasoning,
                             sessionId = sessionId,
-                            onTextDelta = { delta ->
-                                finalTextBuilder.append(delta)
-                                emit(AiStreamEvent.TextDelta(delta))
-                            },
+                            includeUsage = includeUsage,
+                            onTextDelta = onDelta,
                         )
                     } else {
                         throw httpErr
                     }
+                }
+
+                roundResult.usage?.let { usage ->
+                    hasServerUsage = true
+                    serverPromptTokens += usage.promptTokens
+                    serverCompletionTokens += usage.completionTokens
+                    serverTotalTokens += usage.totalTokens
                 }
 
                 if (roundResult.toolCalls.isEmpty()) {
@@ -236,12 +284,48 @@ class AiChatRepositoryImpl(
 
             val completedAt = System.currentTimeMillis()
             val assistantText = finalTextBuilder.toString().ifBlank { "已完成查询，但模型未返回文字回复。" }
+            val promptTokens = if (hasServerUsage && serverPromptTokens > 0) {
+                serverPromptTokens
+            } else {
+                AiTokenMeter.estimatePromptTokens(apiMessages.mapNotNull { it.content })
+            }
+            val completionTokens = if (hasServerUsage && serverCompletionTokens > 0) {
+                serverCompletionTokens
+            } else {
+                AiTokenMeter.estimateTokens(assistantText)
+            }
+            val totalTokens = if (hasServerUsage && serverTotalTokens > 0) {
+                serverTotalTokens
+            } else {
+                promptTokens + completionTokens
+            }
+            val isUsageEstimated = !hasServerUsage
+            val decodeDurationMs = when {
+                firstTextTokenNanos > 0L && lastTextTokenNanos > firstTextTokenNanos ->
+                    (lastTextTokenNanos - firstTextTokenNanos) / 1_000_000L
+                else -> 0L
+            }
+            val effectiveDurationMs = if (decodeDurationMs >= 150L) {
+                decodeDurationMs
+            } else {
+                (System.nanoTime() - lastRoundStartNanos) / 1_000_000L
+            }
+            val tokensPerSecond = AiTokenMeter.computeTokensPerSecond(
+                completionTokens = completionTokens,
+                durationMillis = effectiveDurationMs,
+            )
+
             val assistantMsg = AiChatMessage(
                 id = UUID.randomUUID().toString(),
                 sessionId = sessionId,
                 role = AiMessageRole.ASSISTANT,
                 content = assistantText,
                 toolTraces = allTraces.toList(),
+                promptTokens = promptTokens,
+                completionTokens = completionTokens,
+                totalTokens = totalTokens,
+                isUsageEstimated = isUsageEstimated,
+                tokensPerSecond = tokensPerSecond,
                 createdAtMillis = completedAt,
             )
             aiDao.upsertMessage(assistantMsg.toEntity())
@@ -258,12 +342,24 @@ class AiChatRepositoryImpl(
             // Persist partial response if user manually stopped generation mid-stream
             val partial = finalTextBuilder.toString().trim()
             if (partial.isNotEmpty()) {
+                val estPrompt = AiTokenMeter.estimatePromptTokens(apiMessages.mapNotNull { it.content })
+                val estCompletion = AiTokenMeter.estimateTokens(partial)
+                val decodeMs = if (firstTextTokenNanos > 0L && lastTextTokenNanos > firstTextTokenNanos) {
+                    (lastTextTokenNanos - firstTextTokenNanos) / 1_000_000L
+                } else {
+                    (System.nanoTime() - lastRoundStartNanos) / 1_000_000L
+                }
                 val partialMsg = AiChatMessage(
                     id = UUID.randomUUID().toString(),
                     sessionId = sessionId,
                     role = AiMessageRole.ASSISTANT,
                     content = "$partial\n\n（已停止生成）",
                     toolTraces = allTraces.toList(),
+                    promptTokens = estPrompt,
+                    completionTokens = estCompletion,
+                    totalTokens = estPrompt + estCompletion,
+                    isUsageEstimated = true,
+                    tokensPerSecond = AiTokenMeter.computeTokensPerSecond(estCompletion, decodeMs),
                     createdAtMillis = System.currentTimeMillis(),
                 )
                 withContext(NonCancellable) {

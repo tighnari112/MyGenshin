@@ -74,6 +74,11 @@ fun AiChatMessageEntity.toDomain(): AiChatMessage = AiChatMessage(
         .getOrDefault(emptyList()),
     contextLabels = runCatching { aiMapperJson.decodeFromString<List<String>>(contextLabelsJson) }
         .getOrDefault(emptyList()),
+    promptTokens = promptTokens,
+    completionTokens = completionTokens,
+    totalTokens = totalTokens,
+    isUsageEstimated = isUsageEstimated,
+    tokensPerSecond = tokensPerSecond,
     createdAtMillis = createdAtMillis,
 )
 
@@ -84,6 +89,11 @@ fun AiChatMessage.toEntity(): AiChatMessageEntity = AiChatMessageEntity(
     content = content,
     toolTracesJson = aiMapperJson.encodeToString(toolTraces),
     contextLabelsJson = aiMapperJson.encodeToString(contextLabels),
+    promptTokens = promptTokens,
+    completionTokens = completionTokens,
+    totalTokens = totalTokens,
+    isUsageEstimated = isUsageEstimated,
+    tokensPerSecond = tokensPerSecond,
     createdAtMillis = createdAtMillis,
 )
 

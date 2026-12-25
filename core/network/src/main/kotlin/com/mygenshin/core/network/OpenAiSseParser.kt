@@ -14,10 +14,17 @@ data class OpenAiToolCallDelta(
     val argumentsDelta: String? = null,
 )
 
+data class OpenAiTokenUsage(
+    val promptTokens: Int,
+    val completionTokens: Int,
+    val totalTokens: Int,
+)
+
 data class OpenAiSseChunk(
     val contentDelta: String? = null,
     val toolCallDeltas: List<OpenAiToolCallDelta> = emptyList(),
     val finishReason: String? = null,
+    val usage: OpenAiTokenUsage? = null,
     val isDone: Boolean = false,
 )
 
@@ -74,10 +81,15 @@ object OpenAiSseParser {
         if (payload == "[DONE]") return OpenAiSseChunk(isDone = true)
 
         val root = runCatching { json.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return null
-        val choices = root["choices"] as? JsonArray ?: return null
-        val first = choices.firstOrNull() as? JsonObject ?: return null
+        val usage = parseUsage(root["usage"] as? JsonObject)
+        val choices = root["choices"] as? JsonArray
+        val first = choices?.firstOrNull() as? JsonObject
+        if (first == null) {
+            return if (usage != null) OpenAiSseChunk(usage = usage) else null
+        }
         val finishReason = (first["finish_reason"] as? JsonPrimitive)?.content?.takeIf { it != "null" }
-        val delta = first["delta"] as? JsonObject ?: return OpenAiSseChunk(finishReason = finishReason)
+        val delta = first["delta"] as? JsonObject
+            ?: return OpenAiSseChunk(finishReason = finishReason, usage = usage)
 
         val contentDelta = (delta["content"] as? JsonPrimitive)?.content
         val toolCalls = (delta["tool_calls"] as? JsonArray)?.mapNotNull { el ->
@@ -99,6 +111,25 @@ object OpenAiSseParser {
             contentDelta = contentDelta,
             toolCallDeltas = toolCalls,
             finishReason = finishReason,
+            usage = usage,
+        )
+    }
+
+    private fun parseUsage(obj: JsonObject?): OpenAiTokenUsage? {
+        if (obj == null) return null
+        val prompt = (obj["prompt_tokens"] as? JsonPrimitive)?.intOrNull
+            ?: (obj["input_tokens"] as? JsonPrimitive)?.intOrNull
+            ?: 0
+        val completion = (obj["completion_tokens"] as? JsonPrimitive)?.intOrNull
+            ?: (obj["output_tokens"] as? JsonPrimitive)?.intOrNull
+            ?: 0
+        val total = (obj["total_tokens"] as? JsonPrimitive)?.intOrNull
+            ?: (prompt + completion)
+        if (prompt <= 0 && completion <= 0 && total <= 0) return null
+        return OpenAiTokenUsage(
+            promptTokens = prompt.coerceAtLeast(0),
+            completionTokens = completion.coerceAtLeast(0),
+            totalTokens = total.coerceAtLeast(prompt + completion),
         )
     }
 }
