@@ -138,6 +138,23 @@ fun TodayRoute(
         },
         onVerified = { viewModel.onAction(TodayAction.RefreshNote) },
     )
+
+    val pendingSignChallenge = state.signInChallenge
+    GsGeetestVerifySheet(
+        show = pendingSignChallenge != null,
+        onDismiss = { viewModel.onAction(TodayAction.DismissSignInChallenge) },
+        onCreateChallenge = {
+            if (pendingSignChallenge != null) {
+                Result.success(pendingSignChallenge)
+            } else {
+                Result.failure(IllegalStateException("签到安全验证参数已过期，请重新点击签到"))
+            }
+        },
+        onSubmitValidation = { validation, _ ->
+            viewModel.submitSignInVerification(validation)
+        },
+        onVerified = { viewModel.onAction(TodayAction.RefreshSignIn) },
+    )
 }
 
 @Composable
@@ -267,6 +284,14 @@ fun TodayScreen(
                     LiveNoteExpeditionCard(note = note)
                 }
             }
+            item(key = "daily_signin") {
+                DailySignInCard(
+                    status = state.signInStatus,
+                    isSigningIn = state.isSigningIn,
+                    message = state.signInMessage,
+                    onSignIn = { onAction(TodayAction.SignIn) },
+                )
+            }
         }
         item(key = "materials_header") {
             GsSectionHeader(
@@ -318,6 +343,96 @@ fun TodayScreen(
                 isLoading = state.isLoadingEvents,
                 errorMessage = state.eventsErrorMessage,
                 onRefresh = { onAction(TodayAction.RefreshEvents) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DailySignInCard(
+    status: com.mygenshin.core.model.SignInStatus?,
+    isSigningIn: Boolean,
+    message: String?,
+    onSignIn: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val isSigned = status?.isSignedToday == true
+    val award = status?.todayAward
+    val titleText = when {
+        isSigned -> "米游社已签到 · 本月 ${status.totalSignDays} 天"
+        status != null -> "米游社每日签到"
+        else -> "米游社每日签到"
+    }
+    val subText = when {
+        !message.isNullOrBlank() -> message
+        isSigned && award != null -> "今日已领：${award.name} ×${award.count}"
+        award != null -> "今日奖励：${award.name} ×${award.count}"
+        status != null -> status.message
+        else -> "点击签到领取今日福利"
+    }
+    val buttonText = when {
+        isSigningIn -> "签到中…"
+        isSigned -> "已签到"
+        status?.needsVerification == true -> "去验证"
+        else -> "签到"
+    }
+
+    GsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (award != null && award.icon.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .squircleClip(GsTheme.shapes.avatarSmall)
+                        .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.avatarSmall),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GsNetworkImage(
+                        icon = award.icon,
+                        contentDescription = award.name,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = titleText,
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subText,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = if (status?.needsVerification == true || message?.contains("失败") == true) {
+                        colorScheme.error
+                    } else {
+                        colorScheme.onSurfaceVariantSummary
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextButton(
+                text = buttonText,
+                onClick = onSignIn,
+                enabled = !isSigningIn && !isSigned,
+                minHeight = 36.dp,
+                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                colors = if (isSigned) {
+                    ButtonDefaults.textButtonColors()
+                } else {
+                    ButtonDefaults.textButtonColorsPrimary()
+                },
             )
         }
     }

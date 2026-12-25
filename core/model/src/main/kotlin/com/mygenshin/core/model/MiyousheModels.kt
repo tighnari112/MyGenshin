@@ -102,6 +102,42 @@ data class LiveDailyNoteEstimate(
 )
 
 @Serializable
+data class SignInAward(
+    val name: String,
+    val count: Int,
+    val icon: String = "",
+)
+
+@Serializable
+data class SignInStatus(
+    val gameUid: String,
+    val isSignedToday: Boolean,
+    val totalSignDays: Int,
+    val missedDays: Int = 0,
+    val todayDate: String = "",
+    val todayAward: SignInAward? = null,
+    val message: String = "",
+    val needsVerification: Boolean = false,
+    val updatedAtMillis: Long = 0L,
+)
+
+data class SignInResult(
+    val success: Boolean,
+    val alreadySigned: Boolean = false,
+    val message: String,
+    val status: SignInStatus? = null,
+    val needsVerification: Boolean = false,
+    val challenge: GeetestChallenge? = null,
+)
+
+data class AutoSignInPrefs(
+    val enabled: Boolean = false,
+    val lastRunAtMillis: Long = 0L,
+    val lastRunDate: String = "",
+    val lastResultSummary: String = "",
+)
+
+@Serializable
 data class OwnedWeapon(
     val id: Int,
     val name: String,

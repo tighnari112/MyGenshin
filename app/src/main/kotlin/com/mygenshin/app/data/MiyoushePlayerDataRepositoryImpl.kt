@@ -15,9 +15,13 @@ import com.mygenshin.core.model.MiyousheApiException
 import com.mygenshin.core.model.MiyousheCredentials
 import com.mygenshin.core.model.OwnedCharacter
 import com.mygenshin.core.model.PlayerDataRepository
+import com.mygenshin.core.model.SignInResult
+import com.mygenshin.core.model.SignInStatus
 import com.mygenshin.core.network.MiyousheApiClient
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.util.concurrent.ConcurrentHashMap
 
 class MiyoushePlayerDataRepositoryImpl(
     private val accountDao: AccountDao,
@@ -25,6 +29,8 @@ class MiyoushePlayerDataRepositoryImpl(
     private val credentialStore: SecureCredentialStore,
     private val apiClient: MiyousheApiClient,
 ) : PlayerDataRepository {
+
+    private val signInCacheByUid = ConcurrentHashMap<String, SignInStatus>()
 
     override fun observeDailyNote(gameUid: String): Flow<DailyNote?> =
         playerCacheDao.observeDailyNote(gameUid).map { it?.toDomain() }
@@ -130,6 +136,73 @@ class MiyoushePlayerDataRepositoryImpl(
         )
     }
 
+    override suspend fun getSignInStatus(force: Boolean): Result<SignInStatus> = runCatching {
+        val (account, creds) = requireActiveAccountAndCreds()
+        val cached = signInCacheByUid[account.activeGameUid]
+        val now = System.currentTimeMillis()
+        if (!force && cached != null && now - cached.updatedAtMillis < SIGN_STATUS_THROTTLE_MS) {
+            return@runCatching cached
+        }
+        val fresh = apiClient.getSignInStatus(creds, account.activeGameUid, account.activeServer)
+        signInCacheByUid[account.activeGameUid] = fresh
+        fresh
+    }
+
+    override suspend fun performSignIn(geetestValidation: GeetestValidation?): Result<SignInResult> = runCatching {
+        val (account, creds) = requireActiveAccountAndCreds()
+        val result = apiClient.performDailySignIn(
+            credentials = creds,
+            gameUid = account.activeGameUid,
+            server = account.activeServer,
+            geetestValidation = geetestValidation,
+        )
+        result.status?.let { signInCacheByUid[account.activeGameUid] = it }
+        result
+    }
+
+    override suspend fun performAutoSignInAllAccounts(): List<Pair<MiyousheAccount, SignInResult>> {
+        val accounts = accountDao.observeAccounts().first().map { it.toDomain() }
+        if (accounts.isEmpty()) return emptyList()
+        val results = mutableListOf<Pair<MiyousheAccount, SignInResult>>()
+        for (account in accounts) {
+            val creds = credentialStore.loadCredentials(account.id)
+            if (creds == null) {
+                results += account to SignInResult(
+                    success = false,
+                    message = "本地凭证缺失，请重新登录",
+                )
+                continue
+            }
+            val result = runCatching {
+                val status = apiClient.getSignInStatus(creds, account.activeGameUid, account.activeServer)
+                signInCacheByUid[account.activeGameUid] = status
+                if (status.isSignedToday) {
+                    SignInResult(
+                        success = true,
+                        alreadySigned = true,
+                        message = status.message,
+                        status = status,
+                    )
+                } else {
+                    apiClient.performDailySignIn(
+                        credentials = creds,
+                        gameUid = account.activeGameUid,
+                        server = account.activeServer,
+                    ).also { res ->
+                        res.status?.let { signInCacheByUid[account.activeGameUid] = it }
+                    }
+                }
+            }.getOrElse { err ->
+                SignInResult(
+                    success = false,
+                    message = err.message ?: "自动签到失败",
+                )
+            }
+            results += account to result
+        }
+        return results
+    }
+
     private suspend fun requireActiveAccountAndCreds(): Pair<MiyousheAccount, MiyousheCredentials> {
         val account = accountDao.getActiveAccount()?.toDomain()
             ?: throw MiyousheApiException(
@@ -148,5 +221,6 @@ class MiyoushePlayerDataRepositoryImpl(
         private const val DAILY_NOTE_THROTTLE_MS = 300_000L // 5 minutes (local resin estimator ticks continuously)
         private const val BOX_THROTTLE_MS = 180_000L // 3 minutes
         private const val CHRONICLE_THROTTLE_MS = 180_000L // 3 minutes
+        private const val SIGN_STATUS_THROTTLE_MS = 120_000L // 2 minutes
     }
 }

@@ -19,6 +19,7 @@ import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.model.WikiSyncStatus
 import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.model.WikiWeaponDetail
+import com.mygenshin.core.network.SnapMetadataApiClient
 import com.mygenshin.core.network.YattaApiClient
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -36,6 +37,7 @@ class OfflineFirstWikiRepository(
     private val wikiDao: WikiDao,
     private val apiClient: YattaApiClient,
     private val prefsStore: AppPreferencesStore,
+    private val snapClient: SnapMetadataApiClient = SnapMetadataApiClient(),
     private val json: Json = YattaApiClient.defaultJson(),
 ) : WikiRepository {
 
@@ -73,35 +75,128 @@ class OfflineFirstWikiRepository(
     }
 
     override suspend fun forceSyncMetadata(): Result<Unit> = syncMutex.withLock {
-        _syncStatus.value = WikiSyncStatus.Syncing("正在同步原神中文图鉴元数据…")
+        _syncStatus.value = WikiSyncStatus.Syncing("正在同步原神中文图鉴（Yatta + Snap.Metadata 双源融合）…")
         return runCatching {
+            snapClient.clearSessionCaches()
             coroutineScope {
-                val charsDeferred = async { apiClient.fetchCharacters() }
-                val weaponsDeferred = async { apiClient.fetchWeapons() }
-                val artifactsDeferred = async { apiClient.fetchArtifacts() }
-                val materialsDeferred = async { apiClient.fetchMaterials() }
-                val domainsDeferred = async { apiClient.fetchDailyDomains() }
-                val avatarCurveDeferred = async { apiClient.fetchStatCurve("avatar") }
-                val weaponCurveDeferred = async { apiClient.fetchStatCurve("weapon") }
+                val charsDeferred = async { runCatching { apiClient.fetchCharacters() }.getOrNull() }
+                val weaponsDeferred = async { runCatching { apiClient.fetchWeapons() }.getOrNull() }
+                val artifactsDeferred = async { runCatching { apiClient.fetchArtifacts() }.getOrNull() }
+                val materialsDeferred = async { runCatching { apiClient.fetchMaterials() }.getOrDefault(emptyList()) }
+                val domainsDeferred = async { runCatching { apiClient.fetchDailyDomains() }.getOrDefault(emptyList()) }
+                val avatarCurveDeferred = async {
+                    runCatching { apiClient.fetchStatCurve("avatar") }
+                        .recoverCatching { snapClient.fetchStatCurve("avatar") }
+                        .getOrThrow()
+                }
+                val weaponCurveDeferred = async {
+                    runCatching { apiClient.fetchStatCurve("weapon") }
+                        .recoverCatching { snapClient.fetchStatCurve("weapon") }
+                        .getOrThrow()
+                }
 
-                val characters = charsDeferred.await()
-                val weapons = weaponsDeferred.await()
-                val artifacts = artifactsDeferred.await()
+                // Supplemental Snap.Metadata catalog (parallel, non-fatal if GitHub/mirror temporarily throttled)
+                val snapMetaAvatarIdsDeferred = async {
+                    runCatching { snapClient.fetchMetaAvatarIds() }.getOrDefault(emptySet())
+                }
+                val snapWeaponsDeferred = async {
+                    runCatching { snapClient.fetchWeapons() }.getOrDefault(emptyList())
+                }
+                val snapArtifactsDeferred = async {
+                    runCatching { snapClient.fetchArtifacts() }.getOrDefault(emptyList())
+                }
+
+                val yattaChars = charsDeferred.await().orEmpty()
+                val yattaWeapons = weaponsDeferred.await().orEmpty()
+                val yattaArtifacts = artifactsDeferred.await().orEmpty()
                 val materials = materialsDeferred.await()
                 val domains = domainsDeferred.await()
                 val avatarCurve = avatarCurveDeferred.await()
                 val weaponCurve = weaponCurveDeferred.await()
 
-                val cachedCharDetails = wikiDao.getCachedCharacterDetails().associate { it.id to it.detailJson }
+                val snapMetaAvatarIds = snapMetaAvatarIdsDeferred.await()
+                val snapWeapons = snapWeaponsDeferred.await()
+                val snapArtifacts = snapArtifactsDeferred.await()
+
+                if (yattaChars.isEmpty() && snapMetaAvatarIds.isEmpty()) {
+                    throw IllegalStateException("图鉴主源与 Snap.Metadata 镜像均暂时不可达，请检查网络")
+                }
+
+                val cachedCharDetails = wikiDao.getCachedCharacterDetails()
+                    .associate { it.id to it.detailJson }
+                    .toMutableMap()
                 val cachedWeaponDetails = wikiDao.getCachedWeaponDetails().associate { it.id to it.detailJson }
                 val cachedArtifactDetails = wikiDao.getCachedArtifactDetails().associate { it.id to it.detailJson }
 
-                wikiDao.upsertCharacters(characters.map { it.toEntity(cachedCharDetails[it.id]) })
-                wikiDao.upsertWeapons(weapons.map { it.toEntity(cachedWeaponDetails[it.id]) })
-                wikiDao.upsertArtifacts(artifacts.map { it.toEntity(cachedArtifactDetails[it.id]) })
-                wikiDao.upsertMaterials(materials.map { it.toEntity() })
-                wikiDao.clearDailyDomains()
-                wikiDao.upsertDailyDomains(domains.map { it.toEntity() })
+                // Merge supplemental Snap.Metadata characters that Yatta hasn't indexed yet
+                val yattaCharNumericIds = yattaChars.mapNotNull { TravelerIdResolver.numericCharacterId(it.id)?.toString() }.toSet()
+                val missingSnapAvatarIds = snapMetaAvatarIds
+                    .filter { it !in yattaCharNumericIds && !TravelerIdResolver.isTravelerId(it) }
+                    .sortedDescending()
+                    .take(16)
+                val supplementalChars = mutableListOf<WikiCharacter>()
+                for (missingId in missingSnapAvatarIds) {
+                    runCatching { snapClient.fetchCharacterDetail(missingId) }
+                        .onSuccess { detail ->
+                            supplementalChars += detail.summary
+                            cachedCharDetails[detail.summary.id] = json.encodeToString(detail)
+                        }
+                }
+                val mergedCharacters = (yattaChars + supplementalChars)
+                    .distinctBy { it.id }
+                    .sortedWith(
+                        compareByDescending<WikiCharacter> { it.rarity.stars }
+                            .thenByDescending { it.releaseTimestamp }
+                            .thenBy { it.name },
+                    )
+
+                // Merge weapons (Yatta primary + Snap.Metadata backfill for newer weapons)
+                val mergedWeaponsById = LinkedHashMap<Int, WikiWeapon>()
+                yattaWeapons.forEach { mergedWeaponsById[it.id] = it }
+                snapWeapons.forEach { snapW ->
+                    mergedWeaponsById.putIfAbsent(snapW.id, snapW)
+                }
+                val mergedWeapons = mergedWeaponsById.values.sortedWith(
+                    compareByDescending<WikiWeapon> { it.rarity.stars }
+                        .thenBy { it.name },
+                )
+
+                // Merge artifacts (Yatta primary + Snap.Metadata backfill & missing bonus descriptions)
+                val mergedArtifactsById = LinkedHashMap<Int, WikiArtifact>()
+                yattaArtifacts.forEach { mergedArtifactsById[it.id] = it }
+                snapArtifacts.forEach { snapA ->
+                    val existing = mergedArtifactsById[snapA.id]
+                    if (existing == null) {
+                        mergedArtifactsById[snapA.id] = snapA
+                    } else if (existing.twoPieceBonus.isBlank() && snapA.twoPieceBonus.isNotBlank()) {
+                        mergedArtifactsById[snapA.id] = existing.copy(
+                            twoPieceBonus = snapA.twoPieceBonus,
+                            fourPieceBonus = existing.fourPieceBonus.ifBlank { snapA.fourPieceBonus },
+                        )
+                    }
+                }
+                val mergedArtifacts = mergedArtifactsById.values.sortedWith(
+                    compareByDescending<WikiArtifact> { it.maxRarity.stars }
+                        .thenByDescending { it.sortOrder }
+                        .thenBy { it.name },
+                )
+
+                if (mergedCharacters.isNotEmpty()) {
+                    wikiDao.upsertCharacters(mergedCharacters.map { it.toEntity(cachedCharDetails[it.id]) })
+                }
+                if (mergedWeapons.isNotEmpty()) {
+                    wikiDao.upsertWeapons(mergedWeapons.map { it.toEntity(cachedWeaponDetails[it.id]) })
+                }
+                if (mergedArtifacts.isNotEmpty()) {
+                    wikiDao.upsertArtifacts(mergedArtifacts.map { it.toEntity(cachedArtifactDetails[it.id]) })
+                }
+                if (materials.isNotEmpty()) {
+                    wikiDao.upsertMaterials(materials.map { it.toEntity() })
+                }
+                if (domains.isNotEmpty()) {
+                    wikiDao.clearDailyDomains()
+                    wikiDao.upsertDailyDomains(domains.map { it.toEntity() })
+                }
                 wikiDao.upsertStatCurves(
                     listOf(
                         StatCurveEntity("avatar", json.encodeToString(avatarCurve)),
@@ -126,19 +221,39 @@ class OfflineFirstWikiRepository(
             if (!cached.isNullOrBlank()) {
                 runCatching { json.decodeFromString<WikiCharacterDetail>(cached) }
                     .onSuccess { detail ->
-                        if (!TravelerIdResolver.isStaleOrBrokenDetail(detail)) {
+                        val incomplete = detail.talents.isEmpty() ||
+                            detail.constellations.isEmpty() ||
+                            detail.baseProps.isEmpty()
+                        if (!TravelerIdResolver.isStaleOrBrokenDetail(detail) && !incomplete) {
                             return Result.success(detail)
                         }
                     }
             }
         }
         return runCatching {
-            val detail = apiClient.fetchCharacterDetail(resolvedId)
-            wikiDao.updateCharacterDetail(resolvedId, json.encodeToString(detail))
-            detail
+            val yattaDetail = runCatching { apiClient.fetchCharacterDetail(resolvedId) }.getOrNull()
+            val needsSnapSupplement = yattaDetail == null ||
+                yattaDetail.talents.isEmpty() ||
+                yattaDetail.constellations.isEmpty() ||
+                yattaDetail.baseProps.isEmpty() ||
+                yattaDetail.promotes.isEmpty()
+
+            val finalDetail = if (needsSnapSupplement && !TravelerIdResolver.isTravelerId(resolvedId)) {
+                val snapDetail = runCatching { snapClient.fetchCharacterDetail(resolvedId) }.getOrNull()
+                when {
+                    yattaDetail != null && snapDetail != null -> mergeCharacterDetails(yattaDetail, snapDetail)
+                    snapDetail != null -> snapDetail
+                    yattaDetail != null -> yattaDetail
+                    else -> throw IllegalStateException("Yatta 与 Snap.Metadata 均未查到角色 #$resolvedId")
+                }
+            } else {
+                yattaDetail ?: snapClient.fetchCharacterDetail(resolvedId)
+            }
+            wikiDao.updateCharacterDetail(resolvedId, json.encodeToString(finalDetail))
+            finalDetail
         }.recoverCatching { err ->
             val summary = localEntity?.toDomain()
-            if (summary != null && err.message?.contains("HTTP 404") == true) {
+            if (summary != null) {
                 WikiCharacterDetail(
                     summary = summary,
                     detail = "该角色的详细天赋与突破数据尚未发布，当前展示基础图鉴档案。",
@@ -155,16 +270,42 @@ class OfflineFirstWikiRepository(
             val cached = localEntity?.detailJson
             if (!cached.isNullOrBlank()) {
                 runCatching { json.decodeFromString<WikiWeaponDetail>(cached) }
-                    .onSuccess { return Result.success(it) }
+                    .onSuccess { detail ->
+                        val incomplete = detail.baseProps.isEmpty() ||
+                            (detail.summary.rarity.stars >= 3 && detail.refinements.isEmpty())
+                        if (!incomplete) return Result.success(detail)
+                    }
             }
         }
         return runCatching {
-            val detail = apiClient.fetchWeaponDetail(id)
-            wikiDao.updateWeaponDetail(id, json.encodeToString(detail))
-            detail
+            val yattaDetail = runCatching { apiClient.fetchWeaponDetail(id) }.getOrNull()
+            val needsSnap = yattaDetail == null ||
+                yattaDetail.baseProps.isEmpty() ||
+                yattaDetail.promotes.isEmpty() ||
+                (yattaDetail.summary.rarity.stars >= 3 && yattaDetail.refinements.isEmpty())
+            val finalDetail = if (needsSnap) {
+                val snapDetail = runCatching { snapClient.fetchWeaponDetail(id) }.getOrNull()
+                when {
+                    yattaDetail != null && snapDetail != null -> yattaDetail.copy(
+                        description = yattaDetail.description.ifBlank { snapDetail.description },
+                        affixName = yattaDetail.affixName.ifBlank { snapDetail.affixName },
+                        refinements = yattaDetail.refinements.ifEmpty { snapDetail.refinements },
+                        baseProps = yattaDetail.baseProps.ifEmpty { snapDetail.baseProps },
+                        promotes = yattaDetail.promotes.ifEmpty { snapDetail.promotes },
+                        ascensionMaterialIds = yattaDetail.ascensionMaterialIds.ifEmpty { snapDetail.ascensionMaterialIds },
+                    )
+                    snapDetail != null -> snapDetail
+                    yattaDetail != null -> yattaDetail
+                    else -> throw IllegalStateException("Yatta 与 Snap.Metadata 均未查到武器 #$id")
+                }
+            } else {
+                yattaDetail
+            }
+            wikiDao.updateWeaponDetail(id, json.encodeToString(finalDetail))
+            finalDetail
         }.recoverCatching { err ->
             val summary = localEntity?.toDomain()
-            if (summary != null && err.message?.contains("HTTP 404") == true) {
+            if (summary != null) {
                 WikiWeaponDetail(
                     summary = summary,
                     description = "该武器的详细精炼与突破数据尚未发布，当前展示基础图鉴档案。",
@@ -180,15 +321,58 @@ class OfflineFirstWikiRepository(
             val cached = wikiDao.getArtifact(id)?.detailJson
             if (!cached.isNullOrBlank()) {
                 runCatching { json.decodeFromString<WikiArtifactDetail>(cached) }
-                    .onSuccess { return Result.success(it) }
+                    .onSuccess { if (it.pieces.isNotEmpty()) return Result.success(it) }
             }
         }
         return runCatching {
-            val detail = apiClient.fetchArtifactDetail(id)
-            wikiDao.updateArtifactDetail(id, json.encodeToString(detail))
-            detail
+            val yattaDetail = runCatching { apiClient.fetchArtifactDetail(id) }.getOrNull()
+            val finalDetail = if (yattaDetail == null || yattaDetail.pieces.isEmpty()) {
+                runCatching { snapClient.fetchArtifactDetail(id) }.getOrNull()
+                    ?: yattaDetail
+                    ?: throw IllegalStateException("未查到圣遗物套装 #$id")
+            } else {
+                yattaDetail
+            }
+            wikiDao.updateArtifactDetail(id, json.encodeToString(finalDetail))
+            finalDetail
         }
     }
+
+    private fun mergeCharacterDetails(
+        primary: WikiCharacterDetail,
+        supplement: WikiCharacterDetail,
+    ): WikiCharacterDetail = primary.copy(
+        summary = primary.summary.copy(
+            element = primary.summary.element ?: supplement.summary.element,
+            region = primary.summary.region.ifBlank { supplement.summary.region },
+            regionDisplayName = primary.summary.regionDisplayName.ifBlank { supplement.summary.regionDisplayName },
+            specialProp = if (primary.summary.specialProp == "NONE" || primary.summary.specialProp.isBlank()) {
+                supplement.summary.specialProp
+            } else {
+                primary.summary.specialProp
+            },
+            specialPropName = if (primary.summary.specialPropName == "无副属性" || primary.summary.specialPropName.isBlank()) {
+                supplement.summary.specialPropName
+            } else {
+                primary.summary.specialPropName
+            },
+            hasDetailCached = true,
+        ),
+        title = primary.title.ifBlank { supplement.title },
+        detail = primary.detail.ifBlank { supplement.detail },
+        constellationName = primary.constellationName.ifBlank { supplement.constellationName },
+        affiliation = primary.affiliation.ifBlank { supplement.affiliation },
+        cvChinese = primary.cvChinese.ifBlank { supplement.cvChinese },
+        cvJapanese = primary.cvJapanese.ifBlank { supplement.cvJapanese },
+        birthdayMonth = if (primary.birthdayMonth > 0) primary.birthdayMonth else supplement.birthdayMonth,
+        birthdayDay = if (primary.birthdayDay > 0) primary.birthdayDay else supplement.birthdayDay,
+        baseProps = primary.baseProps.ifEmpty { supplement.baseProps },
+        promotes = primary.promotes.ifEmpty { supplement.promotes },
+        talents = primary.talents.ifEmpty { supplement.talents },
+        constellations = primary.constellations.ifEmpty { supplement.constellations },
+        ascensionMaterialIds = primary.ascensionMaterialIds.ifEmpty { supplement.ascensionMaterialIds },
+        linkDefinitions = supplement.linkDefinitions + primary.linkDefinitions,
+    )
 
     override suspend fun getStatCurves(kind: String): StatCurveTable? {
         val cached = wikiDao.getStatCurve(kind)?.curveJson

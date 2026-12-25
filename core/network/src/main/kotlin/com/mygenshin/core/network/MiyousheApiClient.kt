@@ -18,6 +18,9 @@ import com.mygenshin.core.model.OwnedWeapon
 import com.mygenshin.core.model.QrLoginPollResult
 import com.mygenshin.core.model.QrLoginSession
 import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.model.SignInAward
+import com.mygenshin.core.model.SignInResult
+import com.mygenshin.core.model.SignInStatus
 import com.mygenshin.core.model.SpiralAbyssRecord
 import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.model.WorldExplorationSummary
@@ -93,6 +96,9 @@ class MiyousheApiClient(
     )
 
     private val fpMutex = Mutex()
+    private val signRewardsMutex = Mutex()
+    private var cachedSignAwardsMonth: Int = -1
+    private var cachedSignAwards: List<SignInAward> = emptyList()
     private val pendingChallenge = AtomicReference<PendingChallengeRecord?>(null)
     private val lastBlockedChallengePath = AtomicReference(URL_DAILY_NOTE)
     private val activeVerificationPath = AtomicReference(URL_DAILY_NOTE)
@@ -1464,6 +1470,223 @@ class MiyousheApiClient(
         else -> ""
     }
 
+    // ======================== CN Miyoushe Daily Sign-In (/event/luna) ========================
+
+    suspend fun getSignInAwards(): List<SignInAward> = withContext(Dispatchers.IO) {
+        signRewardsMutex.withLock {
+            val currentMonth = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).monthValue
+            if (cachedSignAwardsMonth == currentMonth && cachedSignAwards.isNotEmpty()) {
+                return@withContext cachedSignAwards
+            }
+            val url = "$URL_SIGN_HOME?lang=zh-cn&act_id=$SIGN_ACT_ID"
+            val req = Request.Builder()
+                .url(url)
+                .get()
+                .header("x-rpc-signgame", SIGN_GAME_HK4E)
+                .header("Origin", ORIGIN_ACT_MIHOYO)
+                .header("Referer", REFERER_ACT_MIHOYO)
+                .header("User-Agent", buildSignInUserAgent(deviceIdentityStore.deviceProfile()))
+                .build()
+            val data = executeAndUnwrap(req)
+            val awards = (data["awards"] as? JsonArray)?.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val name = obj.str("name")
+                if (name.isBlank()) return@mapNotNull null
+                SignInAward(
+                    name = name,
+                    count = obj.int("cnt", 1),
+                    icon = obj.str("icon"),
+                )
+            }.orEmpty()
+            if (awards.isNotEmpty()) {
+                cachedSignAwardsMonth = data.int("month", currentMonth)
+                cachedSignAwards = awards
+            }
+            awards
+        }
+    }
+
+    suspend fun getSignInStatus(
+        credentials: MiyousheCredentials,
+        gameUid: String,
+        server: String,
+    ): SignInStatus = withContext(Dispatchers.IO) {
+        val (deviceId, deviceFp) = ensureDeviceIdentity()
+        val profile = deviceIdentityStore.deviceProfile()
+        val cookieHeader = MiyousheCookieParser.buildRecordCookieHeader(credentials)
+        val url = "$URL_SIGN_INFO?lang=zh-cn&act_id=$SIGN_ACT_ID&region=$server&uid=$gameUid"
+        val req = Request.Builder()
+            .url(url)
+            .get()
+            .header("Cookie", cookieHeader)
+            .header("x-rpc-signgame", SIGN_GAME_HK4E)
+            .header("x-rpc-app_version", MiyousheDsSigner.SIGN_APP_VERSION)
+            .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
+            .header("x-rpc-device_id", deviceId)
+            .header("x-rpc-device_fp", deviceFp)
+            .header("Origin", ORIGIN_ACT_MIHOYO)
+            .header("Referer", REFERER_ACT_MIHOYO)
+            .header("User-Agent", buildSignInUserAgent(profile))
+            .build()
+        val data = executeAndUnwrap(req)
+        val awards = runCatching { getSignInAwards() }.getOrDefault(emptyList())
+        parseSignInStatus(gameUid, data, awards)
+    }
+
+    suspend fun performDailySignIn(
+        credentials: MiyousheCredentials,
+        gameUid: String,
+        server: String,
+        geetestValidation: GeetestValidation? = null,
+    ): SignInResult = withContext(Dispatchers.IO) {
+        val (deviceId, deviceFp) = ensureDeviceIdentity()
+        val profile = deviceIdentityStore.deviceProfile()
+        val cookieHeader = MiyousheCookieParser.buildRecordCookieHeader(credentials)
+        val signUa = buildSignInUserAgent(profile)
+        val bodyJson = buildJsonObject {
+            put("act_id", SIGN_ACT_ID)
+            put("region", server)
+            put("uid", gameUid)
+            put("lang", "zh-cn")
+        }.toString()
+
+        val reqBuilder = Request.Builder()
+            .url(URL_SIGN_EXECUTE)
+            .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Cookie", cookieHeader)
+            .header("DS", MiyousheDsSigner.createDs1())
+            .header("x-rpc-signgame", SIGN_GAME_HK4E)
+            .header("x-rpc-app_version", MiyousheDsSigner.SIGN_APP_VERSION)
+            .header("x-rpc-client_type", MiyousheDsSigner.CLIENT_TYPE_WEB)
+            .header("x-rpc-device_id", deviceId)
+            .header("x-rpc-device_fp", deviceFp)
+            .header("Origin", ORIGIN_ACT_MIHOYO)
+            .header("Referer", REFERER_ACT_MIHOYO)
+            .header("User-Agent", signUa)
+        if (geetestValidation != null) {
+            reqBuilder
+                .header("x-rpc-challenge", geetestValidation.challenge)
+                .header("x-rpc-validate", geetestValidation.validate)
+                .header("x-rpc-seccode", geetestValidation.seccode)
+        }
+
+        httpClient.newCall(reqBuilder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw MiyousheApiException(
+                    kind = MiyousheApiException.Kind.NETWORK_OR_API_ERROR,
+                    message = "签到请求失败（HTTP ${response.code}）",
+                    retcode = response.code,
+                )
+            }
+            val raw = response.body.string()
+            val root = json.parseToJsonElement(raw).jsonObject
+            val retcode = root.int("retcode", -1)
+            val msg = root.str("message")
+            val data = root["data"] as? JsonObject
+
+            return@use when (retcode) {
+                -5003 -> {
+                    val freshStatus = runCatching { getSignInStatus(credentials, gameUid, server) }.getOrNull()
+                    SignInResult(
+                        success = true,
+                        alreadySigned = true,
+                        message = "今日已签到",
+                        status = freshStatus,
+                    )
+                }
+                0 -> {
+                    val isRisk = data?.bool("is_risk", false) == true
+                    val riskCode = data?.int("risk_code", 0) ?: 0
+                    val gt = data?.str("gt").orEmpty()
+                    val challenge = data?.str("challenge").orEmpty()
+                    if (isRisk && gt.isNotBlank() && challenge.isNotBlank()) {
+                        SignInResult(
+                            success = false,
+                            alreadySigned = false,
+                            message = "签到触发米游社安全验证（风控码 $riskCode），请完成极验验证",
+                            needsVerification = true,
+                            challenge = GeetestChallenge(
+                                gt = gt,
+                                challenge = challenge,
+                                newCaptcha = true,
+                                useBbsEndpoint = false,
+                                userAgent = signUa,
+                                webCookieHeader = cookieHeader,
+                            ),
+                        )
+                    } else if (isRisk) {
+                        SignInResult(
+                            success = false,
+                            alreadySigned = false,
+                            message = "签到触发米游社风控（$riskCode），请稍后或前往米游社 App 手动签到",
+                            needsVerification = true,
+                        )
+                    } else {
+                        val freshStatus = runCatching { getSignInStatus(credentials, gameUid, server) }.getOrNull()
+                        val awardText = freshStatus?.todayAward?.let { " · ${it.name} ×${it.count}" }.orEmpty()
+                        SignInResult(
+                            success = true,
+                            alreadySigned = false,
+                            message = "签到成功$awardText",
+                            status = freshStatus,
+                        )
+                    }
+                }
+                -100, 10001 -> throw MiyousheApiException(
+                    kind = MiyousheApiException.Kind.COOKIE_EXPIRED,
+                    message = "登录凭证已失效或签名过期（$retcode）：${msg.ifBlank { "请重新登录米游社" }}",
+                    retcode = retcode,
+                )
+                1034, 5003 -> SignInResult(
+                    success = false,
+                    alreadySigned = false,
+                    message = "签到需要安全验证（$retcode）",
+                    needsVerification = true,
+                )
+                else -> SignInResult(
+                    success = false,
+                    alreadySigned = false,
+                    message = msg.ifBlank { "签到失败（$retcode）" },
+                )
+            }
+        }
+    }
+
+    internal fun parseSignInStatus(
+        gameUid: String,
+        data: JsonObject,
+        awards: List<SignInAward>,
+    ): SignInStatus {
+        val isSigned = data.bool("is_sign", false)
+        val totalDays = data.int("total_sign_day", 0)
+        val missedDays = data.int("sign_cnt_missed", 0)
+        val today = data.str("today")
+        // If signed today, today's award is awards[totalDays - 1]; if not yet signed, awards[totalDays].
+        val awardIndex = if (isSigned) (totalDays - 1).coerceAtLeast(0) else totalDays.coerceAtLeast(0)
+        val todayAward = awards.getOrNull(awardIndex)
+        val summary = if (isSigned) {
+            "今日已签到 · 本月累计 $totalDays 天"
+        } else {
+            val rewardHint = todayAward?.let { "今日可领 ${it.name} ×${it.count}" } ?: "点击立即签到"
+            "今日未签到 · $rewardHint"
+        }
+        return SignInStatus(
+            gameUid = gameUid,
+            isSignedToday = isSigned,
+            totalSignDays = totalDays,
+            missedDays = missedDays,
+            todayDate = today,
+            todayAward = todayAward,
+            message = summary,
+            updatedAtMillis = System.currentTimeMillis(),
+        )
+    }
+
+    private fun buildSignInUserAgent(profile: MiyousheDeviceProfile): String =
+        "Mozilla/5.0 (Linux; Android ${profile.osVersion}; ${profile.model} Build/${profile.display}; wv) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 " +
+            "miHoYoBBS/${MiyousheDsSigner.SIGN_APP_VERSION}"
+
     private fun JsonObject.str(key: String): String {
         val el: JsonElement = this[key] ?: return ""
         if (el is JsonNull) return ""
@@ -1544,5 +1767,12 @@ class MiyousheApiClient(
             "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/index"
         private const val URL_SPIRAL_ABYSS =
             "https://api-takumi-record.mihoyo.com/game_record/app/genshin/api/spiralAbyss"
+        private const val SIGN_ACT_ID = "e202311201442471"
+        private const val SIGN_GAME_HK4E = "hk4e"
+        private const val ORIGIN_ACT_MIHOYO = "https://act.mihoyo.com"
+        private const val REFERER_ACT_MIHOYO = "https://act.mihoyo.com/"
+        private const val URL_SIGN_HOME = "https://api-takumi.mihoyo.com/event/luna/home"
+        private const val URL_SIGN_INFO = "https://api-takumi.mihoyo.com/event/luna/info"
+        private const val URL_SIGN_EXECUTE = "https://api-takumi.mihoyo.com/event/luna/sign"
     }
 }

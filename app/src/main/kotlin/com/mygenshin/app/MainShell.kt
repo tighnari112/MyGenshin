@@ -23,6 +23,7 @@ import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
+import com.mygenshin.core.model.AutoSignInPrefs
 import com.mygenshin.core.model.WikiSyncStatus
 import com.mygenshin.feature.assistant.AssistantRoute
 import com.mygenshin.feature.box.BoxRoute
@@ -95,6 +96,8 @@ fun MainShell(
         .collectAsStateWithLifecycle(initialValue = null)
     val activeAiConfig by container.aiConfigRepository.observeActiveConfig()
         .collectAsStateWithLifecycle(initialValue = null)
+    val autoSignInPrefs by container.preferencesStore.autoSignInPrefs
+        .collectAsStateWithLifecycle(initialValue = AutoSignInPrefs())
     val activeAiSummary = activeAiConfig?.let { "${it.name} · ${it.model}" } ?: "未配置"
 
     val floatingBarShape = RoundedCornerShape(32.dp)
@@ -200,6 +203,12 @@ fun MainShell(
                         onOpenAiSettings = onOpenAiSettings,
                         onOpenGacha = onOpenGacha,
                         onOpenEnka = onOpenEnka,
+                        autoSignInPrefs = autoSignInPrefs,
+                        onToggleAutoSignIn = { enabled ->
+                            coroutineScope.launch {
+                                container.setAutoSignInEnabled(enabled)
+                            }
+                        },
                     )
                 }
             }

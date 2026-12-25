@@ -8,8 +8,11 @@ import com.mygenshin.core.model.BuildPlanRepository
 import com.mygenshin.core.model.DailyNote
 import com.mygenshin.core.model.DayOfWeekKey
 import com.mygenshin.core.model.GameEvent
+import com.mygenshin.core.model.GeetestChallenge
+import com.mygenshin.core.model.GeetestValidation
 import com.mygenshin.core.model.MiyousheApiException
 import com.mygenshin.core.model.PlayerDataRepository
+import com.mygenshin.core.model.SignInStatus
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.model.WikiSyncStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -46,6 +49,13 @@ private data class EventsUiState(
     val errorMessage: String? = null,
 )
 
+private data class SignInUiState(
+    val status: SignInStatus? = null,
+    val isSigningIn: Boolean = false,
+    val message: String? = null,
+    val challenge: GeetestChallenge? = null,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodayViewModel(
     private val wikiRepository: WikiRepository,
@@ -72,8 +82,10 @@ class TodayViewModel(
     }
 
     private val noteUiState = MutableStateFlow(NoteUiState())
+    private val signInUiState = MutableStateFlow(SignInUiState())
     private val eventsUiState = MutableStateFlow(EventsUiState())
     private val autoRefreshAttempted = mutableSetOf<String>()
+    private val autoSignStatusAttempted = mutableSetOf<String>()
 
     private val wikiSnapshotFlow: Flow<WikiTodaySnapshot> = combine(
         selectedDay,
@@ -99,29 +111,33 @@ class TodayViewModel(
     }
 
     val uiState: StateFlow<TodayUiState> = combine(
-        wikiSnapshotFlow,
-        activeAccountFlow,
-        dailyNoteFlow,
-        noteUiState,
-        eventsUiState,
-    ) { wiki, account, note, noteUi, eventsUi ->
-        TodayUiState(
-            today = todayDayOfWeek(),
-            selectedDay = wiki.day,
-            hasDomainData = wiki.hasDomainData,
-            hasPlans = wiki.hasPlans,
-            match = wiki.match,
-            isSyncing = wiki.isSyncing,
-            syncMessage = wiki.syncMessage,
-            errorMessage = wiki.errorMessage,
-            activeAccount = account,
-            dailyNote = note,
-            isRefreshingNote = noteUi.isRefreshing,
-            noteVerificationRequired = noteUi.verificationRequired,
-            noteErrorMessage = noteUi.errorMessage,
-            events = eventsUi.items,
-            isLoadingEvents = eventsUi.isLoading,
-            eventsErrorMessage = eventsUi.errorMessage,
+        combine(wikiSnapshotFlow, activeAccountFlow, dailyNoteFlow, noteUiState, eventsUiState) { wiki, account, note, noteUi, eventsUi ->
+            TodayUiState(
+                today = todayDayOfWeek(),
+                selectedDay = wiki.day,
+                hasDomainData = wiki.hasDomainData,
+                hasPlans = wiki.hasPlans,
+                match = wiki.match,
+                isSyncing = wiki.isSyncing,
+                syncMessage = wiki.syncMessage,
+                errorMessage = wiki.errorMessage,
+                activeAccount = account,
+                dailyNote = note,
+                isRefreshingNote = noteUi.isRefreshing,
+                noteVerificationRequired = noteUi.verificationRequired,
+                noteErrorMessage = noteUi.errorMessage,
+                events = eventsUi.items,
+                isLoadingEvents = eventsUi.isLoading,
+                eventsErrorMessage = eventsUi.errorMessage,
+            )
+        },
+        signInUiState,
+    ) { base, signUi ->
+        base.copy(
+            signInStatus = signUi.status,
+            isSigningIn = signUi.isSigningIn,
+            signInMessage = signUi.message,
+            signInChallenge = signUi.challenge,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -139,9 +155,13 @@ class TodayViewModel(
                     if (uid != lastUid) {
                         lastUid = uid
                         noteUiState.value = NoteUiState()
+                        signInUiState.value = SignInUiState()
                     }
                     if (account != null && uid != null && note == null && autoRefreshAttempted.add(uid)) {
                         refreshDailyNote(force = false)
+                    }
+                    if (account != null && uid != null && autoSignStatusAttempted.add(uid)) {
+                        refreshSignInStatus(force = false)
                     }
                 }
         }
@@ -153,9 +173,13 @@ class TodayViewModel(
             TodayAction.Refresh -> {
                 refreshWiki()
                 refreshDailyNote(force = true)
+                refreshSignInStatus(force = true)
                 refreshEvents(force = true)
             }
             TodayAction.RefreshNote -> refreshDailyNote(force = true)
+            TodayAction.RefreshSignIn -> refreshSignInStatus(force = true)
+            TodayAction.SignIn -> performSignIn()
+            TodayAction.DismissSignInChallenge -> signInUiState.update { it.copy(challenge = null) }
             TodayAction.RefreshEvents -> refreshEvents(force = true)
             TodayAction.SyncWiki -> refreshWiki()
             TodayAction.Login,
@@ -165,6 +189,84 @@ class TodayViewModel(
             TodayAction.OpenWiki,
             TodayAction.OpenBuildPlans,
             -> Unit
+        }
+    }
+
+    suspend fun submitSignInVerification(validation: GeetestValidation): Result<String> {
+        signInUiState.update { it.copy(isSigningIn = true, message = null) }
+        val res = playerDataRepository.performSignIn(geetestValidation = validation)
+        return res.fold(
+            onSuccess = { outcome ->
+                if (outcome.success) {
+                    signInUiState.update {
+                        it.copy(
+                            status = outcome.status ?: it.status?.copy(isSignedToday = true),
+                            isSigningIn = false,
+                            message = outcome.message,
+                            challenge = null,
+                        )
+                    }
+                    Result.success(outcome.message)
+                } else {
+                    signInUiState.update {
+                        it.copy(
+                            isSigningIn = false,
+                            message = outcome.message,
+                            challenge = outcome.challenge,
+                        )
+                    }
+                    Result.failure(IllegalStateException(outcome.message))
+                }
+            },
+            onFailure = { err ->
+                val msg = err.toUserMessage()
+                signInUiState.update { it.copy(isSigningIn = false, message = msg) }
+                Result.failure(err)
+            },
+        )
+    }
+
+    private fun refreshSignInStatus(force: Boolean) {
+        if (activeAccountFlow.value == null) return
+        viewModelScope.launch {
+            playerDataRepository.getSignInStatus(force)
+                .onSuccess { status ->
+                    signInUiState.update {
+                        it.copy(
+                            status = status,
+                            message = if (status.isSignedToday) null else it.message,
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun performSignIn() {
+        if (activeAccountFlow.value == null || signInUiState.value.isSigningIn) return
+        viewModelScope.launch {
+            signInUiState.update { it.copy(isSigningIn = true, message = null) }
+            playerDataRepository.performSignIn()
+                .onSuccess { outcome ->
+                    signInUiState.update {
+                        it.copy(
+                            status = outcome.status ?: it.status?.copy(
+                                isSignedToday = outcome.success || it.status.isSignedToday,
+                                needsVerification = outcome.needsVerification,
+                            ),
+                            isSigningIn = false,
+                            message = outcome.message,
+                            challenge = outcome.challenge,
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    signInUiState.update {
+                        it.copy(
+                            isSigningIn = false,
+                            message = err.toUserMessage(),
+                        )
+                    }
+                }
         }
     }
 

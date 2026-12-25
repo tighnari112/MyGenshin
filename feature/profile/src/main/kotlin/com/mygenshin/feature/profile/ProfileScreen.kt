@@ -32,6 +32,7 @@ import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsClampFontWeight
 import com.mygenshin.core.designsystem.theme.gsFontWeightLabel
+import com.mygenshin.core.model.AutoSignInPrefs
 import com.mygenshin.core.model.MiyousheAccount
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsPage
@@ -76,6 +77,8 @@ fun ProfileRoute(
     onOpenAiSettings: () -> Unit = {},
     onOpenGacha: () -> Unit = {},
     onOpenEnka: () -> Unit = {},
+    autoSignInPrefs: AutoSignInPrefs = AutoSignInPrefs(),
+    onToggleAutoSignIn: (Boolean) -> Unit = {},
 ) {
     val viewModel: ProfileViewModel = viewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -112,6 +115,8 @@ fun ProfileRoute(
         onOpenAiSettings = onOpenAiSettings,
         onOpenGacha = onOpenGacha,
         onOpenEnka = onOpenEnka,
+        autoSignInPrefs = autoSignInPrefs,
+        onToggleAutoSignIn = onToggleAutoSignIn,
     )
 }
 
@@ -133,6 +138,8 @@ fun ProfileScreen(
     onOpenAiSettings: () -> Unit = {},
     onOpenGacha: () -> Unit = {},
     onOpenEnka: () -> Unit = {},
+    autoSignInPrefs: AutoSignInPrefs = AutoSignInPrefs(),
+    onToggleAutoSignIn: (Boolean) -> Unit = {},
 ) {
     var showAboutDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -161,6 +168,12 @@ fun ProfileScreen(
                         title = "战绩中心",
                         summary = "深境螺旋 · 幻想真境剧诗 · 世界探索",
                         onClick = onOpenBattleChronicle,
+                    )
+                    SwitchPreference(
+                        title = "米游社每日自动签到",
+                        summary = autoSignInSummary(autoSignInPrefs),
+                        checked = autoSignInPrefs.enabled,
+                        onCheckedChange = onToggleAutoSignIn,
                     )
                 }
             }
@@ -358,7 +371,7 @@ fun ProfileScreen(
     OverlayDialog(
         show = showAboutDialog,
         title = "关于 MyGenshin",
-        summary = "版本 0.1.0-alpha01\n\n纯客户端原生 Android 原神助手（Miuix 设计系统）。图鉴数据来自 Project Amber，战绩与便笺直连国服米游社官方接口，展柜支持 Enka.Network；所有登录凭证与 AI API Key 仅通过 Android Keystore AES-256-GCM 加密保存在本机。",
+        summary = "版本 0.1.0-alpha01\n\n纯客户端原生 Android 原神助手（Miuix 设计系统）。图鉴采用 Project Amber + Snap.Metadata 双源融合，战绩、便笺与签到直连国服米游社官方接口，展柜支持 Enka.Network；所有登录凭证与 AI API Key 仅通过 Android Keystore AES-256-GCM 加密保存在本机。",
         onDismissRequest = { showAboutDialog = false },
         surface = gsDialogSurface(),
     ) {
@@ -374,17 +387,25 @@ fun ProfileScreen(
 private val wikiSyncFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.getDefault())
 
+private fun autoSignInSummary(prefs: AutoSignInPrefs): String = when {
+    !prefs.enabled -> "关闭 · 开启后后台与启动时自动签到"
+    prefs.lastResultSummary.isNotBlank() && prefs.lastRunDate.isNotBlank() ->
+        "已开启 · ${prefs.lastRunDate} ${prefs.lastResultSummary}"
+    prefs.lastResultSummary.isNotBlank() -> "已开启 · ${prefs.lastResultSummary}"
+    else -> "已开启 · 每日自动为已绑定账号签到"
+}
+
 private fun wikiSyncSummary(lastWikiSyncMillis: Long, isSyncing: Boolean): String = when {
-    isSyncing -> "正在同步…"
+    isSyncing -> "正在同步 Yatta + Snap.Metadata…"
     lastWikiSyncMillis > 0L -> {
         val formatted = runCatching {
             Instant.ofEpochMilli(lastWikiSyncMillis)
                 .atZone(ZoneId.systemDefault())
                 .format(wikiSyncFormatter)
         }.getOrNull()
-        if (formatted != null) "已同步 · $formatted" else "已同步"
+        if (formatted != null) "Yatta + Snap.Metadata · $formatted" else "Yatta + Snap.Metadata · 已同步"
     }
-    else -> "点击同步中文图鉴"
+    else -> "点击同步 Yatta + Snap.Metadata 双源图鉴"
 }
 
 @Preview(name = "Profile Light", showBackground = true)

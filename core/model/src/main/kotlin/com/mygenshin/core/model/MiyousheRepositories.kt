@@ -38,4 +38,8 @@ interface PlayerDataRepository {
         validation: GeetestValidation,
         useBbsEndpoint: Boolean = false,
     ): Result<String>
+
+    suspend fun getSignInStatus(force: Boolean = false): Result<SignInStatus>
+    suspend fun performSignIn(geetestValidation: GeetestValidation? = null): Result<SignInResult>
+    suspend fun performAutoSignInAllAccounts(): List<Pair<MiyousheAccount, SignInResult>>
 }

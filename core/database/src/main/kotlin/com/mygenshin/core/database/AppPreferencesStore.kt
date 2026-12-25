@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.mygenshin.core.model.AutoSignInPrefs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -42,6 +43,29 @@ class AppPreferencesStore(context: Context) {
 
     val lastWikiSyncMillis: Flow<Long> = dataStore.data.map { prefs ->
         prefs[KEY_WIKI_SYNC_MILLIS] ?: 0L
+    }
+
+    val autoSignInPrefs: Flow<AutoSignInPrefs> = dataStore.data.map { prefs ->
+        AutoSignInPrefs(
+            enabled = prefs[KEY_AUTO_SIGNIN_ENABLED] ?: false,
+            lastRunAtMillis = prefs[KEY_AUTO_SIGNIN_AT] ?: 0L,
+            lastRunDate = prefs[KEY_AUTO_SIGNIN_DATE].orEmpty(),
+            lastResultSummary = prefs[KEY_AUTO_SIGNIN_SUMMARY].orEmpty(),
+        )
+    }
+
+    suspend fun setAutoSignInEnabled(enabled: Boolean) {
+        dataStore.edit { mutable ->
+            mutable[KEY_AUTO_SIGNIN_ENABLED] = enabled
+        }
+    }
+
+    suspend fun saveAutoSignInResult(date: String, summary: String, runAtMillis: Long = System.currentTimeMillis()) {
+        dataStore.edit { mutable ->
+            mutable[KEY_AUTO_SIGNIN_DATE] = date
+            mutable[KEY_AUTO_SIGNIN_SUMMARY] = summary
+            mutable[KEY_AUTO_SIGNIN_AT] = runAtMillis
+        }
     }
 
     suspend fun saveThemePrefs(prefs: StoredThemePrefs) {
@@ -100,5 +124,9 @@ class AppPreferencesStore(context: Context) {
         private val KEY_DEVICE_ID = stringPreferencesKey("miyoushe_device_id")
         private val KEY_DEVICE_FP = stringPreferencesKey("miyoushe_device_fp_v3")
         private val KEY_DEVICE_FP_UPDATED_AT = longPreferencesKey("miyoushe_device_fp_updated_at_v3")
+        private val KEY_AUTO_SIGNIN_ENABLED = booleanPreferencesKey("miyoushe_auto_signin_enabled")
+        private val KEY_AUTO_SIGNIN_DATE = stringPreferencesKey("miyoushe_auto_signin_date")
+        private val KEY_AUTO_SIGNIN_SUMMARY = stringPreferencesKey("miyoushe_auto_signin_summary")
+        private val KEY_AUTO_SIGNIN_AT = longPreferencesKey("miyoushe_auto_signin_at")
     }
 }

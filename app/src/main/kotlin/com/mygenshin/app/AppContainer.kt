@@ -40,7 +40,9 @@ import com.mygenshin.core.network.MiyousheApiClient
 import com.mygenshin.core.network.MiyousheDeviceIdentityStore
 import com.mygenshin.core.network.MiyousheDeviceProfile
 import com.mygenshin.core.network.OpenAiStreamClient
+import com.mygenshin.core.network.SnapMetadataApiClient
 import com.mygenshin.core.network.YattaApiClient
+import com.mygenshin.app.worker.MiyousheAutoSignInScheduler
 import com.mygenshin.core.ptc.GenUiScriptExecutor
 import com.mygenshin.core.ptc.PtcRuntime
 import com.mygenshin.core.ptc.QuickJsPtcRuntime
@@ -63,6 +65,7 @@ class AppContainer(context: Context) {
 
     private val database: MyGenshinDatabase = MyGenshinDatabase.create(context)
     private val yattaApiClient: YattaApiClient = YattaApiClient()
+    private val snapMetadataApiClient: SnapMetadataApiClient = SnapMetadataApiClient()
     private val deviceIdentityStore: MiyousheDeviceIdentityStore = object : MiyousheDeviceIdentityStore {
         override suspend fun getOrCreateDeviceId(): String =
             preferencesStore.getOrCreateDeviceId { UUID.randomUUID().toString().lowercase() }
@@ -96,6 +99,7 @@ class AppContainer(context: Context) {
         wikiDao = database.wikiDao(),
         apiClient = yattaApiClient,
         prefsStore = preferencesStore,
+        snapClient = snapMetadataApiClient,
     )
 
     val buildPlanRepository: BuildPlanRepository = RoomBuildPlanRepository(
@@ -200,6 +204,26 @@ class AppContainer(context: Context) {
             launch {
                 wikiRepository.syncMetadataIfEmpty()
                 preloadAllWikiAssets(context)
+            }
+            // 4. Keep WorkManager periodic auto sign-in in sync & run due check on cold start
+            launch {
+                val signPrefs = runCatching { preferencesStore.autoSignInPrefs.first() }.getOrNull()
+                if (signPrefs != null) {
+                    MiyousheAutoSignInScheduler.syncSchedule(context, signPrefs.enabled)
+                    if (signPrefs.enabled) {
+                        runCatching { MiyousheAutoSignInScheduler.runIfDue(this@AppContainer, force = false) }
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun setAutoSignInEnabled(enabled: Boolean) {
+        preferencesStore.setAutoSignInEnabled(enabled)
+        MiyousheAutoSignInScheduler.syncSchedule(appContext, enabled)
+        if (enabled) {
+            preloadScope.launch(Dispatchers.IO) {
+                runCatching { MiyousheAutoSignInScheduler.runIfDue(this@AppContainer, force = false) }
             }
         }
     }

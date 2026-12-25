@@ -9,6 +9,7 @@ import kotlin.random.Random
 object MiyousheDsSigner {
 
     const val APP_VERSION = "2.119.2"
+    const val SIGN_APP_VERSION = "2.71.1"
     const val SDK_VERSION = "2.44.0"
     const val CLIENT_TYPE_ANDROID = "2"
     const val CLIENT_TYPE_WEB = "5"
@@ -20,8 +21,28 @@ object MiyousheDsSigner {
     // Standard 6X salt used for Android app auth/bbs endpoints
     const val SALT_6X = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"
 
+    // LK2 salt paired with SIGN_APP_VERSION (2.71.1) for CN Miyoushe /event/luna/sign DS1 header
+    const val SALT_LK2 = "EJncUPGnOHajenjLhBOsdpwEMZmiCmQX"
+
     // Passport PROD salt used for passport-api ma-cn-session exchange endpoints
     const val SALT_PROD = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS"
+
+    private const val DS1_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+    /**
+     * Generates DS1 header value (`t,r,md5`) used by CN Miyoushe `/event/luna/sign` endpoints.
+     */
+    fun createDs1(
+        salt: String = SALT_LK2,
+        timestampSeconds: Long = System.currentTimeMillis() / 1000L,
+        randomStr: String = buildString(6) {
+            repeat(6) { append(DS1_ALPHABET[Random.nextInt(DS1_ALPHABET.length)]) }
+        },
+    ): String {
+        val payload = "salt=$salt&t=$timestampSeconds&r=$randomStr"
+        val hash = md5Hex(payload)
+        return "$timestampSeconds,$randomStr,$hash"
+    }
 
     /**
      * Generates DS2 header value (`t,r,md5`) for game_record endpoints.
