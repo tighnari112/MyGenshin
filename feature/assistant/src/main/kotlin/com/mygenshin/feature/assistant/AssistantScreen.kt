@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -106,6 +108,17 @@ fun AssistantScreen(
     val listState = rememberLazyListState()
     val showEmptyState = !state.isLoadingMessages && state.messages.isEmpty() && !state.isStreaming
     val errorMessage = state.errorMessage
+    val hostView = LocalView.current
+
+    // Keep screen awake while actively streaming to prevent aggressive OEM screen-off socket freezes
+    DisposableEffect(hostView, state.isStreaming) {
+        if (state.isStreaming) {
+            hostView.keepScreenOn = true
+        }
+        onDispose {
+            hostView.keepScreenOn = false
+        }
+    }
 
     LaunchedEffect(
         state.currentSessionId,

@@ -4,7 +4,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -233,7 +235,7 @@ private fun RenderRow(
         ) {
             children.forEach { (cid, childScope) ->
                 Box(modifier = Modifier.weight(1f)) {
-                    GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
+                    GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx, Modifier.fillMaxWidth())
                 }
             }
         }
@@ -276,6 +278,25 @@ private fun RenderGrid(
 }
 
 @Composable
+private fun GenUiNestedCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val shape = GsTheme.shapes.cardInner
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .squircleClip(shape)
+            .squircleBackground(colorScheme.surfaceContainer, shape)
+            .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.35f), shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+}
+
+@Composable
 private fun RenderCard(
     node: GenUiComponentNode,
     scopePrefix: String,
@@ -287,30 +308,25 @@ private fun RenderCard(
     val title = DynamicValueEvaluator.resolveString(node.props["title"], ctx.surface.dataModel, scopePrefix)
     val subtitle = DynamicValueEvaluator.resolveString(node.props["subtitle"], ctx.surface.dataModel, scopePrefix)
     val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix)
-    GsCard(modifier = modifier) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (title.isNotBlank()) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    GenUiNestedCard(modifier = modifier) {
+        if (title.isNotBlank()) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.headline2, FontWeight.SemiBold),
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                if (subtitle.isNotBlank()) {
                     Text(
-                        text = title,
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.headline2, FontWeight.SemiBold),
-                        color = MiuixTheme.colorScheme.onSurface,
+                        text = subtitle,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
-                    if (subtitle.isNotBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
                 }
             }
-            children.forEach { (cid, childScope) ->
-                GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
-            }
+        }
+        children.forEach { (cid, childScope) ->
+            GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
         }
     }
 }
@@ -710,42 +726,76 @@ private fun RenderDataTable(
         .orEmpty()
     if (headers.isEmpty() && rows.isEmpty()) return
     val colorScheme = MiuixTheme.colorScheme
+    val colCount = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
+            .squircleClip(GsTheme.shapes.cardInner)
             .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
-            .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), GsTheme.shapes.cardInner)
-            .horizontalScroll(rememberScrollState())
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), GsTheme.shapes.cardInner),
     ) {
-        if (headers.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                headers.forEach { h ->
-                    Text(
-                        text = h,
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold),
-                        color = colorScheme.onSurface,
-                        modifier = Modifier.width(88.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+        val innerMaxWidthDp = (maxWidth.value - 16f).coerceAtLeast(160f)
+        val colGapDp = 10f
+        val totalGaps = colGapDp * (colCount - 1)
+        val idealWidths = remember(headers, rows, colCount) {
+            List(colCount) { c ->
+                val hLen = estimateGenUiCellWidthDp(headers.getOrNull(c).orEmpty())
+                val rLen = rows.maxOfOrNull { estimateGenUiCellWidthDp(it.getOrNull(c).orEmpty()) } ?: 0f
+                maxOf(hLen, rLen).coerceIn(56f, 168f)
             }
-            HorizontalDivider()
         }
-        rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { cell ->
-                    Text(
-                        text = cell,
-                        style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
-                        color = colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.width(88.dp),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+        val totalIdeal = idealWidths.sum() + totalGaps
+        val colWidths = remember(idealWidths, innerMaxWidthDp, colCount) {
+            val available = (innerMaxWidthDp - totalGaps).coerceAtLeast(56f * colCount)
+            when {
+                totalIdeal <= innerMaxWidthDp -> {
+                    val scale = available / idealWidths.sum().coerceAtLeast(1f)
+                    idealWidths.map { (it * scale).dp }
+                }
+                colCount <= 3 && totalIdeal <= innerMaxWidthDp * 1.32f -> {
+                    val scale = available / idealWidths.sum().coerceAtLeast(1f)
+                    idealWidths.map { (it * scale).coerceAtLeast(56f).dp }
+                }
+                else -> idealWidths.map { it.dp }
+            }
+        }
+        val needsScroll = colWidths.sumOf { it.value.toDouble() }.toFloat() + totalGaps > innerMaxWidthDp + 1f
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .let { if (needsScroll) it.horizontalScroll(rememberScrollState()) else it }
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (headers.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(colGapDp.dp)) {
+                    for (c in 0 until colCount) {
+                        Text(
+                            text = headers.getOrNull(c).orEmpty(),
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold),
+                            color = colorScheme.onSurface,
+                            modifier = Modifier.width(colWidths[c]),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                HorizontalDivider()
+            }
+            rows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(colGapDp.dp)) {
+                    for (c in 0 until colCount) {
+                        Text(
+                            text = row.getOrNull(c).orEmpty(),
+                            style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                            color = colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier.width(colWidths[c]),
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -857,13 +907,22 @@ private fun RenderSlider(
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = label, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurface)
+            Text(
+                text = label,
+                modifier = Modifier.weight(1f),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 text = "${if (step >= 1f || step == 0f && currentVal % 1f == 0f) currentVal.roundToInt().toString() else "%.1f".format(currentVal)}$unit",
                 style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
                 color = MiuixTheme.colorScheme.primary,
+                maxLines = 1,
             )
         }
         Slider(
@@ -897,7 +956,7 @@ private fun RenderSwitch(
 
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -989,6 +1048,7 @@ private fun RenderChoicePicker(
             Text(text = label, style = MiuixTheme.textStyles.footnote1, color = colorScheme.onSurfaceVariantSummary)
         }
         FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1031,10 +1091,17 @@ private fun RenderStepper(
 
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurface)
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1178,30 +1245,28 @@ private fun RenderGsCharacterCard(
     val artifactSet = DynamicValueEvaluator.resolveString(node.props["artifactSet"], ctx.surface.dataModel, scopePrefix)
     val metrics = DynamicValueEvaluator.resolveElement(node.props["metrics"], ctx.surface.dataModel, scopePrefix) as? JsonArray
 
-    GsCard(modifier = modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RenderGsCharacterBadge(node, scopePrefix, ctx, Modifier)
-            if (weaponName.isNotBlank() || artifactSet.isNotBlank()) {
-                Text(
-                    text = listOfNotNull(
-                        weaponName.takeIf { it.isNotBlank() }?.let { "武器：$it" },
-                        artifactSet.takeIf { it.isNotBlank() }?.let { "圣遗物：$it" },
-                    ).joinToString("  ·  "),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            if (metrics != null && metrics.isNotEmpty()) {
-                val metricNode = GenUiComponentNode(
-                    id = "${node.id}_metrics",
-                    component = "MetricGrid",
-                    props = buildJsonObject {
-                        put("columns", 3)
-                        put("items", metrics)
-                    },
-                )
-                RenderMetricGrid(metricNode, scopePrefix, ctx, Modifier)
-            }
+    GenUiNestedCard(modifier = modifier) {
+        RenderGsCharacterBadge(node, scopePrefix, ctx, Modifier)
+        if (weaponName.isNotBlank() || artifactSet.isNotBlank()) {
+            Text(
+                text = listOfNotNull(
+                    weaponName.takeIf { it.isNotBlank() }?.let { "武器：$it" },
+                    artifactSet.takeIf { it.isNotBlank() }?.let { "圣遗物：$it" },
+                ).joinToString("  ·  "),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        if (metrics != null && metrics.isNotEmpty()) {
+            val metricNode = GenUiComponentNode(
+                id = "${node.id}_metrics",
+                component = "MetricGrid",
+                props = buildJsonObject {
+                    put("columns", 3)
+                    put("items", metrics)
+                },
+            )
+            RenderMetricGrid(metricNode, scopePrefix, ctx, Modifier)
         }
     }
 }
@@ -1414,7 +1479,7 @@ private fun RenderGsTeamRoster(
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             membersArr.take(4).forEach { mEl ->
                 val obj = mEl as? JsonObject
@@ -1617,10 +1682,10 @@ private fun RenderArtifactCoverCard(
     val title = DynamicValueEvaluator.resolveString(node.props["title"], ctx.surface.dataModel, scopePrefix)
         .ifBlank { "交互式视图" }
     val summary = DynamicValueEvaluator.resolveString(node.props["summary"], ctx.surface.dataModel, scopePrefix)
-    GsCard(modifier = modifier) {
+    GenUiNestedCard(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1667,6 +1732,16 @@ private fun RenderFallbackUnknownComponent(node: GenUiComponentNode, modifier: M
             .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .padding(8.dp),
     )
+}
+
+private fun estimateGenUiCellWidthDp(text: String): Float {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return 56f
+    var w = 12f
+    for (ch in trimmed) {
+        w += if (ch.code > 127) 12.5f else 7.2f
+    }
+    return w
 }
 
 private fun parseElementType(raw: String?): ElementType? = when (raw?.trim()?.lowercase()) {

@@ -2,9 +2,11 @@ package com.mygenshin.core.network
 
 import com.mygenshin.core.model.AiDiscoveredModel
 import com.mygenshin.core.model.AiModelMetadataCatalog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,12 +23,18 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.EOFException
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLException
 
 data class OpenAiToolDefinition(
     val name: String,
@@ -138,6 +146,8 @@ class OpenAiStreamClient(
             .url(endpoint)
             .post(bodyObj.toString().toRequestBody(JSON_MEDIA_TYPE))
             .header("Accept", "text/event-stream")
+            .header("Cache-Control", "no-cache")
+            .header("Connection", "keep-alive")
             .header("Content-Type", "application/json")
         buildRequestHeaders(
             baseUrl = baseUrl,
@@ -146,6 +156,9 @@ class OpenAiStreamClient(
         ).forEach { (k, v) -> reqBuilder.header(k, v) }
 
         val call = httpClient.newCall(reqBuilder.build())
+        val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
+            if (cause != null) call.cancel()
+        }
         val contentBuilder = StringBuilder()
         val reasoningBuilder = StringBuilder()
         val thinkSplitter = ThinkTagStreamSplitter()
@@ -208,6 +221,8 @@ class OpenAiStreamClient(
         } catch (e: Exception) {
             call.cancel()
             throw e
+        } finally {
+            cancelHandle.dispose()
         }
 
         return OpenAiStreamRoundResult(
@@ -456,10 +471,43 @@ class OpenAiStreamClient(
         private fun JsonObject.boolField(vararg keys: String): Boolean? =
             keys.firstNotNullOfOrNull { key -> (this[key] as? JsonPrimitive)?.booleanOrNull }
 
+        fun isTransientStreamError(error: Throwable): Boolean {
+            if (error is CancellationException) return false
+            if (error is OpenAiHttpException) {
+                return error.statusCode in setOf(408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524)
+            }
+            if (error is SocketTimeoutException ||
+                error is SocketException ||
+                error is EOFException ||
+                error is InterruptedIOException ||
+                error is SSLException
+            ) {
+                return true
+            }
+            if (error is IOException) {
+                val msg = error.message.orEmpty().lowercase()
+                val cls = error.javaClass.simpleName.lowercase()
+                return cls.contains("streamreset") ||
+                    cls.contains("connection") ||
+                    msg.contains("unexpected end of stream") ||
+                    msg.contains("connection reset") ||
+                    msg.contains("broken pipe") ||
+                    msg.contains("stream was reset") ||
+                    msg.contains("connection abort") ||
+                    msg.contains("timeout") ||
+                    msg.contains("eof")
+            }
+            return false
+        }
+
         fun defaultStreamClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .readTimeout(300, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.SECONDS)
+            .pingInterval(25, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(4, 30, TimeUnit.SECONDS))
+            .retryOnConnectionFailure(true)
             .build()
     }
 }

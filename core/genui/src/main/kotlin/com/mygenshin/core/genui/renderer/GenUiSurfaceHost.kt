@@ -295,7 +295,14 @@ fun GenUiSurfaceHost(
             }
 
             if (hasBlockingError) {
-                GsCard {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .squircleClip(GsTheme.shapes.cardInner)
+                        .squircleBackground(colorScheme.errorContainer, GsTheme.shapes.cardInner)
+                        .squircleBorder(0.75.dp, colorScheme.error.copy(alpha = 0.45f), GsTheme.shapes.cardInner)
+                        .padding(12.dp),
+                ) {
                     Text(
                         text = "交互视图未通过安全与预算校验，已降级保护",
                         style = GsTheme.emphasized(MiuixTheme.textStyles.body2, FontWeight.Medium),
@@ -418,18 +425,22 @@ fun GenUiSurfaceHost(
 @Composable
 fun GenUiSurfaceLoadingSkeleton(modifier: Modifier = Modifier) {
     val colorScheme = MiuixTheme.colorScheme
-    GsCard(modifier = modifier) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "正在生成交互界面…",
-                style = MiuixTheme.textStyles.footnote1,
-                color = colorScheme.onSurfaceVariantSummary,
-            )
-            InfiniteProgressIndicator(modifier = Modifier.fillMaxWidth(0.55f))
-        }
+    val shape = GsTheme.shapes.cardInner
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .squircleClip(shape)
+            .squircleBackground(colorScheme.surfaceContainer, shape)
+            .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.35f), shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "正在生成交互界面…",
+            style = MiuixTheme.textStyles.footnote1,
+            color = colorScheme.onSurfaceVariantSummary,
+        )
+        InfiniteProgressIndicator(modifier = Modifier.fillMaxWidth(0.55f))
     }
 }
 

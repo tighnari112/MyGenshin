@@ -33,6 +33,7 @@ import com.mygenshin.core.ptc.PtcRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
@@ -241,6 +242,55 @@ class AiChatRepositoryImpl(
         var lastMetricsEmitNanos = 0L
         var lastRoundStartNanos = System.nanoTime()
 
+        var streamInterruptedNote: String? = null
+
+        suspend fun runStreamWithRetry(
+            reqMessages: List<OpenAiChatRequestMessage>,
+            reqTools: List<OpenAiToolDefinition>,
+            onReasoningCb: suspend (String) -> Unit,
+            onDeltaCb: suspend (String) -> Unit,
+        ): com.mygenshin.core.network.OpenAiStreamRoundResult {
+            var attempt = 0
+            while (true) {
+                var emittedAnyDelta = false
+                try {
+                    return streamClient.streamChatCompletion(
+                        baseUrl = config.baseUrl,
+                        apiKey = apiKey,
+                        model = config.model,
+                        temperature = config.temperature,
+                        messages = reqMessages,
+                        tools = reqTools,
+                        maxOutputTokens = config.maxOutputTokens,
+                        supportsReasoning = config.supportsReasoning,
+                        sessionId = sessionId,
+                        includeUsage = includeUsage,
+                        onReasoningDelta = { d ->
+                            emittedAnyDelta = true
+                            onReasoningCb(d)
+                        },
+                        onTextDelta = { d ->
+                            emittedAnyDelta = true
+                            onDeltaCb(d)
+                        },
+                    )
+                } catch (err: Throwable) {
+                    if (err is CancellationException) throw err
+                    if (!emittedAnyDelta &&
+                        attempt < MAX_TRANSIENT_RETRIES &&
+                        OpenAiStreamClient.isTransientStreamError(err)
+                    ) {
+                        val backoffMs = TRANSIENT_RETRY_DELAYS_MS.getOrElse(attempt) { 4_500L }
+                        attempt++
+                        delay(backoffMs)
+                        lastRoundStartNanos = System.nanoTime()
+                        continue
+                    }
+                    throw err
+                }
+            }
+        }
+
         try {
             var round = 0
             var lastRoundHadToolCalls = false
@@ -249,6 +299,7 @@ class AiChatRepositoryImpl(
                 lastRoundHadToolCalls = false
                 lastRoundStartNanos = System.nanoTime()
                 var roundSawReasoning = false
+                val roundTextStartLen = finalTextBuilder.length
                 val onReasoning: suspend (String) -> Unit = { delta ->
                     val nowNanos = System.nanoTime()
                     if (firstTextTokenNanos == 0L) {
@@ -307,19 +358,11 @@ class AiChatRepositoryImpl(
                     }
                 }
                 val roundResult = try {
-                    streamClient.streamChatCompletion(
-                        baseUrl = config.baseUrl,
-                        apiKey = apiKey,
-                        model = config.model,
-                        temperature = config.temperature,
-                        messages = apiMessages,
-                        tools = if (useTools) toolDefs else emptyList(),
-                        maxOutputTokens = config.maxOutputTokens,
-                        supportsReasoning = config.supportsReasoning,
-                        sessionId = sessionId,
-                        includeUsage = includeUsage,
-                        onReasoningDelta = onReasoning,
-                        onTextDelta = onDelta,
+                    runStreamWithRetry(
+                        reqMessages = apiMessages,
+                        reqTools = if (useTools) toolDefs else emptyList(),
+                        onReasoningCb = onReasoning,
+                        onDeltaCb = onDelta,
                     )
                 } catch (httpErr: OpenAiHttpException) {
                     // Graceful fallback if provider rejects stream_options, tools, or reasoning_content (HTTP 400)
@@ -331,19 +374,11 @@ class AiChatRepositoryImpl(
                             }
                         }
                         lastRoundStartNanos = System.nanoTime()
-                        streamClient.streamChatCompletion(
-                            baseUrl = config.baseUrl,
-                            apiKey = apiKey,
-                            model = config.model,
-                            temperature = config.temperature,
-                            messages = apiMessages,
-                            tools = if (useTools) toolDefs else emptyList(),
-                            maxOutputTokens = config.maxOutputTokens,
-                            supportsReasoning = config.supportsReasoning,
-                            sessionId = sessionId,
-                            includeUsage = includeUsage,
-                            onReasoningDelta = onReasoning,
-                            onTextDelta = onDelta,
+                        runStreamWithRetry(
+                            reqMessages = apiMessages,
+                            reqTools = if (useTools) toolDefs else emptyList(),
+                            onReasoningCb = onReasoning,
+                            onDeltaCb = onDelta,
                         )
                     } else if (httpErr.statusCode == 400 && round == 1 && (includeUsage || useTools)) {
                         val mentionsStreamOptions = httpErr.message.contains("stream_options", ignoreCase = true)
@@ -354,23 +389,54 @@ class AiChatRepositoryImpl(
                             useTools = false
                         }
                         lastRoundStartNanos = System.nanoTime()
-                        streamClient.streamChatCompletion(
-                            baseUrl = config.baseUrl,
-                            apiKey = apiKey,
-                            model = config.model,
-                            temperature = config.temperature,
-                            messages = apiMessages,
-                            tools = if (useTools) toolDefs else emptyList(),
-                            maxOutputTokens = config.maxOutputTokens,
-                            supportsReasoning = config.supportsReasoning,
-                            sessionId = sessionId,
-                            includeUsage = includeUsage,
-                            onReasoningDelta = onReasoning,
-                            onTextDelta = onDelta,
+                        runStreamWithRetry(
+                            reqMessages = apiMessages,
+                            reqTools = if (useTools) toolDefs else emptyList(),
+                            onReasoningCb = onReasoning,
+                            onDeltaCb = onDelta,
                         )
                     } else {
                         throw httpErr
                     }
+                } catch (streamErr: Throwable) {
+                    if (streamErr is CancellationException) throw streamErr
+                    val roundEmittedText = finalTextBuilder.length > roundTextStartLen
+                    if (OpenAiStreamClient.isTransientStreamError(streamErr) &&
+                        (roundEmittedText || finalTextBuilder.isNotBlank() || ptcSurfaceOrder.isNotEmpty())
+                    ) {
+                        // Mid-stream drop recovery: attempt 1 seamless continuation if text was cut off
+                        val partialSoFar = finalTextBuilder.toString().trim()
+                        if (partialSoFar.isNotBlank()) {
+                            val contMessages = apiMessages + listOf(
+                                OpenAiChatRequestMessage(role = "assistant", content = partialSoFar),
+                                OpenAiChatRequestMessage(
+                                    role = "user",
+                                    content = "连接刚刚中断，请紧接上面已输出内容的末尾自然续写未完成的部分，不要重复前文。",
+                                ),
+                            )
+                            val resumed = runCatching {
+                                delay(1_200L)
+                                runStreamWithRetry(
+                                    reqMessages = contMessages,
+                                    reqTools = emptyList(),
+                                    onReasoningCb = onReasoning,
+                                    onDeltaCb = onDelta,
+                                )
+                            }.getOrNull()
+                            if (resumed != null) {
+                                resumed.usage?.let { usage ->
+                                    hasServerUsage = true
+                                    serverPromptTokens += usage.promptTokens
+                                    serverCompletionTokens += usage.completionTokens
+                                    serverTotalTokens += usage.totalTokens
+                                }
+                                break
+                            }
+                        }
+                        streamInterruptedNote = "网络连接中断（${streamErr.message ?: "流异常结束"}），以上为已接收内容，可点击下方重试重新生成。"
+                        break
+                    }
+                    throw streamErr
                 }
 
                 roundResult.usage?.let { usage ->
@@ -488,18 +554,10 @@ class AiChatRepositoryImpl(
                 lastRoundStartNanos = System.nanoTime()
                 var synthSawReasoning = false
                 val synthResult = runCatching {
-                    streamClient.streamChatCompletion(
-                        baseUrl = config.baseUrl,
-                        apiKey = apiKey,
-                        model = config.model,
-                        temperature = config.temperature,
-                        messages = apiMessages,
-                        tools = emptyList(),
-                        maxOutputTokens = config.maxOutputTokens,
-                        supportsReasoning = config.supportsReasoning,
-                        sessionId = sessionId,
-                        includeUsage = includeUsage,
-                        onReasoningDelta = { delta ->
+                    runStreamWithRetry(
+                        reqMessages = apiMessages,
+                        reqTools = emptyList(),
+                        onReasoningCb = { delta ->
                             if (!synthSawReasoning && reasoningBuilder.isNotEmpty()) {
                                 reasoningBuilder.append("\n\n")
                                 send(AiStreamEvent.ReasoningDelta("\n\n"))
@@ -508,7 +566,7 @@ class AiChatRepositoryImpl(
                             reasoningBuilder.append(delta)
                             send(AiStreamEvent.ReasoningDelta(delta))
                         },
-                        onTextDelta = { delta ->
+                        onDeltaCb = { delta ->
                             val nowNanos = System.nanoTime()
                             if (firstTextTokenNanos == 0L) firstTextTokenNanos = nowNanos
                             lastTextTokenNanos = nowNanos
@@ -526,11 +584,18 @@ class AiChatRepositoryImpl(
             }
 
             val completedAt = System.currentTimeMillis()
-            val assistantText = finalTextBuilder.toString().trim().ifBlank {
-                if (ptcSurfaceOrder.isNotEmpty()) {
-                    "已为你生成交互视图，可直接在上方查看并调节参数。"
+            val rawAssistantText = finalTextBuilder.toString().trim()
+            val assistantText = buildString {
+                if (rawAssistantText.isNotBlank()) {
+                    append(rawAssistantText)
+                } else if (ptcSurfaceOrder.isNotEmpty()) {
+                    append("已为你生成交互视图，可直接在上方查看并调节参数。")
                 } else {
-                    "已完成查询，但模型未返回文字回复，可点击下方重试按钮再次生成。"
+                    append("已完成查询，但模型未返回文字回复，可点击下方重试按钮再次生成。")
+                }
+                if (!streamInterruptedNote.isNullOrBlank()) {
+                    append("\n\n> ")
+                    append(streamInterruptedNote)
                 }
             }
 
@@ -747,6 +812,8 @@ class AiChatRepositoryImpl(
 
     companion object {
         private const val MAX_TOOL_ROUNDS = 32
+        private const val MAX_TRANSIENT_RETRIES = 3
+        private val TRANSIENT_RETRY_DELAYS_MS = longArrayOf(1_200L, 2_500L, 4_500L)
         const val PTC_TOOL_NAME = "run_script"
 
         private val DEFAULT_GENSHIN_SYSTEM_PROMPT = """

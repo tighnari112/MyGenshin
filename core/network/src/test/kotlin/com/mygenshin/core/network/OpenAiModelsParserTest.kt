@@ -100,4 +100,18 @@ class OpenAiModelsParserTest {
         assertEquals("128K", AiModelMetadataCatalog.formatTokenCount(128_000))
         assertEquals("1M", AiModelMetadataCatalog.formatTokenCount(1_000_000))
     }
+
+    @Test
+    fun `isTransientStreamError classifies retryable network and HTTP errors accurately`() {
+        assertTrue(OpenAiStreamClient.isTransientStreamError(java.io.EOFException("unexpected end of stream")))
+        assertTrue(OpenAiStreamClient.isTransientStreamError(java.net.SocketTimeoutException("timeout")))
+        assertTrue(OpenAiStreamClient.isTransientStreamError(java.net.SocketException("Connection reset")))
+        assertTrue(OpenAiStreamClient.isTransientStreamError(OpenAiHttpException(429, "rate limited")))
+        assertTrue(OpenAiStreamClient.isTransientStreamError(OpenAiHttpException(502, "bad gateway")))
+        assertTrue(OpenAiStreamClient.isTransientStreamError(OpenAiHttpException(524, "cloudflare timeout")))
+
+        assertFalse(OpenAiStreamClient.isTransientStreamError(OpenAiHttpException(400, "bad request")))
+        assertFalse(OpenAiStreamClient.isTransientStreamError(OpenAiHttpException(401, "unauthorized")))
+        assertFalse(OpenAiStreamClient.isTransientStreamError(kotlinx.coroutines.CancellationException("user stopped")))
+    }
 }

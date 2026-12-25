@@ -85,7 +85,9 @@ import com.mygenshin.feature.assistant.rich.RichMarkdownContent
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -141,11 +143,16 @@ internal fun AiConfigBanner(onOpenAiSettings: () -> Unit) {
 
 @Composable
 internal fun QuickScenarioGrid(onAction: (AssistantAction) -> Unit) {
+    val spacing = GsTheme.spacing
     Column(modifier = Modifier.fillMaxWidth()) {
         GsSectionHeader(title = "快捷场景")
         AssistantScenario.entries.chunked(2).forEach { rowScenarios ->
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.pageHorizontal)
+                    .padding(bottom = spacing.cardGap),
+                horizontalArrangement = Arrangement.spacedBy(spacing.cardGap),
                 verticalAlignment = Alignment.Top,
             ) {
                 rowScenarios.forEach { scenario ->
@@ -170,7 +177,13 @@ private fun ScenarioCard(
     onClick: () -> Unit,
 ) {
     val colorScheme = MiuixTheme.colorScheme
-    GsCard(modifier = modifier, onClick = onClick) {
+    Card(
+        modifier = modifier,
+        cornerRadius = GsTheme.shapes.card,
+        insideMargin = PaddingValues(GsTheme.spacing.cardInner),
+        pressFeedbackType = PressFeedbackType.Sink,
+        onClick = onClick,
+    ) {
         Text(
             text = scenario.title,
             style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
@@ -332,7 +345,7 @@ internal fun AssistantMessageCard(
         )
     }
 
-    GsCard {
+    GsCard(insideMargin = PaddingValues(14.dp)) {
         if (mergedReasoning.isNotEmpty()) {
             CollapsibleReasoningSection(
                 reasoning = mergedReasoning,
@@ -515,7 +528,7 @@ internal fun StreamingMessageCard(
         streamingSurfaces.isNotEmpty()
     val hasReasoning = reasoning.isNotBlank()
 
-    GsCard {
+    GsCard(insideMargin = PaddingValues(14.dp)) {
         if (hasReasoning) {
             CollapsibleReasoningSection(
                 reasoning = reasoning,
