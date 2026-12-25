@@ -28,6 +28,7 @@ target_compile_options(quickjs_ng PRIVATE
 
 add_library(mygenshin_ptc SHARED
     ptc_jni.cpp
+    ui_runtime_jni.cpp
 )
 
 target_include_directories(mygenshin_ptc PRIVATE

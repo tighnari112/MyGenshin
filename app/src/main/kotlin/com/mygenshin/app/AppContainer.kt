@@ -41,8 +41,10 @@ import com.mygenshin.core.network.MiyousheDeviceIdentityStore
 import com.mygenshin.core.network.MiyousheDeviceProfile
 import com.mygenshin.core.network.OpenAiStreamClient
 import com.mygenshin.core.network.YattaApiClient
+import com.mygenshin.core.ptc.GenUiScriptExecutor
 import com.mygenshin.core.ptc.PtcRuntime
 import com.mygenshin.core.ptc.QuickJsPtcRuntime
+import com.mygenshin.core.ptc.QuickJsUiRuntime
 import com.mygenshin.core.ui.gsPreloadAllIconsToDisk
 import com.mygenshin.core.ui.gsPreloadIcons
 import kotlinx.coroutines.CoroutineScope
@@ -121,6 +123,7 @@ class AppContainer(context: Context) {
     )
 
     private val ptcRuntime: PtcRuntime = QuickJsPtcRuntime()
+    val genUiScriptExecutor: GenUiScriptExecutor = QuickJsUiRuntime()
 
     private val ptcToolHost: GenshinPtcToolHost = GenshinPtcToolHost(
         accountDao = database.accountDao(),

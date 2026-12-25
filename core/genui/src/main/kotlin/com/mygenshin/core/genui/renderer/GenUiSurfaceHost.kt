@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,6 +31,7 @@ import com.mygenshin.core.genui.action.GenUiActionValidator
 import com.mygenshin.core.genui.action.GenUiWriteConfirmationRequest
 import com.mygenshin.core.genui.action.UserInteractionToken
 import com.mygenshin.core.genui.catalog.GenUiCatalogRegistry
+import com.mygenshin.core.genui.runtime.SurfaceRuntimeController
 import com.mygenshin.core.genui.state.GenUiLiveSurfaceState
 import com.mygenshin.core.genui.state.PatchCommitResult
 import com.mygenshin.core.genui.state.SurfaceStateStore
@@ -36,6 +40,7 @@ import com.mygenshin.core.model.GenUiBudgetConfig
 import com.mygenshin.core.model.GenUiClientAction
 import com.mygenshin.core.model.GenUiSurfaceRecord
 import com.mygenshin.core.model.GenUiValidationSeverity
+import com.mygenshin.core.ptc.GenUiScriptExecutor
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.gsDialogSurface
 import kotlinx.coroutines.launch
@@ -52,11 +57,13 @@ import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.Instant
 
+val LocalGenUiScriptExecutor = compositionLocalOf<GenUiScriptExecutor?> { null }
+
 /**
  * Primary Compose host for a Generative UI Surface (`L1`–`L4`).
  *
  * Responsibilities:
- * - Owns/syncs [SurfaceStateStore] for [surface]
+ * - Owns/syncs [SurfaceStateStore] & optional L2 [SurfaceRuntimeController] for [surface]
  * - Displays host-recorded provenance & validation/unverified entity badges
  * - Mints [UserInteractionToken] strictly from real Compose UI callbacks
  * - Verifies all 5 checks via [GenUiActionValidator]
@@ -70,6 +77,7 @@ fun GenUiSurfaceHost(
     modifier: Modifier = Modifier,
     completedActionKeys: Set<String> = emptySet(),
     budget: GenUiBudgetConfig = GenUiBudgetConfig.DEFAULT,
+    scriptExecutor: GenUiScriptExecutor? = LocalGenUiScriptExecutor.current,
     onPersistUserState: (surfaceId: String, userDataModel: JsonObject, stateRevision: Long, computedRevision: Long) -> Unit = { _, _, _, _ -> },
 ) {
     val store = remember(surface.surfaceId) {
@@ -115,6 +123,39 @@ fun GenUiSurfaceHost(
 
     val liveState by store.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val refreshRateHz = remember(view) {
+        runCatching { view.display?.refreshRate }.getOrNull()?.takeIf { it >= 30f } ?: 60f
+    }
+    val logicSpec = liveState.extensionMeta?.logic
+    val runtimeController = remember(surface.surfaceId, logicSpec, scriptExecutor, refreshRateHz) {
+        if (logicSpec != null && scriptExecutor != null &&
+            (logicSpec.script.isNotBlank() || logicSpec.handlers.isNotEmpty())
+        ) {
+            SurfaceRuntimeController(
+                surfaceId = surface.surfaceId,
+                logic = logicSpec,
+                store = store,
+                executor = scriptExecutor,
+                scope = scope,
+                displayRefreshRateHz = refreshRateHz,
+                budget = budget,
+                onStateCommitted = onPersistUserState,
+            )
+        } else {
+            null
+        }
+    }
+
+    LaunchedEffect(runtimeController) {
+        runtimeController?.initializeAndCompute()
+    }
+    DisposableEffect(runtimeController) {
+        onDispose {
+            runtimeController?.close()
+        }
+    }
+
     var pendingConfirm by remember { mutableStateOf<GenUiWriteConfirmationRequest?>(null) }
     var actionFeedback by remember { mutableStateOf<String?>(null) }
     var localCompletedKeys by remember(surface.surfaceId) { mutableStateOf(emptySet<String>()) }
@@ -159,6 +200,11 @@ fun GenUiSurfaceHost(
     }
 
     fun handleUserInput(path: String, value: JsonElement) {
+        val controller = runtimeController
+        if (controller != null) {
+            controller.onUserInput(path, value)
+            return
+        }
         when (store.applyUserInput(path, value)) {
             is PatchCommitResult.Committed -> {
                 val updated = store.state.value
@@ -172,6 +218,15 @@ fun GenUiSurfaceHost(
             is PatchCommitResult.RejectedBudget -> Unit
             is PatchCommitResult.RejectedStale -> Unit
         }
+    }
+
+    fun handleLocalFunctionCall(fnName: String, payload: JsonObject) {
+        val controller = runtimeController
+        if (controller == null) {
+            actionFeedback = "当前视图未启用 L2 本地逻辑运行时"
+            return
+        }
+        controller.dispatchLocalHandler(fnName, payload)
     }
 
     val colorScheme = MiuixTheme.colorScheme
@@ -249,6 +304,7 @@ fun GenUiSurfaceHost(
                     completedActionKeys = mergedCompletedKeys,
                     onUserInput = ::handleUserInput,
                     onGestureAction = ::dispatchFromGesture,
+                    onLocalFunctionCall = ::handleLocalFunctionCall,
                 )
                 val nodeCounter = remember(liveState.surfaceId, liveState.stateRevision, liveState.componentsById.size) {
                     IntArray(1)

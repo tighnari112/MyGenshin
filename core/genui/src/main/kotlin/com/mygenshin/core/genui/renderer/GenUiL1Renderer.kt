@@ -75,6 +75,7 @@ internal data class GenUiRenderContext(
     val completedActionKeys: Set<String>,
     val onUserInput: (path: String, value: JsonElement) -> Unit,
     val onGestureAction: (sourceComponentId: String, actionName: String, context: JsonObject) -> Unit,
+    val onLocalFunctionCall: (fnName: String, payload: JsonObject) -> Unit = { _, _ -> },
 )
 
 @Composable
@@ -787,6 +788,8 @@ private fun RenderButton(
     val actionObj = node.props["action"] as? JsonObject
     val eventObj = actionObj?.get("event") as? JsonObject
     val eventName = (eventObj?.get("name") as? JsonPrimitive)?.contentOrNull.orEmpty()
+    val fnObj = actionObj?.get("functionCall") as? JsonObject
+    val fnCallName = (fnObj?.get("call") as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     val resolvedContext = buildJsonObject {
         (eventObj?.get("context") as? JsonObject)?.forEach { (k, v) ->
@@ -794,15 +797,22 @@ private fun RenderButton(
             if (resolved != null) put(k, resolved)
         }
     }
+    val resolvedFnArgs = buildJsonObject {
+        (fnObj?.get("args") as? JsonObject)?.forEach { (k, v) ->
+            val resolved = DynamicValueEvaluator.resolveElement(v, ctx.surface.dataModel, scopePrefix)
+            if (resolved != null) put(k, resolved)
+        }
+    }
     val completedKey = "$eventName:${(resolvedContext["title"] as? JsonPrimitive)?.contentOrNull.orEmpty()}"
-    val isCompleted = completedKey in ctx.completedActionKeys
+    val isCompleted = eventName.isNotBlank() && completedKey in ctx.completedActionKeys
 
     TextButton(
         text = if (isCompleted) "已完成" else label,
-        enabled = !isCompleted && eventName.isNotBlank(),
+        enabled = !isCompleted && (eventName.isNotBlank() || fnCallName.isNotBlank()),
         onClick = {
-            if (eventName.isNotBlank()) {
-                ctx.onGestureAction(node.id, eventName, resolvedContext)
+            when {
+                eventName.isNotBlank() -> ctx.onGestureAction(node.id, eventName, resolvedContext)
+                fnCallName.isNotBlank() -> ctx.onLocalFunctionCall(fnCallName, resolvedFnArgs)
             }
         },
         minHeight = 38.dp,
