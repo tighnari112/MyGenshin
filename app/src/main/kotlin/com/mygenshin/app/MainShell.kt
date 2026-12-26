@@ -228,6 +228,9 @@ fun MainShell(
                                 container.updateReminderPrefs(updated)
                             }
                         },
+                        onExportBackupJson = { container.backupManager.exportBackupJson() },
+                        onParseBackupJson = { raw -> container.backupManager.parseBackupJson(raw) },
+                        onRestoreBackup = { env -> container.backupManager.restoreBackup(env) },
                     )
                 }
             }

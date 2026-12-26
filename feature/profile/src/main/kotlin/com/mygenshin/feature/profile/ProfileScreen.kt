@@ -39,6 +39,8 @@ import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsClampFontWeight
 import com.mygenshin.core.designsystem.theme.gsFontWeightLabel
+import com.mygenshin.core.model.AppBackupEnvelope
+import com.mygenshin.core.model.AppBackupSummary
 import com.mygenshin.core.model.AppDiagnosticsRegistry
 import com.mygenshin.core.model.AutoSignInPrefs
 import com.mygenshin.core.model.GameReminderPrefs
@@ -49,7 +51,9 @@ import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.gsDialogSurface
 import com.mygenshin.core.ui.rememberGsCopyText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Slider
@@ -93,6 +97,15 @@ fun ProfileRoute(
     onToggleAutoSignIn: (Boolean) -> Unit = {},
     reminderPrefs: GameReminderPrefs = GameReminderPrefs(),
     onUpdateReminderPrefs: (GameReminderPrefs) -> Unit = {},
+    onExportBackupJson: suspend () -> Result<Pair<String, AppBackupSummary>> = {
+        Result.failure(UnsupportedOperationException("当前模式不支持导出备份"))
+    },
+    onParseBackupJson: (String) -> Result<Pair<AppBackupEnvelope, AppBackupSummary>> = {
+        Result.failure(UnsupportedOperationException("当前模式不支持恢复备份"))
+    },
+    onRestoreBackup: suspend (AppBackupEnvelope) -> Result<AppBackupSummary> = {
+        Result.failure(UnsupportedOperationException("当前模式不支持恢复备份"))
+    },
 ) {
     val viewModel: ProfileViewModel = viewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -133,6 +146,9 @@ fun ProfileRoute(
         onToggleAutoSignIn = onToggleAutoSignIn,
         reminderPrefs = reminderPrefs,
         onUpdateReminderPrefs = onUpdateReminderPrefs,
+        onExportBackupJson = onExportBackupJson,
+        onParseBackupJson = onParseBackupJson,
+        onRestoreBackup = onRestoreBackup,
     )
 }
 
@@ -158,16 +174,91 @@ fun ProfileScreen(
     onToggleAutoSignIn: (Boolean) -> Unit = {},
     reminderPrefs: GameReminderPrefs = GameReminderPrefs(),
     onUpdateReminderPrefs: (GameReminderPrefs) -> Unit = {},
+    onExportBackupJson: suspend () -> Result<Pair<String, AppBackupSummary>> = {
+        Result.failure(UnsupportedOperationException("当前模式不支持导出备份"))
+    },
+    onParseBackupJson: (String) -> Result<Pair<AppBackupEnvelope, AppBackupSummary>> = {
+        Result.failure(UnsupportedOperationException("当前模式不支持恢复备份"))
+    },
+    onRestoreBackup: suspend (AppBackupEnvelope) -> Result<AppBackupSummary> = {
+        Result.failure(UnsupportedOperationException("当前模式不支持恢复备份"))
+    },
 ) {
     var showAboutDialog by remember { mutableStateOf(false) }
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
     var diagnosticsRefreshTick by remember { mutableStateOf(0) }
+    var backupStatusMessage by remember { mutableStateOf<String?>(null) }
+    var isBackupBusy by remember { mutableStateOf(false) }
+    var pendingRestore by remember { mutableStateOf<Pair<AppBackupEnvelope, AppBackupSummary>?>(null) }
     val copyDiagnosticsText = rememberGsCopyText("MyGenshinDiagnostics")
     val scope = rememberCoroutineScope()
     val isPreview = LocalInspectionMode.current
+    val appContext = if (isPreview) null else LocalContext.current
     val notificationPermissionLauncher = if (!isPreview) {
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
             onUpdateReminderPrefs(reminderPrefs.copy(enabled = true))
+        }
+    } else {
+        null
+    }
+    val backupExportLauncher = if (!isPreview) {
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            val ctx = appContext ?: return@rememberLauncherForActivityResult
+            if (uri == null) return@rememberLauncherForActivityResult
+            isBackupBusy = true
+            scope.launch {
+                val msg = onExportBackupJson().fold(
+                    onSuccess = { (json, summary) ->
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val out = ctx.contentResolver.openOutputStream(uri)
+                                    ?: error("无法写入目标文件")
+                                out.bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+                                "备份已导出（${formatBackupSummaryLine(summary)}）"
+                            }.getOrElse { err ->
+                                "导出失败：${err.message ?: "写入异常"}"
+                            }
+                        }
+                    },
+                    onFailure = { err -> "导出失败：${err.message ?: "未知错误"}" },
+                )
+                backupStatusMessage = msg
+                isBackupBusy = false
+            }
+        }
+    } else {
+        null
+    }
+    val backupImportLauncher = if (!isPreview) {
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val ctx = appContext ?: return@rememberLauncherForActivityResult
+            if (uri == null) return@rememberLauncherForActivityResult
+            isBackupBusy = true
+            scope.launch {
+                val readResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val stream = ctx.contentResolver.openInputStream(uri)
+                            ?: error("无法打开所选备份文件")
+                        stream.use { input -> readBoundedBackupText(input, maxBytes = 16 * 1024 * 1024) }
+                    }
+                }
+                readResult.fold(
+                    onSuccess = { raw ->
+                        onParseBackupJson(raw).fold(
+                            onSuccess = { parsed ->
+                                pendingRestore = parsed
+                            },
+                            onFailure = { err ->
+                                backupStatusMessage = "备份校验未通过：${err.message ?: "格式无效"}"
+                            },
+                        )
+                    },
+                    onFailure = { err ->
+                        backupStatusMessage = "读取备份失败：${err.message ?: "文件异常"}"
+                    },
+                )
+                isBackupBusy = false
+            }
         }
     } else {
         null
@@ -243,6 +334,27 @@ fun ProfileScreen(
                         isSyncing = isWikiSyncing,
                     ),
                     onClick = onSyncWiki,
+                )
+                ArrowPreference(
+                    title = "导出本地备份 (JSON)",
+                    summary = if (isBackupBusy) "正在处理备份…" else "含抽卡、养成计划、配队、工具箱与对话（不含密码与 Cookie）",
+                    onClick = {
+                        if (!isBackupBusy) {
+                            val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmm", Locale.US)
+                                .withZone(ZoneId.systemDefault())
+                                .format(Instant.now())
+                            backupExportLauncher?.launch("mygenshin_backup_$stamp.json")
+                        }
+                    },
+                )
+                ArrowPreference(
+                    title = "从本地备份恢复",
+                    summary = backupStatusMessage ?: "合并导入备份文件，不覆盖敏感凭证",
+                    onClick = {
+                        if (!isBackupBusy) {
+                            backupImportLauncher?.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        }
+                    },
                 )
             }
         }
@@ -461,6 +573,46 @@ fun ProfileScreen(
     }
 
     OverlayDialog(
+        show = pendingRestore != null,
+        title = "确认恢复本地备份",
+        summary = pendingRestore?.second?.let { s ->
+            "即将合并导入：\n${formatBackupSummaryLine(s)}\n\n现有登录凭证与 AI API Key 不会被修改。"
+        }.orEmpty(),
+        onDismissRequest = { pendingRestore = null },
+        surface = gsDialogSurface(),
+    ) {
+        val target = pendingRestore
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(
+                text = "取消",
+                onClick = { pendingRestore = null },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.textButtonColors(),
+            )
+            TextButton(
+                text = "确认恢复",
+                onClick = {
+                    val env = target?.first ?: return@TextButton
+                    pendingRestore = null
+                    isBackupBusy = true
+                    scope.launch {
+                        backupStatusMessage = onRestoreBackup(env).fold(
+                            onSuccess = { s -> "已恢复（${formatBackupSummaryLine(s)}）" },
+                            onFailure = { err -> "恢复失败：${err.message ?: "写入异常"}" },
+                        )
+                        isBackupBusy = false
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+    }
+
+    OverlayDialog(
         show = showAboutDialog,
         title = "关于 MyGenshin",
         summary = "版本 0.1.0-alpha01\n\n纯客户端原生 Android 原神助手（Miuix 设计系统）。图鉴采用 Project Amber + Snap.Metadata 双源融合，战绩、便笺与签到直连国服米游社官方接口，展柜支持 Enka.Network；所有登录凭证与 AI API Key 仅通过 Android Keystore AES-256-GCM 加密保存在本机。",
@@ -498,6 +650,31 @@ private fun wikiSyncSummary(lastWikiSyncMillis: Long, isSyncing: Boolean): Strin
         if (formatted != null) "Yatta + Snap.Metadata · $formatted" else "Yatta + Snap.Metadata · 已同步"
     }
     else -> "点击同步 Yatta + Snap.Metadata 双源图鉴"
+}
+
+private fun formatBackupSummaryLine(summary: AppBackupSummary): String = buildList {
+    if (summary.gachaRecordCount > 0) add("抽卡 ${summary.gachaRecordCount} 条")
+    if (summary.buildPlanCount > 0) add("养成计划 ${summary.buildPlanCount} 个")
+    if (summary.savedTeamCount > 0) add("配队 ${summary.savedTeamCount} 组")
+    if (summary.pinnedGenUiToolCount > 0) add("工具箱 ${summary.pinnedGenUiToolCount} 个")
+    if (summary.chatSessionCount > 0) add("会话 ${summary.chatSessionCount} 个")
+    if (summary.materialInventoryCount > 0) add("库存 ${summary.materialInventoryCount} 项")
+}.ifEmpty { listOf("空备份") }.joinToString(" · ")
+
+private fun readBoundedBackupText(input: java.io.InputStream, maxBytes: Int): String {
+    val buffer = ByteArray(16 * 1024)
+    val out = java.io.ByteArrayOutputStream()
+    var total = 0
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) {
+            error("备份文件超过 ${maxBytes / (1024 * 1024)} MB 上限")
+        }
+        out.write(buffer, 0, read)
+    }
+    return out.toString(Charsets.UTF_8.name())
 }
 
 @Preview(name = "Profile Light", showBackground = true)

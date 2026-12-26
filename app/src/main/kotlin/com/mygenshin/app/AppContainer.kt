@@ -15,6 +15,7 @@ import coil3.request.crossfade
 import coil3.svg.SvgDecoder
 import com.mygenshin.app.data.AiChatRepositoryImpl
 import com.mygenshin.app.data.AiConfigRepositoryImpl
+import com.mygenshin.app.data.AppBackupManager
 import com.mygenshin.app.data.AppGenUiActionDispatcher
 import com.mygenshin.app.data.EnkaRepositoryImpl
 import com.mygenshin.app.data.GachaRepositoryImpl
@@ -130,6 +131,14 @@ class AppContainer(context: Context) {
 
     val pinnedGenUiToolRepository: PinnedGenUiToolRepository = PinnedGenUiToolRepositoryImpl(
         dao = database.pinnedGenUiToolDao(),
+    )
+
+    val backupManager: AppBackupManager = AppBackupManager(
+        gachaDao = database.gachaDao(),
+        buildPlanDao = database.buildPlanDao(),
+        aiDao = database.aiDao(),
+        pinnedGenUiToolDao = database.pinnedGenUiToolDao(),
+        preferencesStore = preferencesStore,
     )
 
     val enkaRepository: EnkaRepository = EnkaRepositoryImpl(
