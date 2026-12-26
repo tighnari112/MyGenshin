@@ -66,6 +66,8 @@ data class OpenAiStreamRoundResult(
     val usage: OpenAiTokenUsage? = null,
     val sawDoneMarker: Boolean = false,
     val truncatedEof: Boolean = false,
+    val termination: OpenAiStreamTermination = OpenAiStreamTermination.FINISH_REASON,
+    val malformedToolCalls: List<AssembledToolCall> = emptyList(),
 )
 
 class OpenAiHttpException(
@@ -213,11 +215,12 @@ class OpenAiStreamClient(
                             continue
                         }
                         sawAnySseEvent = true
-                        val inlineErr = extractSseDataError(trimmed)
-                        if (inlineErr != null) {
-                            throw IOException("AI 服务端流错误：$inlineErr")
-                        }
                         val chunk = OpenAiSseParser.parseLine(line) ?: continue
+                        if (chunk.serverErrorMessage != null) {
+                            throw IOException(
+                                "AI 服务端流错误：${NetworkErrorSanitizer.sanitizeBodySnippet(chunk.serverErrorMessage, 240)}",
+                            )
+                        }
                         if (chunk.isDone) {
                             sawDoneMarker = true
                             break
@@ -248,9 +251,11 @@ class OpenAiStreamClient(
                         }
                     }
                     if (!sawAnySseEvent && rawNonSsePreview.isNotEmpty()) {
-                        val jsonErr = extractJsonErrorObject(rawNonSsePreview.toString())
+                        val jsonErr = OpenAiSseParser.parseInlineError(rawNonSsePreview.toString())
                         if (jsonErr != null) {
-                            throw IOException("AI 服务端返回错误：$jsonErr")
+                            throw IOException(
+                                "AI 服务端返回错误：${NetworkErrorSanitizer.sanitizeBodySnippet(jsonErr, 240)}",
+                            )
                         }
                     }
                     val tail = thinkSplitter.flush()
@@ -276,15 +281,23 @@ class OpenAiStreamClient(
             }
         }
 
-        val truncatedEof = !sawDoneMarker && lastFinishReason == null
+        val termination = OpenAiSseParser.classifyTermination(
+            sawDone = sawDoneMarker,
+            finishReason = lastFinishReason,
+            serverError = null,
+        )
+        val validatedTools = OpenAiSseParser.validateToolCalls(toolAccumulator.buildAll())
+        val truncatedEof = termination == OpenAiStreamTermination.UNEXPECTED_EOF
         return OpenAiStreamRoundResult(
             content = contentBuilder.toString(),
             reasoning = reasoningBuilder.toString(),
-            toolCalls = toolAccumulator.buildAll(),
+            toolCalls = validatedTools.validCalls,
             finishReason = lastFinishReason,
             usage = lastUsage,
             sawDoneMarker = sawDoneMarker,
             truncatedEof = truncatedEof,
+            termination = termination,
+            malformedToolCalls = validatedTools.malformedCalls,
         )
     }
 
@@ -311,34 +324,6 @@ class OpenAiStreamClient(
                 },
             )
         }
-
-    private fun extractSseDataError(trimmedLine: String): String? {
-        if (!trimmedLine.startsWith("data:")) return null
-        val payload = trimmedLine.removePrefix("data:").trim()
-        if (!payload.startsWith("{") || !payload.contains("\"error\"")) return null
-        return extractJsonErrorObject(payload)
-    }
-
-    private fun extractJsonErrorObject(payload: String): String? {
-        val root = runCatching { lenientJson.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return null
-        val errEl = root["error"] ?: return null
-        val rawMsg = when (errEl) {
-            is JsonPrimitive -> errEl.contentOrNull
-            is JsonObject -> {
-                val msg = (errEl["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-                val code = (errEl["code"] as? JsonPrimitive)?.contentOrNull
-                    ?: (errEl["type"] as? JsonPrimitive)?.contentOrNull
-                when {
-                    msg.isNotBlank() && !code.isNullOrBlank() -> "$msg ($code)"
-                    msg.isNotBlank() -> msg
-                    !code.isNullOrBlank() -> code
-                    else -> errEl.toString()
-                }
-            }
-            else -> errEl.toString()
-        }
-        return NetworkErrorSanitizer.sanitizeBodySnippet(rawMsg, maxChars = 240).ifBlank { null }
-    }
 
     private fun buildMessagesArray(messages: List<OpenAiChatRequestMessage>): JsonArray =
         buildJsonArray {

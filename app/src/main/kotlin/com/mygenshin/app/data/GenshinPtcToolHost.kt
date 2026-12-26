@@ -29,6 +29,7 @@ import com.mygenshin.core.model.GenUiEnvelope
 import com.mygenshin.core.model.GenUiProvenanceRecord
 import com.mygenshin.core.model.GenUiProvenanceSource
 import com.mygenshin.core.model.GenUiTier
+import com.mygenshin.core.model.classifyToolProvenance
 import com.mygenshin.core.model.GenUiValidationSeverity
 import com.mygenshin.core.model.GenshinStatCalculator
 import com.mygenshin.core.model.GenshinTextFormatter
@@ -152,17 +153,7 @@ class GenshinPtcToolHost(
             }
             val outcome = dispatch(toolName, args)
             if (!outcome.isError) {
-                when {
-                    toolName.startsWith("calc.") -> hostRecordedSources += GenUiProvenanceSource.DETERMINISTIC_COMPUTED
-                    toolName.startsWith("account.") ||
-                        toolName.startsWith("box.") ||
-                        toolName.startsWith("wiki.") ||
-                        toolName.startsWith("community.") ||
-                        toolName.startsWith("chronicle.") ||
-                        toolName == "plan.list" ||
-                        toolName == "gacha.getStats" ||
-                        toolName == "team.listSaved" -> hostRecordedSources += GenUiProvenanceSource.REAL_DB_DATA
-                }
+                classifyToolProvenance(toolName)?.let { hostRecordedSources += it }
             }
             return outcome
         }

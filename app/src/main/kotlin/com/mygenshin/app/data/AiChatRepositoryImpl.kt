@@ -23,10 +23,13 @@ import com.mygenshin.core.model.GenUiEnvelope
 import com.mygenshin.core.model.GenUiProvenanceRecord
 import com.mygenshin.core.model.GenUiSurfaceRecord
 import com.mygenshin.core.model.SavedTeamPlan
+import com.mygenshin.core.network.AgentContextBudgeter
 import com.mygenshin.core.network.OpenAiChatRequestMessage
 import com.mygenshin.core.network.OpenAiHttpException
 import com.mygenshin.core.network.OpenAiStreamClient
+import com.mygenshin.core.network.OpenAiStreamTermination
 import com.mygenshin.core.network.OpenAiToolDefinition
+import com.mygenshin.core.network.RepeatToolCallTracker
 import com.mygenshin.core.ptc.GsIntentRouter
 import com.mygenshin.core.ptc.GsPtcWritePolicy
 import com.mygenshin.core.ptc.PtcRuntime
@@ -206,15 +209,52 @@ class AiChatRepositoryImpl(
             }
         }
 
-        val apiMessages = mutableListOf<OpenAiChatRequestMessage>()
-        apiMessages += OpenAiChatRequestMessage(role = "system", content = systemPrompt)
-        for (msg in history) {
+        val systemMessage = OpenAiChatRequestMessage(role = "system", content = systemPrompt)
+        val rawHistoryMessages = history.map { msg ->
             val role = when (msg.role) {
                 AiMessageRole.USER -> "user"
                 AiMessageRole.ASSISTANT -> "assistant"
                 AiMessageRole.SYSTEM -> "system"
             }
-            apiMessages += OpenAiChatRequestMessage(role = role, content = msg.content)
+            OpenAiChatRequestMessage(role = role, content = msg.content)
+        }
+        val (historyMessages, currentUserMessage) = if (rawHistoryMessages.lastOrNull()?.role == "user") {
+            rawHistoryMessages.dropLast(1) to rawHistoryMessages.last()
+        } else {
+            rawHistoryMessages to OpenAiChatRequestMessage(role = "user", content = userText)
+        }
+        val currentTurnMessages = mutableListOf<OpenAiChatRequestMessage>()
+        val repeatTracker = RepeatToolCallTracker(blockThreshold = 3)
+        var stripReasoningFromTurn = false
+
+        var lastSentMessages: List<OpenAiChatRequestMessage> = emptyList()
+
+        fun buildBudgetedRequestMessages(
+            extraMessages: List<OpenAiChatRequestMessage> = emptyList(),
+        ): List<OpenAiChatRequestMessage> {
+            val turnCombined = (currentTurnMessages + extraMessages).map { msg ->
+                if (stripReasoningFromTurn && msg.reasoningContent != null) {
+                    msg.copy(reasoningContent = null)
+                } else {
+                    msg
+                }
+            }
+            val budgeted = AgentContextBudgeter.budget(
+                systemMessage = systemMessage,
+                historyMessages = historyMessages,
+                currentUserMessage = currentUserMessage,
+                currentTurnMessages = turnCombined,
+                contextLength = config.contextLength,
+                maxOutputTokens = config.maxOutputTokens,
+                keepRecentToolGroups = 2,
+            )
+            if (!budgeted.report.fitsBudget) {
+                throw IllegalStateException(
+                    "上下文已超出当前模型窗口上限（估算 ${budgeted.report.estimatedTokens} / 可用 ${budgeted.report.availableTokens} tokens），请新建会话或精简问题后重试。",
+                )
+            }
+            lastSentMessages = budgeted.messages
+            return budgeted.messages
         }
 
         val assistantMessageId = UUID.randomUUID().toString()
@@ -384,7 +424,7 @@ class AiChatRepositoryImpl(
                 }
                 val roundResult = try {
                     runStreamWithRetry(
-                        reqMessages = apiMessages,
+                        reqMessages = buildBudgetedRequestMessages(),
                         reqTools = if (useTools) toolDefs else emptyList(),
                         onReasoningCb = onReasoning,
                         onDeltaCb = onDelta,
@@ -392,15 +432,11 @@ class AiChatRepositoryImpl(
                 } catch (httpErr: OpenAiHttpException) {
                     // Graceful fallback if provider rejects stream_options, tools, or reasoning_content (HTTP 400)
                     val mentionsReasoning = httpErr.message.contains("reasoning_content", ignoreCase = true)
-                    if (httpErr.statusCode == 400 && mentionsReasoning && apiMessages.any { it.reasoningContent != null }) {
-                        for (i in apiMessages.indices) {
-                            if (apiMessages[i].reasoningContent != null) {
-                                apiMessages[i] = apiMessages[i].copy(reasoningContent = null)
-                            }
-                        }
+                    if (httpErr.statusCode == 400 && mentionsReasoning && currentTurnMessages.any { it.reasoningContent != null }) {
+                        stripReasoningFromTurn = true
                         lastRoundStartNanos = System.nanoTime()
                         runStreamWithRetry(
-                            reqMessages = apiMessages,
+                            reqMessages = buildBudgetedRequestMessages(),
                             reqTools = if (useTools) toolDefs else emptyList(),
                             onReasoningCb = onReasoning,
                             onDeltaCb = onDelta,
@@ -415,7 +451,7 @@ class AiChatRepositoryImpl(
                         }
                         lastRoundStartNanos = System.nanoTime()
                         runStreamWithRetry(
-                            reqMessages = apiMessages,
+                            reqMessages = buildBudgetedRequestMessages(),
                             reqTools = if (useTools) toolDefs else emptyList(),
                             onReasoningCb = onReasoning,
                             onDeltaCb = onDelta,
@@ -432,11 +468,13 @@ class AiChatRepositoryImpl(
                         // Mid-stream drop recovery: carry ONLY this round's partial text (not prior tool rounds)
                         val partialSoFar = finalTextBuilder.substring(roundTextStartLen).trim()
                         if (partialSoFar.isNotBlank()) {
-                            val contMessages = apiMessages + listOf(
-                                OpenAiChatRequestMessage(role = "assistant", content = partialSoFar),
-                                OpenAiChatRequestMessage(
-                                    role = "user",
-                                    content = "连接刚刚中断，请紧接上面已输出内容的末尾自然续写未完成的部分，不要重复前文。",
+                            val contMessages = buildBudgetedRequestMessages(
+                                extraMessages = listOf(
+                                    OpenAiChatRequestMessage(role = "assistant", content = partialSoFar),
+                                    OpenAiChatRequestMessage(
+                                        role = "user",
+                                        content = "连接刚刚中断，请紧接上面已输出内容的末尾自然续写未完成的部分，不要重复前文。",
+                                    ),
                                 ),
                             )
                             val resumed = runCatching {
@@ -472,14 +510,19 @@ class AiChatRepositoryImpl(
                 }
 
                 // Detect silent EOF truncation without [DONE] or finish_reason and attempt 1 clean continuation
-                if (roundResult.truncatedEof && roundResult.toolCalls.isEmpty()) {
+                if (roundResult.termination == OpenAiStreamTermination.UNEXPECTED_EOF &&
+                    roundResult.toolCalls.isEmpty() &&
+                    roundResult.malformedToolCalls.isEmpty()
+                ) {
                     val partialCurrentRound = finalTextBuilder.substring(roundTextStartLen).trim()
                     if (partialCurrentRound.isNotBlank()) {
-                        val contMessages = apiMessages + listOf(
-                            OpenAiChatRequestMessage(role = "assistant", content = partialCurrentRound),
-                            OpenAiChatRequestMessage(
-                                role = "user",
-                                content = "连接在回复未完成时提前断开，请紧接上面已输出内容的末尾自然续写未完成的部分，不要重复前文。",
+                        val contMessages = buildBudgetedRequestMessages(
+                            extraMessages = listOf(
+                                OpenAiChatRequestMessage(role = "assistant", content = partialCurrentRound),
+                                OpenAiChatRequestMessage(
+                                    role = "user",
+                                    content = "连接在回复未完成时提前断开，请紧接上面已输出内容的末尾自然续写未完成的部分，不要重复前文。",
+                                ),
                             ),
                         )
                         val resumed = runCatching {
@@ -505,19 +548,17 @@ class AiChatRepositoryImpl(
                     break
                 }
 
-                // Filter out truncated/corrupted tool calls whose JSON arguments failed to parse cleanly
-                val executableToolCalls = roundResult.toolCalls.filter { tc ->
-                    runCatching { argsJsonParser.parseToJsonElement(tc.argumentsJson).jsonObject }.isSuccess
-                }
+                // Only execute validated, well-formed tool calls
+                val executableToolCalls = roundResult.toolCalls
                 if (executableToolCalls.isEmpty()) {
-                    if (roundResult.toolCalls.isNotEmpty() && finalTextBuilder.isBlank()) {
+                    if (roundResult.malformedToolCalls.isNotEmpty() && finalTextBuilder.isBlank()) {
                         streamInterruptedNote = "工具调用参数在流传输中损坏，请点击重试重新生成。"
                     }
                     break
                 }
                 lastRoundHadToolCalls = true
 
-                apiMessages += OpenAiChatRequestMessage(
+                currentTurnMessages += OpenAiChatRequestMessage(
                     role = "assistant",
                     content = roundResult.content.takeIf { it.isNotEmpty() },
                     reasoningContent = roundResult.reasoning.takeIf { it.isNotEmpty() },
@@ -525,6 +566,34 @@ class AiChatRepositoryImpl(
                 )
 
                 for (tc in executableToolCalls) {
+                    val repeatDecision = repeatTracker.record(tc.name, tc.argumentsJson)
+                    if (repeatDecision.shouldBlock) {
+                        val blockedTrace = AiToolCallTrace(
+                            id = tc.id,
+                            toolName = tc.name,
+                            displayTitle = if (tc.name == PTC_TOOL_NAME) "PTC · 跳过重复脚本" else friendlyToolName(tc.name),
+                            argumentsSummary = tc.argumentsJson.take(240),
+                            resultSummary = "已拦截重复调用（第 ${repeatDecision.count} 次）",
+                            isRunning = false,
+                            isError = true,
+                        )
+                        allTraces += blockedTrace
+                        preTextBlocks += AiContentBlock.ToolCall(tc.id)
+                        send(AiStreamEvent.ToolStarted(blockedTrace.copy(isRunning = true)))
+                        send(AiStreamEvent.ToolFinished(blockedTrace))
+                        currentTurnMessages += OpenAiChatRequestMessage(
+                            role = "tool",
+                            content = buildJsonObject {
+                                put("ok", false)
+                                put("repeated_call_blocked", true)
+                                put("occurrence_count", repeatDecision.count)
+                                put("hint", repeatDecision.hint ?: "相同参数已查询多次，请直接基于上文已有结果作答。")
+                            }.toString(),
+                            toolCallId = tc.id,
+                        )
+                        continue
+                    }
+
                     if (tc.name == PTC_TOOL_NAME) {
                         val parsedArgs = runCatching {
                             argsJsonParser.parseToJsonElement(tc.argumentsJson).jsonObject
@@ -571,9 +640,15 @@ class AiChatRepositoryImpl(
                         if (idx >= 0) allTraces[idx] = finishedTrace
                         send(AiStreamEvent.ToolFinished(finishedTrace))
 
-                        apiMessages += OpenAiChatRequestMessage(
+                        val rawPayload = exec.toLlmToolPayload()
+                        val payloadWithHint = if (repeatDecision.isRepeat && !repeatDecision.hint.isNullOrBlank()) {
+                            "$rawPayload\n${repeatDecision.hint}"
+                        } else {
+                            rawPayload
+                        }
+                        currentTurnMessages += OpenAiChatRequestMessage(
                             role = "tool",
-                            content = exec.toLlmToolPayload(),
+                            content = payloadWithHint,
                             toolCallId = tc.id,
                         )
                     } else {
@@ -599,9 +674,14 @@ class AiChatRepositoryImpl(
                         if (idx >= 0) allTraces[idx] = finishedTrace
                         send(AiStreamEvent.ToolFinished(finishedTrace))
 
-                        apiMessages += OpenAiChatRequestMessage(
+                        val payloadWithHint = if (repeatDecision.isRepeat && !repeatDecision.hint.isNullOrBlank()) {
+                            "${exec.jsonPayload}\n${repeatDecision.hint}"
+                        } else {
+                            exec.jsonPayload
+                        }
+                        currentTurnMessages += OpenAiChatRequestMessage(
                             role = "tool",
-                            content = exec.jsonPayload,
+                            content = payloadWithHint,
                             toolCallId = tc.id,
                         )
                     }
@@ -612,7 +692,7 @@ class AiChatRepositoryImpl(
             // without writing any text, run ONE final tool-free pass so the user always gets a clear answer.
             if (finalTextBuilder.isBlank() && (lastRoundHadToolCalls || (allTraces.isNotEmpty() && ptcSurfaceOrder.isEmpty()))) {
                 if (!lastRoundHadToolCalls) {
-                    apiMessages += OpenAiChatRequestMessage(
+                    currentTurnMessages += OpenAiChatRequestMessage(
                         role = "user",
                         content = "请基于以上工具查询结果，直接向我输出简洁清晰的简体中文结论与建议。",
                     )
@@ -621,7 +701,7 @@ class AiChatRepositoryImpl(
                 var synthSawReasoning = false
                 val synthResult = runCatching {
                     runStreamWithRetry(
-                        reqMessages = apiMessages,
+                        reqMessages = buildBudgetedRequestMessages(),
                         reqTools = emptyList(),
                         onReasoningCb = { delta ->
                             if (!synthSawReasoning && reasoningBuilder.isNotEmpty()) {
@@ -712,7 +792,8 @@ class AiChatRepositoryImpl(
             val promptTokens = if (hasServerUsage && serverPromptTokens > 0) {
                 serverPromptTokens
             } else {
-                AiTokenMeter.estimatePromptTokens(apiMessages.mapNotNull { it.content })
+                val measured = if (lastSentMessages.isNotEmpty()) lastSentMessages else listOf(systemMessage, currentUserMessage)
+                AiTokenMeter.estimatePromptTokens(measured.mapNotNull { it.content })
             }
             val completionTokens = if (hasServerUsage && serverCompletionTokens > 0) {
                 serverCompletionTokens
@@ -775,7 +856,8 @@ class AiChatRepositoryImpl(
             val partial = finalTextBuilder.toString().trim()
             val partialReasoning = reasoningBuilder.toString().trim()
             if ((partial.isNotEmpty() || partialReasoning.isNotEmpty()) && turnCommitted.compareAndSet(false, true)) {
-                val estPrompt = AiTokenMeter.estimatePromptTokens(apiMessages.mapNotNull { it.content })
+                val measured = if (lastSentMessages.isNotEmpty()) lastSentMessages else listOf(systemMessage, currentUserMessage)
+                val estPrompt = AiTokenMeter.estimatePromptTokens(measured.mapNotNull { it.content })
                 val estCompletion = AiTokenMeter.estimateTokens(partial) + AiTokenMeter.estimateTokens(partialReasoning)
                 val decodeMs = if (firstTextTokenNanos > 0L && lastTextTokenNanos > firstTextTokenNanos) {
                     (lastTextTokenNanos - firstTextTokenNanos) / 1_000_000L
