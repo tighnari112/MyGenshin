@@ -11,6 +11,8 @@ val BaseContextChips: List<AiContextChip> = listOf(
     AiContextChip.MyBox,
     AiContextChip.CurrentAbyss,
     AiContextChip.BuildPlans,
+    AiContextChip.GachaStats,
+    AiContextChip.EnkaShowcase,
 )
 
 /**

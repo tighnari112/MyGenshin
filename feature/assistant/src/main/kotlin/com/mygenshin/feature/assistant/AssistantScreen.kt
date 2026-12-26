@@ -160,6 +160,18 @@ fun AssistantScreen(
             total > 2 && lastVisible < total - 2
         }
     }
+    val lastAssistantId = remember(state.messages, state.isStreaming) {
+        if (state.isStreaming) null else state.messages.lastOrNull { it.role == AiMessageRole.ASSISTANT }?.id
+    }
+    val latestFollowUps = remember(state.messages, lastAssistantId, state.lastFinishReason) {
+        val reply = state.messages.lastOrNull { it.id == lastAssistantId } ?: return@remember emptyList()
+        val lastUser = state.messages.lastOrNull { it.role == AiMessageRole.USER }?.content.orEmpty()
+        AssistantFollowUpAdvisor.suggestFollowUps(
+            lastUserText = lastUser,
+            lastAssistantMessage = reply,
+            finishReason = state.lastFinishReason,
+        )
+    }
 
     // Keep screen awake while actively streaming to prevent aggressive OEM screen-off socket freezes
     DisposableEffect(hostView, state.isStreaming) {
@@ -257,30 +269,48 @@ fun AssistantScreen(
                         onEdit = { onAction(AssistantAction.BeginEditMessage(message)) },
                         onDelete = { pendingDeleteMessage = message },
                     )
-                    AiMessageRole.ASSISTANT -> AssistantMessageCard(
-                        message = message,
-                        surfacesById = state.surfacesById,
-                        pinnedSourceIds = remember(state.pinnedTools) {
-                            state.pinnedTools.mapTo(HashSet()) { it.sourceMessageId }
-                        },
-                        wikiCharacters = state.wikiCharacters,
-                        wikiWeapons = state.wikiWeapons,
-                        savedTeamKeys = state.savedTeamKeys,
-                        genUiActionDispatcher = genUiActionDispatcher,
-                        onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
-                        onPinSurface = { title, category, surface ->
-                            onAction(AssistantAction.PinSurface(title, category, surface))
-                        },
-                        onPersistSurfaceState = { sid, model, rev, compRev ->
-                            onAction(AssistantAction.PersistSurfaceState(sid, model, rev, compRev))
-                        },
-                        onRegenerate = if (message.id == regenerateId) {
-                            { onAction(AssistantAction.Regenerate(message.id)) }
+                    AiMessageRole.ASSISTANT -> {
+                        val isLatestReply = message.id == lastAssistantId
+                        val showContinue = isLatestReply && state.lastFinishReason == "length"
+                        val cardFollowUps = if (isLatestReply) {
+                            if (showContinue) {
+                                latestFollowUps.filterNot { it.contains("继续输出") }
+                            } else {
+                                latestFollowUps
+                            }
                         } else {
-                            null
-                        },
-                        onOpenCharacterDetail = onOpenCharacterDetail,
-                    )
+                            emptyList()
+                        }
+                        AssistantMessageCard(
+                            message = message,
+                            surfacesById = state.surfacesById,
+                            pinnedSourceIds = remember(state.pinnedTools) {
+                                state.pinnedTools.mapTo(HashSet()) { it.sourceMessageId }
+                            },
+                            wikiCharacters = state.wikiCharacters,
+                            wikiWeapons = state.wikiWeapons,
+                            savedTeamKeys = state.savedTeamKeys,
+                            genUiActionDispatcher = genUiActionDispatcher,
+                            onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
+                            onPinSurface = { title, category, surface ->
+                                onAction(AssistantAction.PinSurface(title, category, surface))
+                            },
+                            onPersistSurfaceState = { sid, model, rev, compRev ->
+                                onAction(AssistantAction.PersistSurfaceState(sid, model, rev, compRev))
+                            },
+                            onRegenerate = if (message.id == regenerateId) {
+                                { onAction(AssistantAction.Regenerate(message.id)) }
+                            } else {
+                                null
+                            },
+                            onOpenCharacterDetail = onOpenCharacterDetail,
+                            onOpenWeaponDetail = onOpenWeaponDetail,
+                            followUpSuggestions = cardFollowUps,
+                            onSendFollowUp = { prompt -> onAction(AssistantAction.SendFollowUpPrompt(prompt)) },
+                            showContinueButton = showContinue,
+                            onContinueGeneration = { onAction(AssistantAction.ContinueLastResponse) },
+                        )
+                    }
                     AiMessageRole.SYSTEM -> Unit
                 }
             }

@@ -79,6 +79,7 @@ import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.GsTextField
@@ -349,6 +350,11 @@ internal fun AssistantMessageCard(
     onPersistSurfaceState: (String, JsonObject, Long, Long) -> Unit = { _, _, _, _ -> },
     onRegenerate: (() -> Unit)?,
     onOpenCharacterDetail: (String) -> Unit,
+    onOpenWeaponDetail: (Int) -> Unit = {},
+    followUpSuggestions: List<String> = emptyList(),
+    onSendFollowUp: (String) -> Unit = {},
+    showContinueButton: Boolean = false,
+    onContinueGeneration: () -> Unit = {},
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
@@ -459,6 +465,10 @@ internal fun AssistantMessageCard(
                                 RichMarkdownContent(
                                     markdown = block.text,
                                     isStreaming = false,
+                                    wikiCharacters = wikiCharacters,
+                                    wikiWeapons = wikiWeapons,
+                                    onOpenCharacterDetail = onOpenCharacterDetail,
+                                    onOpenWeaponDetail = onOpenWeaponDetail,
                                 )
                             }
                         }
@@ -579,6 +589,30 @@ internal fun AssistantMessageCard(
                 color = colorScheme.onSurfaceVariantSummary,
                 textAlign = TextAlign.End,
             )
+        }
+        if (showContinueButton || followUpSuggestions.isNotEmpty()) {
+            Spacer(Modifier.height(spacing.sm))
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (showContinueButton) {
+                    GsChip(
+                        label = "继续生成 ›",
+                        selected = true,
+                        onClick = onContinueGeneration,
+                    )
+                }
+                followUpSuggestions.forEach { prompt ->
+                    GsChip(
+                        label = prompt,
+                        selected = false,
+                        onClick = { onSendFollowUp(prompt) },
+                    )
+                }
+            }
         }
     }
 }

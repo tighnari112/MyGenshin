@@ -31,6 +31,7 @@ import com.mygenshin.core.designsystem.effect.LocalGsOverlayBackdrop
 import com.mygenshin.core.designsystem.effect.gsBackdropSource
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
+import com.mygenshin.feature.assistant.PinnedToolRoute
 import com.mygenshin.feature.box.EnkaShowcaseRoute
 import com.mygenshin.feature.profile.AccountLoginRoute
 import com.mygenshin.feature.profile.AccountManageRoute
@@ -77,6 +78,11 @@ data class WishPlannerDestination(
 
 @Serializable
 data object EnkaShowcaseDestination
+
+@Serializable
+data class PinnedToolDestination(
+    val toolId: String,
+)
 
 @Serializable
 data class CharacterDetailDestination(
@@ -215,6 +221,9 @@ fun AppNavHost(
                     onOpenAiSettings = { navController.navigate(AiSettingsDestination) },
                     onOpenGacha = { navController.navigate(GachaDestination) },
                     onOpenEnka = { navController.navigate(EnkaShowcaseDestination) },
+                    onOpenPinnedTool = { toolId ->
+                        navController.navigate(PinnedToolDestination(toolId = toolId))
+                    },
                     onOpenCharacter = { characterId, initialTab ->
                         navController.navigate(
                             CharacterDetailDestination(
@@ -329,6 +338,33 @@ fun AppNavHost(
                                 ),
                             )
                         },
+                    )
+                }
+            }
+            composable<PinnedToolDestination> { backStackEntry ->
+                val route = backStackEntry.toRoute<PinnedToolDestination>()
+                SecondaryScreenContainer {
+                    PinnedToolRoute(
+                        toolId = route.toolId,
+                        pinnedToolRepository = container.pinnedGenUiToolRepository,
+                        wikiRepository = container.wikiRepository,
+                        genUiActionDispatcher = remember(container, navController) {
+                            container.createGenUiActionDispatcher(
+                                onOpenCharacterDetail = { id ->
+                                    navController.navigate(CharacterDetailDestination(characterId = id))
+                                },
+                                onOpenWeaponDetail = { id ->
+                                    navController.navigate(WeaponDetailDestination(weaponId = id))
+                                },
+                                onOpenBuildPlans = { navController.navigate(BuildPlansDestination) },
+                                onOpenGacha = { navController.navigate(GachaDestination) },
+                                onSendFollowUpPrompt = {},
+                            )
+                        },
+                        onOpenCharacterDetail = { id ->
+                            navController.navigate(CharacterDetailDestination(characterId = id))
+                        },
+                        onBack = { navController.popBackStack() },
                     )
                 }
             }

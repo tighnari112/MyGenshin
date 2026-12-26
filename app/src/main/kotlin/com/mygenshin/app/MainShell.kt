@@ -65,6 +65,7 @@ fun MainShell(
     onOpenAiSettings: () -> Unit,
     onOpenGacha: () -> Unit,
     onOpenEnka: () -> Unit,
+    onOpenPinnedTool: (String) -> Unit,
     onOpenCharacter: (characterId: String, initialTab: Int) -> Unit,
     onOpenWeapon: (Int) -> Unit,
 ) {
@@ -178,6 +179,8 @@ fun MainShell(
                         onConsumeCharacterContext = onConsumeCharacterContext,
                         onOpenAiSettings = onOpenAiSettings,
                         onOpenCharacterDetail = { id -> onOpenCharacter(id, 0) },
+                        onOpenWeaponDetail = onOpenWeapon,
+                        onOpenPinnedToolFullScreen = onOpenPinnedTool,
                         genUiActionDispatcherFactory = { onSendFollowUp ->
                             container.createGenUiActionDispatcher(
                                 onOpenCharacterDetail = { id -> onOpenCharacter(id, 0) },

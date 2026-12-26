@@ -45,6 +45,7 @@ class AssistantViewModel(
 
     private var streamJob: Job? = null
     private var streamFlushJob: Job? = null
+    private var historySearchJob: Job? = null
     private var streamToken: Int = 0
     private val streamTextBuffer = StringBuilder()
     private val streamReasoningBuffer = StringBuilder()
@@ -221,7 +222,8 @@ class AssistantViewModel(
 
             AssistantAction.Send -> {
                 val state = _uiState.value
-                sendMessage(state.input, state.selectedContextChips)
+                val editId = state.editingMessageId
+                sendMessage(state.input, state.selectedContextChips, truncateFromMessageId = editId)
             }
 
             AssistantAction.Stop -> stopStreaming()
@@ -262,26 +264,44 @@ class AssistantViewModel(
 
             is AssistantAction.SelectSession -> selectSession(action.sessionId)
 
-            is AssistantAction.RenameSession -> _uiState.update { state ->
+            is AssistantAction.RenameSession -> {
                 val trimmed = action.newTitle.trim()
-                if (trimmed.isEmpty()) state else state.copy(
-                    sessions = state.sessions.map {
-                        if (it.id == action.sessionId) it.copy(title = trimmed.take(40)) else it
-                    },
-                )
-            }
-
-            is AssistantAction.UpdateHistorySearch -> _uiState.update { state ->
-                val trimmed = action.query.trim()
-                val localFiltered = if (trimmed.isEmpty()) {
-                    null
-                } else {
-                    state.sessions.filter {
-                        it.title.contains(trimmed, ignoreCase = true) ||
-                            it.lastMessagePreview.contains(trimmed, ignoreCase = true)
+                if (trimmed.isNotEmpty()) {
+                    viewModelScope.launch {
+                        runCatching { aiChatRepository.renameSession(action.sessionId, trimmed) }
+                            .onFailure { err ->
+                                _uiState.update { it.copy(errorMessage = err.message ?: "重命名会话失败") }
+                            }
                     }
                 }
-                state.copy(historySearchQuery = action.query, historySearchResults = localFiltered)
+            }
+
+            is AssistantAction.UpdateHistorySearch -> {
+                historySearchJob?.cancel()
+                val trimmed = action.query.trim()
+                _uiState.update { it.copy(historySearchQuery = action.query) }
+                if (trimmed.isEmpty()) {
+                    _uiState.update { it.copy(historySearchResults = null) }
+                } else {
+                    historySearchJob = viewModelScope.launch {
+                        delay(150L)
+                        val results = runCatching {
+                            aiChatRepository.searchSessions(trimmed)
+                        }.getOrElse {
+                            _uiState.value.sessions.filter {
+                                it.title.contains(trimmed, ignoreCase = true) ||
+                                    it.lastMessagePreview.contains(trimmed, ignoreCase = true)
+                            }
+                        }
+                        _uiState.update { state ->
+                            if (state.historySearchQuery.trim() == trimmed) {
+                                state.copy(historySearchResults = results)
+                            } else {
+                                state
+                            }
+                        }
+                    }
+                }
             }
 
             is AssistantAction.DeleteSession -> deleteSession(action.sessionId)
@@ -303,20 +323,27 @@ class AssistantViewModel(
             }
 
             is AssistantAction.DeleteMessage -> {
-                // Wired to AiChatRepository.deleteMessage upon Wave 4A merge.
-                _uiState.update { state ->
-                    state.copy(
-                        messages = state.messages.filterNot { it.id == action.messageId },
-                        editingMessageId = if (state.editingMessageId == action.messageId) null else state.editingMessageId,
-                    )
+                if (_uiState.value.isStreaming) return
+                viewModelScope.launch {
+                    runCatching { aiChatRepository.deleteMessage(action.messageId) }
+                        .onSuccess {
+                            _uiState.update { state ->
+                                state.copy(
+                                    editingMessageId = if (state.editingMessageId == action.messageId) {
+                                        null
+                                    } else {
+                                        state.editingMessageId
+                                    },
+                                )
+                            }
+                        }
+                        .onFailure { err ->
+                            _uiState.update { it.copy(errorMessage = err.message ?: "删除消息失败") }
+                        }
                 }
             }
 
-            AssistantAction.ContinueLastResponse -> {
-                if (!_uiState.value.isStreaming) {
-                    sendMessage("请紧接上文未完成的部分继续输出，不要重复已输出的内容。", emptyList())
-                }
-            }
+            AssistantAction.ContinueLastResponse -> continueLastResponse()
 
             AssistantAction.OpenContextPickerSheet -> _uiState.update { it.copy(showContextPickerSheet = true) }
             AssistantAction.DismissContextPickerSheet -> _uiState.update { it.copy(showContextPickerSheet = false) }
@@ -545,6 +572,7 @@ class AssistantViewModel(
         text: String,
         chips: List<AiContextChip>,
         reuseExistingUserMessage: Boolean = false,
+        truncateFromMessageId: String? = null,
     ) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || _uiState.value.isStreaming) return
@@ -571,6 +599,8 @@ class AssistantViewModel(
         _uiState.update { state ->
             state.copy(
                 input = "",
+                editingMessageId = null,
+                lastFinishReason = null,
                 isStreaming = true,
                 streamingText = "",
                 streamingReasoning = "",
@@ -587,6 +617,9 @@ class AssistantViewModel(
         streamJob = viewModelScope.launch {
             try {
                 val sessionId = ensureSession()
+                if (!truncateFromMessageId.isNullOrBlank()) {
+                    aiChatRepository.truncateSessionFrom(sessionId, truncateFromMessageId)
+                }
                 aiChatRepository.sendMessageStreaming(
                     sessionId = sessionId,
                     userText = trimmed,
@@ -619,6 +652,78 @@ class AssistantViewModel(
                     streamingSurfaceOrder.clear()
                     _uiState.update { state ->
                         state.copy(
+                            isStreaming = false,
+                            streamingText = "",
+                            streamingReasoning = "",
+                            streamingTraces = emptyList(),
+                            streamingSurfaces = emptyList(),
+                            streamingCompletionTokens = 0,
+                            streamingTokensPerSecond = null,
+                        )
+                    }
+                    streamJob = null
+                }
+            }
+        }
+    }
+
+    private fun continueLastResponse() {
+        val state = _uiState.value
+        val sessionId = state.currentSessionId ?: return
+        if (state.isStreaming || state.activeConfig == null) return
+
+        val token = ++streamToken
+        streamFlushJob?.cancel()
+        streamFlushJob = null
+        streamTextBuffer.setLength(0)
+        streamReasoningBuffer.setLength(0)
+        streamBufferDirty = false
+        lastStreamFlushMs = 0L
+        streamingSurfaceLifecycle.releaseAll()
+        streamingSurfaceOrder.clear()
+        _uiState.update { current ->
+            current.copy(
+                lastFinishReason = null,
+                isStreaming = true,
+                streamingText = "",
+                streamingReasoning = "",
+                streamingTraces = emptyList(),
+                streamingSurfaces = emptyList(),
+                streamingCompletionTokens = 0,
+                streamingTokensPerSecond = null,
+                errorMessage = null,
+            )
+        }
+        val snapshotOptions = state.generationOptions
+        streamJob = viewModelScope.launch {
+            try {
+                aiChatRepository.continueLastResponse(
+                    sessionId = sessionId,
+                    generationOptions = snapshotOptions,
+                ).collect { event ->
+                    if (streamToken == token) {
+                        handleStreamEvent(event)
+                    }
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Throwable) {
+                if (streamToken == token) {
+                    _uiState.update { current ->
+                        current.copy(errorMessage = error.message ?: "续写失败，请重试")
+                    }
+                }
+            } finally {
+                if (streamToken == token) {
+                    streamFlushJob?.cancel()
+                    streamFlushJob = null
+                    streamTextBuffer.setLength(0)
+                    streamReasoningBuffer.setLength(0)
+                    streamBufferDirty = false
+                    streamingSurfaceLifecycle.releaseAll()
+                    streamingSurfaceOrder.clear()
+                    _uiState.update { current ->
+                        current.copy(
                             isStreaming = false,
                             streamingText = "",
                             streamingReasoning = "",
@@ -748,6 +853,7 @@ class AssistantViewModel(
                 _uiState.update { state ->
                     state.copy(
                         isStreaming = false,
+                        lastFinishReason = event.finishReason,
                         streamingText = "",
                         streamingReasoning = "",
                         streamingTraces = emptyList(),
