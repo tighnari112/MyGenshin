@@ -5,6 +5,7 @@ import com.mygenshin.core.model.AiDiscoveredModel
 import com.mygenshin.core.model.AiModelMetadataCatalog
 import com.mygenshin.core.model.AiProviderConfig
 import com.mygenshin.core.model.AiProviderPreset
+import com.mygenshin.core.model.AiUrlOrigin
 
 @Immutable
 data class AiProviderForm(
@@ -13,6 +14,7 @@ data class AiProviderForm(
     val baseUrl: String = "",
     val model: String = "",
     val apiKey: String = "",
+    val originChanged: Boolean = false,
     val showApiKey: Boolean = false,
     val temperature: Float = 0.7f,
     val contextLengthInput: String = "",
@@ -31,9 +33,16 @@ data class AiProviderForm(
         get() = maxOutputTokensInput.trim().toIntOrNull()?.takeIf { it > 0 }
 }
 
-/** 点击预设芯片时一键填充名称、Base URL、默认 Model 及对应的模型参数，保留已输入的 Key 与提示词。 */
+internal fun AiProviderForm.updateEndpoint(next: AiProviderForm): AiProviderForm {
+    if (baseUrl == next.baseUrl) return next
+    val origin = AiUrlOrigin.parse(baseUrl)
+    if (origin != null && origin == AiUrlOrigin.parse(next.baseUrl)) return next
+    return next.copy(apiKey = "", showApiKey = false, originChanged = true)
+}
+
+/** 仅同源预设可沿用已输入的 Key。 */
 fun AiProviderForm.applyPreset(preset: AiProviderPreset): AiProviderForm {
-    val base = copy(
+    val presetForm = copy(
         name = preset.displayName,
         preset = preset,
         baseUrl = preset.defaultBaseUrl,
@@ -42,6 +51,7 @@ fun AiProviderForm.applyPreset(preset: AiProviderPreset): AiProviderForm {
         paramsAutoDetected = false,
         paramsFromServer = false,
     )
+    val base = if (baseUrl.isEmpty()) presetForm else updateEndpoint(presetForm)
     val profile = preset.defaultModel
         .takeIf { it.isNotBlank() }
         ?.let { AiModelMetadataCatalog.resolveProfile(it) }
@@ -86,9 +96,7 @@ fun validateAiProviderForm(
     if (form.name.isBlank()) return "请填写配置名称"
     if (form.baseUrl.isBlank()) return "请填写 Base URL"
     val baseUrl = form.baseUrl.trim()
-    if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
-        return "Base URL 需以 http:// 或 https:// 开头"
-    }
+    val origin = AiUrlOrigin.parse(baseUrl) ?: return AiUrlOrigin.INVALID_URL
     if (form.model.isBlank()) return "请填写或获取 Model 名称"
     if (form.contextLengthInput.isNotBlank() && form.parsedContextLength == null) {
         return "上下文窗口需为正整数"
@@ -96,9 +104,9 @@ fun validateAiProviderForm(
     if (form.maxOutputTokensInput.isNotBlank() && form.parsedMaxOutputTokens == null) {
         return "最大输出 Token 需为正整数"
     }
-    val keyReady = form.apiKey.isNotBlank() || (isEditing && hasExistingApiKey)
-    val localEndpoint = AiModelMetadataCatalog.isLocalEndpoint(baseUrl)
-    if (!localEndpoint && !keyReady) {
+    val keyReady = form.apiKey.isNotBlank() || (isEditing && hasExistingApiKey && !form.originChanged)
+    if (!origin.isLocal && !keyReady) {
+        if (form.originChanged) return "服务商地址已变更，请重新输入新地址的 API Key"
         return if (isEditing) {
             "请填写新的 API Key（当前配置尚未保存 Key）"
         } else {

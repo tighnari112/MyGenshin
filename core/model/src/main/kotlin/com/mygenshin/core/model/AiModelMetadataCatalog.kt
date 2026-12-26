@@ -59,20 +59,7 @@ object AiModelMetadataCatalog {
     }
 
     /** Returns true for loopback / LAN endpoints where an API key is commonly optional. */
-    fun isLocalEndpoint(baseUrl: String): Boolean {
-        val lower = baseUrl.trim().lowercase(Locale.ROOT)
-        val host = lower
-            .removePrefix("http://")
-            .removePrefix("https://")
-            .substringBefore('/')
-            .substringBefore(':')
-        return host == "localhost" ||
-            host == "127.0.0.1" ||
-            host == "0.0.0.0" ||
-            host.startsWith("192.168.") ||
-            host.startsWith("10.") ||
-            host.endsWith(".local")
-    }
+    fun isLocalEndpoint(baseUrl: String): Boolean = AiUrlOrigin.parse(baseUrl)?.isLocal == true
 
     /**
      * Returns true when the model belongs to the strict OpenAI reasoning family (`o1`/`o3`/`o4`/`gpt-5`)

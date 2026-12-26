@@ -4,9 +4,11 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.mygenshin.core.model.AiUrlOrigin
 import com.mygenshin.core.model.MiyousheCredentials
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.security.KeyStore
@@ -15,11 +17,18 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+interface AiKeyStore {
+    fun bindAiConfigLookup(lookup: suspend (String) -> String?)
+    suspend fun saveAiApiKey(configId: String, apiKey: String, origin: AiUrlOrigin)
+    suspend fun loadAiApiKey(configId: String, baseUrl: String? = null): String?
+    suspend fun deleteAiApiKey(configId: String)
+}
+
 /**
  * Encrypts Miyoushe credentials locally using Android Keystore AES-256-GCM.
  * No plaintext Cookie / SToken / LToken is ever written to disk.
  */
-class SecureCredentialStore(context: Context) {
+class SecureCredentialStore(context: Context) : AiKeyStore {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
@@ -44,24 +53,73 @@ class SecureCredentialStore(context: Context) {
         prefs.edit().remove(keyFor(accountId)).apply()
     }
 
-    suspend fun saveAiApiKey(configId: String, apiKey: String) = withContext(Dispatchers.IO) {
+    @Serializable
+    private data class BoundKey(val configId: String, val origin: String, val key: String)
+
+    // The old chat caller only knows the config ID. Require a persisted URL even for that caller.
+    @Volatile
+    private var persistedUrl: suspend (String) -> String? = { null }
+
+    // A caller holding only an ID could still have the URL from before a concurrent edit.
+    // Once rebound, require the caller's URL snapshot for the rest of this process.
+    private val reboundIds = mutableSetOf<String>()
+
+    override fun bindAiConfigLookup(lookup: suspend (String) -> String?) {
+        persistedUrl = lookup
+    }
+
+    override suspend fun saveAiApiKey(configId: String, apiKey: String, origin: AiUrlOrigin) =
+        withContext(Dispatchers.IO) {
+            val previous = persistedUrl(configId)
+            synchronized(prefs) {
+                if (previous != null && AiUrlOrigin.parse(previous) != origin) reboundIds += configId
+                writeKey(configId, apiKey, origin)
+            }
+        }
+
+    private fun writeKey(configId: String, apiKey: String, origin: AiUrlOrigin) {
+        val edit = prefs.edit().remove(aiKeyFor(configId))
         if (apiKey.isBlank()) {
-            prefs.edit().remove(aiKeyFor(configId)).apply()
+            edit.remove(boundKeyFor(configId))
         } else {
-            val encrypted = encrypt(apiKey.toByteArray(Charsets.UTF_8))
-            prefs.edit().putString(aiKeyFor(configId), encrypted).apply()
+            val payload = json.encodeToString(BoundKey(configId, origin.toString(), apiKey))
+            edit.putString(boundKeyFor(configId), encrypt(payload.toByteArray()))
+        }
+        check(edit.commit()) { "无法保存 API Key" }
+    }
+
+    override suspend fun loadAiApiKey(configId: String, baseUrl: String?): String? {
+        val origin = persistedUrl(configId)?.let(AiUrlOrigin::parse) ?: return null
+        if (baseUrl != null && AiUrlOrigin.parse(baseUrl) != origin) return null
+        return withContext(Dispatchers.IO) {
+            synchronized(prefs) {
+                if (baseUrl == null && configId in reboundIds) return@synchronized null
+                val bound = prefs.getString(boundKeyFor(configId), null)
+                if (bound != null) {
+                    val record = runCatching {
+                        json.decodeFromString<BoundKey>(decrypt(bound).decodeToString())
+                    }.getOrNull()
+                    return@synchronized record?.takeIf {
+                        it.configId == configId && it.origin == origin.toString()
+                    }?.key
+                }
+                // A legacy key may only be migrated to the URL already in Room.
+                val old = prefs.getString(aiKeyFor(configId), null) ?: return@synchronized null
+                val key = runCatching { decrypt(old).decodeToString() }.getOrNull() ?: return@synchronized null
+                writeKey(configId, key, origin)
+                key
+            }
         }
     }
 
-    suspend fun loadAiApiKey(configId: String): String? = withContext(Dispatchers.IO) {
-        val encoded = prefs.getString(aiKeyFor(configId), null) ?: return@withContext null
-        runCatching { decrypt(encoded).toString(Charsets.UTF_8) }.getOrNull()
+    override suspend fun deleteAiApiKey(configId: String) = withContext(Dispatchers.IO) {
+        synchronized(prefs) {
+            reboundIds += configId
+            check(prefs.edit().remove(aiKeyFor(configId)).remove(boundKeyFor(configId)).commit())
+        }
     }
 
-    suspend fun deleteAiApiKey(configId: String) = withContext(Dispatchers.IO) {
-        prefs.edit().remove(aiKeyFor(configId)).apply()
-    }
-
+    private fun boundKeyFor(configId: String): String = "ai_bound_key_$configId"
     private fun keyFor(accountId: String): String = "cred_$accountId"
     private fun aiKeyFor(configId: String): String = "ai_key_$configId"
 
