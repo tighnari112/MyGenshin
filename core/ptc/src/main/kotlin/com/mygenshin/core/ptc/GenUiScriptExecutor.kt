@@ -2,12 +2,17 @@ package com.mygenshin.core.ptc
 
 import com.mygenshin.core.model.GenUiBudgetConfig
 import com.mygenshin.core.model.GenUiReactiveLogic
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 data class UiSessionInitResult(
     val ok: Boolean,
     val durationMs: Long = 0L,
     val timedOut: Boolean = false,
     val error: String? = null,
+    val generation: Long = 0L,
 )
 
 data class UiScriptEvalResult(
@@ -50,6 +55,11 @@ interface GenUiScriptExecutor {
         budget: GenUiBudgetConfig = GenUiBudgetConfig.DEFAULT,
     ): UiScriptEvalResult
 
+    /** Call directly from disposal with the generation returned by this mount's ensureSession. */
+    fun closeSession(surfaceId: String, generation: Long): Job =
+        CoroutineScope(Dispatchers.Default).launch { destroySession(surfaceId) }
+
+    /** Unconditional administrative removal. Use closeSession for page lifecycle cleanup. */
     suspend fun destroySession(surfaceId: String)
 
     suspend fun releaseAll()

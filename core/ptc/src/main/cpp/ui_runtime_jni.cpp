@@ -1,15 +1,11 @@
-#include <jni.h>
-#include <chrono>
-#include <cstdint>
+#include "jni_support.h"
+#include <algorithm>
 #include <cstring>
+#include <memory>
 #include <mutex>
-#include <string>
-
-extern "C" {
-#include "quickjs.h"
-}
 
 namespace {
+using namespace ptc;
 
 /**
  * Isolated zero-privilege QuickJS-NG session for L2 Generative UI reactive computation.
@@ -26,6 +22,7 @@ struct UiJsSession {
     std::mutex mutex;
     std::chrono::steady_clock::time_point deadline;
     bool timedOut = false;
+    unsigned calls = 0;
 
     ~UiJsSession() {
         if (ctx) {
@@ -49,44 +46,10 @@ int ui_interrupt_handler(JSContext* /*ctx*/, void* opaque) {
     return 0;
 }
 
-std::string ui_json_escape(const std::string& input) {
-    std::string out;
-    out.reserve(input.size() + 16);
-    for (unsigned char c : input) {
-        switch (c) {
-            case '\"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\b': out += "\\b"; break;
-            case '\f': out += "\\f"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (c < 0x20) {
-                    char buf[8];
-                    snprintf(buf, sizeof(buf), "\\u%04x", c);
-                    out += buf;
-                } else {
-                    out.push_back(static_cast<char>(c));
-                }
-        }
-    }
-    return out;
-}
-
-std::string ui_format_exception(JSContext* ctx) {
-    JSValue exc = JS_GetException(ctx);
-    const char* msg = JS_ToCString(ctx, exc);
-    std::string message = msg ? msg : "UI JavaScript error";
-    if (msg) JS_FreeCString(ctx, msg);
-    JS_FreeValue(ctx, exc);
-    return message;
-}
-
 std::string ui_error_envelope(const std::string& err, bool timedOut, long long durationMs) {
     return "{\"ok\":false,\"timedOut\":" + std::string(timedOut ? "true" : "false") +
            ",\"durationMs\":" + std::to_string(durationMs) +
-           ",\"error\":\"" + ui_json_escape(err) + "\"}";
+           ",\"error\":\"" + json_escape(err) + "\"}";
 }
 
 constexpr const char* kUiPureBootstrap = R"JS(
@@ -102,236 +65,124 @@ constexpr const char* kUiPureBootstrap = R"JS(
   globalThis.__ui_handlers = Object.create(null);
 )JS";
 
+long long elapsed(Clock::time_point start) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count();
+}
+
+Clock::time_point deadline(Clock::time_point start, jlong ms) {
+    return start + std::chrono::milliseconds(std::min<jlong>(ms, INT64_MAX / 4000000));
+}
+
+bool invoke(JSContext* ctx, const std::string& name, const std::string& state,
+            const std::string& payload, std::string& json, std::string& error) {
+    auto fail = [&](const char* stage) {
+        error = std::string(stage) + ": " + exceptionMessage(ctx);
+        return false;
+    };
+    Value global(ctx, JS_GetGlobalObject(ctx));
+    if (JS_IsException(global.value)) return fail("Global lookup failed");
+    Value handlers(ctx, JS_GetPropertyStr(ctx, global.value, "__ui_handlers"));
+    if (JS_IsException(handlers.value)) return fail("Handler lookup failed");
+    Value handler(ctx, JS_IsObject(handlers.value)
+        ? JS_GetPropertyStr(ctx, handlers.value, name.c_str()) : JS_UNDEFINED);
+    if (JS_IsException(handler.value)) return fail("Handler lookup failed");
+    Value fn(ctx, JS_IsFunction(ctx, handler.value) ? JS_DupValue(ctx, handler.value)
+        : JS_GetPropertyStr(ctx, global.value, name.c_str()));
+    if (JS_IsException(fn.value)) return fail("Function lookup failed");
+    if (!JS_IsFunction(ctx, fn.value)) {
+        error = "UI 函数不存在: " + name;
+        return false;
+    }
+
+    Value stateArg(ctx, JS_ParseJSON(ctx, state.c_str(), state.size(), "<state>"));
+    if (JS_IsException(stateArg.value)) return fail("State JSON parse error");
+    Value payloadArg(ctx, JS_ParseJSON(ctx, payload.c_str(), payload.size(), "<payload>"));
+    if (JS_IsException(payloadArg.value)) return fail("Payload JSON parse error");
+    JSValue argv[] = {stateArg.value, payloadArg.value};
+    Value result(ctx, JS_Call(ctx, fn.value, JS_UNDEFINED, 2, argv));
+    if (JS_IsException(result.value)) return fail("UI function failed");
+    if (!stringify(ctx, result.value, json, error)) {
+        error = "UI JSON serialization failed: " + error;
+        return false;
+    }
+    return true;
+}
 } // namespace
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_mygenshin_core_ptc_QuickJsUiNative_nativeCreateSession(
-    JNIEnv* env,
-    jobject /*thiz*/,
-    jstring jScript,
-    jlong initTimeoutMs,
-    jlong memoryLimitBytes,
-    jlong stackLimitBytes
+    JNIEnv* env, jobject, jstring jScript, jlong initTimeoutMs,
+    jlong memoryLimitBytes, jlong stackLimitBytes
 ) {
-    auto startTime = std::chrono::steady_clock::now();
-    const char* scriptChars = env->GetStringUTFChars(jScript, nullptr);
-    std::string userScript(scriptChars ? scriptChars : "");
-    if (scriptChars) env->ReleaseStringUTFChars(jScript, scriptChars);
-
-    auto* session = new (std::nothrow) UiJsSession();
-    if (!session) {
-        return env->NewStringUTF(ui_error_envelope("Failed to allocate UI session", false, 0).c_str());
-    }
-
+    const auto start = Clock::now();
+    auto fail = [&](const std::string& error, bool timedOut = false) {
+        return javaString(env, ui_error_envelope(error, timedOut, elapsed(start)));
+    };
+    std::string script;
+    if (!readString(env, jScript, script)) return fail("Missing UI script");
+    std::unique_ptr<UiJsSession> session(new (std::nothrow) UiJsSession());
+    if (!session) return fail("Failed to allocate UI session");
     session->rt = JS_NewRuntime();
-    if (!session->rt) {
-        delete session;
-        return env->NewStringUTF(ui_error_envelope("Failed to allocate UI QuickJS runtime", false, 0).c_str());
+    if (!session->rt) return fail("Failed to allocate UI QuickJS runtime");
+    JS_SetMemoryLimit(session->rt, memoryLimitBytes > 0 ? memoryLimitBytes : 6 * 1024 * 1024);
+    JS_SetMaxStackSize(session->rt, stackLimitBytes > 0 ? stackLimitBytes : 256 * 1024);
+    session->deadline = deadline(start, initTimeoutMs > 0 ? initTimeoutMs : 120);
+    JS_SetInterruptHandler(session->rt, ui_interrupt_handler, session.get());
+    JSContext* ctx = session->ctx = JS_NewContext(session->rt);
+    if (!ctx) return fail("Failed to allocate UI QuickJS context");
+
+    Value bootstrap(ctx, JS_Eval(ctx, kUiPureBootstrap, std::strlen(kUiPureBootstrap),
+                                 "<ui-bootstrap>", JS_EVAL_TYPE_GLOBAL));
+    if (JS_IsException(bootstrap.value)) return fail("UI bootstrap error: " + exceptionMessage(ctx), session->timedOut);
+    Value eval(ctx, JS_Eval(ctx, script.c_str(), script.size(), "<ui-logic>", JS_EVAL_TYPE_GLOBAL));
+    if (session->timedOut || Clock::now() >= session->deadline) {
+        clearException(ctx);
+        return fail("UI 脚本初始化超时", true);
     }
+    if (JS_IsException(eval.value)) return fail(exceptionMessage(ctx));
 
-    size_t memCap = memoryLimitBytes > 0 ? static_cast<size_t>(memoryLimitBytes) : static_cast<size_t>(6 * 1024 * 1024);
-    size_t stackCap = stackLimitBytes > 0 ? static_cast<size_t>(stackLimitBytes) : static_cast<size_t>(256 * 1024);
-    JS_SetMemoryLimit(session->rt, memCap);
-    JS_SetMaxStackSize(session->rt, stackCap);
-    JS_SetInterruptHandler(session->rt, ui_interrupt_handler, session);
-
-    session->ctx = JS_NewContext(session->rt);
-    if (!session->ctx) {
-        delete session;
-        return env->NewStringUTF(ui_error_envelope("Failed to allocate UI QuickJS context", false, 0).c_str());
-    }
-
-    long long timeout = initTimeoutMs > 0 ? static_cast<long long>(initTimeoutMs) : 120LL;
-    session->timedOut = false;
-    session->deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
-
-    // 1. Evaluate pure zero-privilege bootstrap
-    JSValue bootVal = JS_Eval(
-        session->ctx,
-        kUiPureBootstrap,
-        std::strlen(kUiPureBootstrap),
-        "<ui-bootstrap>",
-        JS_EVAL_TYPE_GLOBAL
-    );
-    if (JS_IsException(bootVal)) {
-        std::string err = ui_format_exception(session->ctx);
-        JS_FreeValue(session->ctx, bootVal);
-        delete session;
-        auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - startTime
-        ).count();
-        return env->NewStringUTF(ui_error_envelope("UI bootstrap error: " + err, false, dur).c_str());
-    }
-    JS_FreeValue(session->ctx, bootVal);
-
-    // 2. Evaluate surface logic script (defines compute(state) and/or __ui_handlers)
-    JSValue evalVal = JS_Eval(
-        session->ctx,
-        userScript.c_str(),
-        userScript.size(),
-        "<ui-logic>",
-        JS_EVAL_TYPE_GLOBAL
-    );
-    auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - startTime
-    ).count();
-
-    if (JS_IsException(evalVal)) {
-        bool timedOut = session->timedOut;
-        std::string err = timedOut ? "UI 脚本初始化超时" : ui_format_exception(session->ctx);
-        JS_FreeValue(session->ctx, evalVal);
-        delete session;
-        return env->NewStringUTF(ui_error_envelope(err, timedOut, dur).c_str());
-    }
-    JS_FreeValue(session->ctx, evalVal);
-
-    auto handle = reinterpret_cast<jlong>(session);
-    std::string ok = "{\"ok\":true,\"handle\":" + std::to_string(handle) +
-                     ",\"durationMs\":" + std::to_string(dur) + "}";
-    return env->NewStringUTF(ok.c_str());
+    auto handle = reinterpret_cast<jlong>(session.get());
+    auto result = javaString(env, "{\"ok\":true,\"handle\":" + std::to_string(handle) +
+                                  ",\"durationMs\":" + std::to_string(elapsed(start)) + "}");
+    if (result) session.release(); // ownership transfers only once the JVM can receive the handle
+    return result;
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_mygenshin_core_ptc_QuickJsUiNative_nativeCallFunction(
-    JNIEnv* env,
-    jobject /*thiz*/,
-    jlong handle,
-    jstring jFnName,
-    jstring jStateJson,
-    jstring jPayloadJson,
-    jlong timeoutMs
+    JNIEnv* env, jobject, jlong handle, jstring jFnName, jstring jStateJson,
+    jstring jPayloadJson, jlong timeoutMs
 ) {
-    auto startTime = std::chrono::steady_clock::now();
-    if (handle == 0) {
-        return env->NewStringUTF(ui_error_envelope("Invalid UI session handle", false, 0).c_str());
-    }
+    const auto start = Clock::now();
+    auto fail = [&](const std::string& error, bool timedOut = false) {
+        return javaString(env, ui_error_envelope(error, timedOut, elapsed(start)));
+    };
+    if (!handle) return fail("Invalid UI session handle");
     auto* session = reinterpret_cast<UiJsSession*>(handle);
-
-    const char* fnChars = env->GetStringUTFChars(jFnName, nullptr);
-    const char* stateChars = env->GetStringUTFChars(jStateJson, nullptr);
-    const char* payloadChars = env->GetStringUTFChars(jPayloadJson, nullptr);
-    std::string fnName(fnChars ? fnChars : "compute");
-    std::string stateJson(stateChars ? stateChars : "{}");
-    std::string payloadJson(payloadChars ? payloadChars : "{}");
-    if (fnChars) env->ReleaseStringUTFChars(jFnName, fnChars);
-    if (stateChars) env->ReleaseStringUTFChars(jStateJson, stateChars);
-    if (payloadChars) env->ReleaseStringUTFChars(jPayloadJson, payloadChars);
-
+    std::string name, state, payload;
+    if (!readString(env, jFnName, name) || name.find('\0') != std::string::npos ||
+        !readString(env, jStateJson, state) || !readString(env, jPayloadJson, payload)) {
+        return fail("Invalid UI function input");
+    }
     std::lock_guard<std::mutex> lock(session->mutex);
-    if (!session->ctx || !session->rt) {
-        return env->NewStringUTF(ui_error_envelope("UI session already destroyed", false, 0).c_str());
-    }
-
-    long long timeout = timeoutMs > 0 ? static_cast<long long>(timeoutMs) : 60LL;
+    if (!session->ctx || !session->rt) return fail("UI session already destroyed");
     session->timedOut = false;
-    session->deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
+    session->deadline = deadline(start, timeoutMs > 0 ? timeoutMs : 60);
 
-    JSContext* ctx = session->ctx;
-    JSValue globalObj = JS_GetGlobalObject(ctx);
-
-    // Look up function in __ui_handlers[fnName] first, then globalThis[fnName]
-    JSValue fnVal = JS_UNDEFINED;
-    JSValue handlersObj = JS_GetPropertyStr(ctx, globalObj, "__ui_handlers");
-    if (JS_IsObject(handlersObj)) {
-        fnVal = JS_GetPropertyStr(ctx, handlersObj, fnName.c_str());
-    }
-    JS_FreeValue(ctx, handlersObj);
-    if (!JS_IsFunction(ctx, fnVal)) {
-        JS_FreeValue(ctx, fnVal);
-        fnVal = JS_GetPropertyStr(ctx, globalObj, fnName.c_str());
-    }
-
-    if (!JS_IsFunction(ctx, fnVal)) {
-        JS_FreeValue(ctx, fnVal);
-        JS_FreeValue(ctx, globalObj);
-        auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - startTime
-        ).count();
-        return env->NewStringUTF(ui_error_envelope("UI 函数不存在: " + fnName, false, dur).c_str());
-    }
-
-    JSValue stateArg = JS_ParseJSON(ctx, stateJson.c_str(), stateJson.size(), "<state>");
-    if (JS_IsException(stateArg)) {
-        std::string err = ui_format_exception(ctx);
-        JS_FreeValue(ctx, stateArg);
-        JS_FreeValue(ctx, fnVal);
-        JS_FreeValue(ctx, globalObj);
-        auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - startTime
-        ).count();
-        return env->NewStringUTF(ui_error_envelope("State JSON parse error: " + err, false, dur).c_str());
-    }
-
-    JSValue payloadArg = JS_ParseJSON(ctx, payloadJson.c_str(), payloadJson.size(), "<payload>");
-    if (JS_IsException(payloadArg)) {
-        JS_FreeValue(ctx, payloadArg);
-        JSValue ignored = JS_GetException(ctx);
-        JS_FreeValue(ctx, ignored);
-        payloadArg = JS_NewObject(ctx);
-    }
-
-    JSValue argv[2] = { stateArg, payloadArg };
-    JSValue resVal = JS_Call(ctx, fnVal, JS_UNDEFINED, 2, argv);
-
-    JS_FreeValue(ctx, stateArg);
-    JS_FreeValue(ctx, payloadArg);
-    JS_FreeValue(ctx, fnVal);
-    JS_FreeValue(ctx, globalObj);
-
-    auto dur = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - startTime
-    ).count();
-
-    if (JS_IsException(resVal)) {
-        bool timedOut = session->timedOut;
-        std::string err = timedOut ? "UI 计算超时（已触发 60ms 安全中断）" : ui_format_exception(ctx);
-        JS_FreeValue(ctx, resVal);
-        return env->NewStringUTF(ui_error_envelope(err, timedOut, dur).c_str());
-    }
-
-    std::string outJson = "null";
-    if (!JS_IsUndefined(resVal) && !JS_IsNull(resVal)) {
-        JSValue strVal = JS_JSONStringify(ctx, resVal, JS_UNDEFINED, JS_UNDEFINED);
-        if (!JS_IsException(strVal) && !JS_IsUndefined(strVal)) {
-            const char* raw = JS_ToCString(ctx, strVal);
-            if (raw) {
-                outJson = raw;
-                JS_FreeCString(ctx, raw);
-            }
-        } else if (JS_HasException(ctx)) {
-            JSValue ignored = JS_GetException(ctx);
-            JS_FreeValue(ctx, ignored);
-        }
-        JS_FreeValue(ctx, strVal);
-    }
-    JS_FreeValue(ctx, resVal);
-
-    // Run lightweight GC if heap pressure rises
-    JS_RunGC(session->rt);
-
-    std::string envelope = "{\"ok\":true,\"durationMs\":" + std::to_string(dur) +
-                           ",\"value\":" + outJson + "}";
-    return env->NewStringUTF(envelope.c_str());
+    std::string json, error;
+    bool ok = invoke(session->ctx, name, state, payload, json, error);
+    clearException(session->ctx);
+    // QuickJS already collects under allocation pressure. Periodically reclaim cycles when idle
+    // objects have been released, including those from failed ticks.
+    if (++session->calls % 32 == 0) JS_RunGC(session->rt);
+    if (session->timedOut || Clock::now() >= session->deadline) return fail("UI 计算或序列化超时", true);
+    if (!ok) return fail(error);
+    return javaString(env, "{\"ok\":true,\"durationMs\":" + std::to_string(elapsed(start)) +
+                           ",\"value\":" + json + "}");
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_mygenshin_core_ptc_QuickJsUiNative_nativeDestroySession(
-    JNIEnv* /*env*/,
-    jobject /*thiz*/,
-    jlong handle
-) {
-    if (handle == 0) return;
-    auto* session = reinterpret_cast<UiJsSession*>(handle);
-    {
-        std::lock_guard<std::mutex> lock(session->mutex);
-        if (session->ctx) {
-            JS_FreeContext(session->ctx);
-            session->ctx = nullptr;
-        }
-        if (session->rt) {
-            JS_FreeRuntime(session->rt);
-            session->rt = nullptr;
-        }
-    }
-    delete session;
+Java_com_mygenshin_core_ptc_QuickJsUiNative_nativeDestroySession(JNIEnv*, jobject, jlong handle) {
+    // All operations, including destruction, run on the same Kotlin worker thread.
+    delete reinterpret_cast<UiJsSession*>(handle);
 }
