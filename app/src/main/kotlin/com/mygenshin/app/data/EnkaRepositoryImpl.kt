@@ -10,7 +10,6 @@ import com.mygenshin.core.model.WikiCharacterDetail
 import com.mygenshin.core.network.EnkaApiClient
 import com.mygenshin.core.network.YattaApiClient
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 
@@ -39,19 +38,18 @@ class EnkaRepositoryImpl(
                 }
             }
 
-            val wikiChars = wikiDao.observeCharacters().first()
+            val wikiChars = wikiDao.getCharacterSummaries()
                 .map { it.toDomain() }
                 .associateBy { it.id }
-            val wikiWeapons = wikiDao.observeWeapons().first()
+            val wikiWeapons = wikiDao.getWeaponSummaries()
                 .map { it.toDomain() }
                 .associateBy { it.id }
-            val wikiArtifacts = wikiDao.observeArtifacts().first()
+            val wikiArtifacts = wikiDao.getArtifactSummaries()
                 .map { it.toDomain() }
                 .associateBy { it.id }
             val skillOrderByAvatarKey = wikiDao.getCachedCharacterDetails()
                 .mapNotNull { row ->
-                    val raw = row.detailJson ?: return@mapNotNull null
-                    val detail = runCatching { json.decodeFromString<WikiCharacterDetail>(raw) }.getOrNull()
+                    val detail = runCatching { json.decodeFromString<WikiCharacterDetail>(row.detailJson) }.getOrNull()
                         ?: return@mapNotNull null
                     val combatSkillIds = detail.talents
                         .filter { it.levels.isNotEmpty() && it.skillId > 0 }

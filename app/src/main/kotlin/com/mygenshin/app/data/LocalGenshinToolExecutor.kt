@@ -12,7 +12,6 @@ import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.EnkaCharacter
 import com.mygenshin.core.model.GenshinTextFormatter
 import com.mygenshin.core.model.MiyousheAccount
-import com.mygenshin.core.network.OpenAiToolDefinition
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -39,98 +38,6 @@ class LocalGenshinToolExecutor(
     private val enkaDao: EnkaDao? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
-
-    fun toolDefinitions(): List<OpenAiToolDefinition> = listOf(
-        OpenAiToolDefinition(
-            name = "get_user_box",
-            description = "查询当前已登录玩家的原神角色盒子（含等级、命座、武器和圣遗物套装摘要）。可按元素过滤。",
-            parametersSchema = buildJsonObject {
-                put("type", "object")
-                put(
-                    "properties",
-                    buildJsonObject {
-                        put(
-                            "element",
-                            buildJsonObject {
-                                put("type", "string")
-                                put("description", "可选元素过滤：PYRO/HYDRO/ANEMO/ELECTRO/DENDRO/CRYO/GEO 或中文如 火/水/雷")
-                            },
-                        )
-                        put(
-                            "limit",
-                            buildJsonObject {
-                                put("type", "integer")
-                                put("description", "最多返回角色数量，默认 40")
-                            },
-                        )
-                    },
-                )
-            },
-        ),
-        OpenAiToolDefinition(
-            name = "get_character_build",
-            description = "查询玩家已拥有的某个指定角色的详细练度（等级、命座、好感、佩戴武器、圣遗物主副词条及技能等级）。",
-            parametersSchema = buildJsonObject {
-                put("type", "object")
-                put(
-                    "properties",
-                    buildJsonObject {
-                        put(
-                            "name",
-                            buildJsonObject {
-                                put("type", "string")
-                                put("description", "角色名称或常见别名，例如 雷电将军、雷神、芙宁娜")
-                            },
-                        )
-                    },
-                )
-                put("required", buildJsonArray { add(JsonPrimitive("name")) })
-            },
-        ),
-        OpenAiToolDefinition(
-            name = "query_wiki",
-            description = "查询本地离线原神中文图鉴（角色、武器、圣遗物）以核实准确名称、星级、元素、副属性或套装效果，防止编造不存在的实体。",
-            parametersSchema = buildJsonObject {
-                put("type", "object")
-                put(
-                    "properties",
-                    buildJsonObject {
-                        put(
-                            "category",
-                            buildJsonObject {
-                                put("type", "string")
-                                put("description", "类别：character / weapon / artifact")
-                            },
-                        )
-                        put(
-                            "query",
-                            buildJsonObject {
-                                put("type", "string")
-                                put("description", "搜索关键词（中文名、别名或英文名）")
-                            },
-                        )
-                    },
-                )
-                put("required", buildJsonArray { add(JsonPrimitive("query")) })
-            },
-        ),
-        OpenAiToolDefinition(
-            name = "get_abyss_record",
-            description = "查询当前玩家的深境螺旋（本期/上期）、幻想真境剧诗及账号活跃概览。",
-            parametersSchema = buildJsonObject {
-                put("type", "object")
-                put("properties", buildJsonObject {})
-            },
-        ),
-        OpenAiToolDefinition(
-            name = "get_build_plans",
-            description = "查询用户当前创建的养成计划列表及合并后的材料总需求。",
-            parametersSchema = buildJsonObject {
-                put("type", "object")
-                put("properties", buildJsonObject {})
-            },
-        ),
-    )
 
     suspend fun execute(toolName: String, argumentsJson: String): ToolExecutionOutput {
         val args = runCatching { json.parseToJsonElement(argumentsJson).jsonObject }.getOrNull()
@@ -401,7 +308,7 @@ class LocalGenshinToolExecutor(
 
         val itemsArray = buildJsonArray {
             if (category.isBlank() || category == "character") {
-                val chars = wikiDao.observeCharacters().first().map { it.toDomain() }
+                val chars = wikiDao.getCharacterSummaries().map { it.toDomain() }
                     .filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
                     .take(5)
                 chars.forEach { c ->
@@ -420,7 +327,7 @@ class LocalGenshinToolExecutor(
                 }
             }
             if (category.isBlank() || category == "weapon") {
-                val weapons = wikiDao.observeWeapons().first().map { it.toDomain() }
+                val weapons = wikiDao.getWeaponSummaries().map { it.toDomain() }
                     .filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
                     .take(5)
                 weapons.forEach { w ->
@@ -437,7 +344,7 @@ class LocalGenshinToolExecutor(
                 }
             }
             if (category.isBlank() || category == "artifact") {
-                val artifacts = wikiDao.observeArtifacts().first().map { it.toDomain() }
+                val artifacts = wikiDao.getArtifactSummaries().map { it.toDomain() }
                     .filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
                     .take(5)
                 artifacts.forEach { a ->

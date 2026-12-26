@@ -191,7 +191,7 @@ class MiyousheAccountRepositoryImpl(
     }
 
     private fun clearWebViewAuthCookies(clearAll: Boolean) {
-        runCatching {
+        try {
             val cm = CookieManager.getInstance()
             if (clearAll) {
                 cm.removeAllCookies(null)
@@ -214,6 +214,8 @@ class MiyousheAccountRepositoryImpl(
                 }
             }
             cm.flush()
+        } catch (_: Throwable) {
+            // Account removal must still complete if the system WebView provider is unavailable.
         }
     }
 }
