@@ -515,7 +515,14 @@ private fun AiProviderEditorSheet(
                     }
                 },
             )
-            if (editing && state.editingHasExistingApiKey) {
+            if (form.originChanged && form.apiKey.isBlank()) {
+                Spacer(Modifier.height(spacing.xs))
+                Text(
+                    text = "服务商地址已变更。若新地址需要 API Key，请重新输入。",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                )
+            } else if (editing && state.editingHasExistingApiKey) {
                 Spacer(Modifier.height(spacing.xs))
                 Text(
                     text = "留空保持现有 Key 不变；可直接点击下方「获取模型」复用已保存的 Key。",

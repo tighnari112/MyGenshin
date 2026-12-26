@@ -11,6 +11,7 @@ import com.mygenshin.core.model.BuildPlanCalculator
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.EnkaCharacter
 import com.mygenshin.core.model.GenshinTextFormatter
+import com.mygenshin.core.model.MiyousheAccount
 import com.mygenshin.core.network.OpenAiToolDefinition
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
@@ -134,10 +135,10 @@ class LocalGenshinToolExecutor(
     suspend fun execute(toolName: String, argumentsJson: String): ToolExecutionOutput {
         val args = runCatching { json.parseToJsonElement(argumentsJson).jsonObject }.getOrNull()
         return when (toolName) {
-            "get_user_box" -> runGetUserBox(args)
-            "get_character_build" -> runGetCharacterBuild(args)
+            "get_user_box" -> runGetUserBox(args, accountDao.getActiveAccount()?.toDomain())
+            "get_character_build" -> runGetCharacterBuild(args, accountDao.getActiveAccount()?.toDomain())
             "query_wiki" -> runQueryWiki(args)
-            "get_abyss_record" -> runGetAbyssRecord()
+            "get_abyss_record" -> runGetAbyssRecord(accountDao.getActiveAccount()?.toDomain())
             "get_build_plans" -> runGetBuildPlans()
             else -> ToolExecutionOutput(
                 displayTitle = "未知工具 $toolName",
@@ -154,12 +155,17 @@ class LocalGenshinToolExecutor(
      */
     suspend fun buildAttachedContextSummary(chips: List<AiContextChip>): String {
         if (chips.isEmpty()) return ""
+        val account = accountDao.getActiveAccount()?.toDomain()
+        val needsEnka = chips.any { it == AiContextChip.MyBox || it is AiContextChip.Character }
+        val enka = if (needsEnka && enkaDao != null) {
+            EnkaProfileResolver(enkaDao, account?.activeGameUid).resolve()
+        } else null
         val sections = mutableListOf<String>()
         for (chip in chips) {
             when (chip) {
                 AiContextChip.MyBox -> {
-                    val out = runGetUserBox(null)
-                    val enkaSummary = buildEnkaContextSnippet(characterQuery = null)
+                    val out = runGetUserBox(null, account)
+                    val enkaSummary = buildEnkaContextSnippet(enka, characterQuery = null)
                     val combined = if (enkaSummary.isNotBlank()) {
                         "【已附加：我的角色 Box】\n${out.jsonPayload}\n\n【已缓存 Enka 展柜精确面板】\n$enkaSummary"
                     } else {
@@ -168,7 +174,7 @@ class LocalGenshinToolExecutor(
                     sections += combined
                 }
                 AiContextChip.CurrentAbyss -> {
-                    val out = runGetAbyssRecord()
+                    val out = runGetAbyssRecord(account)
                     sections += "【已附加：本期深渊与战绩】\n${out.jsonPayload}"
                 }
                 AiContextChip.BuildPlans -> {
@@ -176,14 +182,14 @@ class LocalGenshinToolExecutor(
                     sections += "【已附加：当前养成计划】\n${out.jsonPayload}"
                 }
                 is AiContextChip.Character -> {
-                    val buildOut = runGetCharacterBuild(buildJsonObject { put("name", chip.characterName) })
+                    val buildOut = runGetCharacterBuild(buildJsonObject { put("name", chip.characterName) }, account)
                     val wikiOut = runQueryWiki(
                         buildJsonObject {
                             put("category", "character")
                             put("query", chip.characterName)
                         },
                     )
-                    val enkaSummary = buildEnkaContextSnippet(characterQuery = chip.characterName)
+                    val enkaSummary = buildEnkaContextSnippet(enka, characterQuery = chip.characterName)
                     val enkaPart = if (enkaSummary.isNotBlank()) "\nEnka 精确面板：$enkaSummary" else ""
                     sections += "【已附加角色：${chip.characterName}】\n图鉴信息：${wikiOut.jsonPayload}\n玩家练度：${buildOut.jsonPayload}$enkaPart"
                 }
@@ -192,13 +198,17 @@ class LocalGenshinToolExecutor(
         return sections.joinToString("\n\n")
     }
 
-    private suspend fun runGetUserBox(args: JsonObject?): ToolExecutionOutput {
-        val account = accountDao.getActiveAccount()?.toDomain()
-            ?: return ToolExecutionOutput(
+    private suspend fun runGetUserBox(
+        args: JsonObject?,
+        account: MiyousheAccount?,
+    ): ToolExecutionOutput {
+        if (account == null) {
+            return ToolExecutionOutput(
                 displayTitle = "查询我的角色 Box",
                 resultSummary = "未登录米游社",
                 jsonPayload = """{"status":"not_logged_in","message":"用户尚未绑定米游社账号，无法读取角色盒子"}""",
             )
+        }
         val rawElement = (args?.get("element") as? JsonPrimitive)?.content?.trim().orEmpty()
         val filterElement = parseElementHint(rawElement)
         val limit = ((args?.get("limit") as? JsonPrimitive)?.intOrNull ?: 40).coerceIn(1, 80)
@@ -258,14 +268,18 @@ class LocalGenshinToolExecutor(
         )
     }
 
-    private suspend fun runGetCharacterBuild(args: JsonObject?): ToolExecutionOutput {
+    private suspend fun runGetCharacterBuild(
+        args: JsonObject?,
+        account: MiyousheAccount?,
+    ): ToolExecutionOutput {
         val name = (args?.get("name") as? JsonPrimitive)?.content?.trim().orEmpty()
-        val account = accountDao.getActiveAccount()?.toDomain()
-            ?: return ToolExecutionOutput(
+        if (account == null) {
+            return ToolExecutionOutput(
                 displayTitle = "查询角色练度：$name",
                 resultSummary = "未登录米游社",
                 jsonPayload = """{"status":"not_logged_in"}""",
             )
+        }
         val ownedList = playerCacheDao.getOwnedCharacters(account.activeGameUid).mapNotNull { it.toDomain() }
         val matched = ownedList.firstOrNull {
             it.name.equals(name, ignoreCase = true) || GenshinTextFormatter.matchesSearch(name, it.name, "")
@@ -333,12 +347,8 @@ class LocalGenshinToolExecutor(
         )
     }
 
-    private suspend fun buildEnkaContextSnippet(characterQuery: String?): String {
-        val dao = enkaDao ?: return ""
-        val activeUid = accountDao.getActiveAccount()?.activeGameUid
-        val profile = (activeUid?.let { dao.getProfile(it)?.toDomain() })
-            ?: dao.observeProfiles().first().firstOrNull()?.toDomain()
-            ?: return ""
+    private fun buildEnkaContextSnippet(enka: EnkaResolution?, characterQuery: String?): String {
+        val profile = enka?.profile ?: return ""
         val chars: List<EnkaCharacter> = if (characterQuery.isNullOrBlank()) {
             profile.characters
         } else {
@@ -349,6 +359,7 @@ class LocalGenshinToolExecutor(
         }
         if (chars.isEmpty()) return ""
         return buildJsonObject {
+            putEnkaSource(enka)
             put("uid", profile.uid)
             put(
                 "characters",
@@ -450,9 +461,10 @@ class LocalGenshinToolExecutor(
         )
     }
 
-    private suspend fun runGetAbyssRecord(): ToolExecutionOutput {
-        val account = accountDao.getActiveAccount()?.toDomain()
-            ?: return ToolExecutionOutput("查询深渊与战绩", "未登录米游社", """{"status":"not_logged_in"}""")
+    private suspend fun runGetAbyssRecord(
+        account: MiyousheAccount?,
+    ): ToolExecutionOutput {
+        if (account == null) return ToolExecutionOutput("查询深渊与战绩", "未登录米游社", """{"status":"not_logged_in"}""")
         val chronicle = playerCacheDao.getBattleChronicle(account.activeGameUid)?.toDomain()
             ?: return ToolExecutionOutput(
                 "查询深渊与战绩",

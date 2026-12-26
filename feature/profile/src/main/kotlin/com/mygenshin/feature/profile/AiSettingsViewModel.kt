@@ -8,6 +8,7 @@ import com.mygenshin.core.model.AiDiscoveredModel
 import com.mygenshin.core.model.AiModelMetadataCatalog
 import com.mygenshin.core.model.AiProviderConfig
 import com.mygenshin.core.model.AiProviderPreset
+import com.mygenshin.core.model.AiUrlOrigin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -51,7 +52,7 @@ class AiSettingsViewModel(
             activeConfigId = active?.id ?: configs.firstOrNull { it.isSelected }?.id,
             showEditorSheet = local.showEditorSheet,
             editingConfigId = local.editingConfigId,
-            editingHasExistingApiKey = local.editingHasExistingApiKey,
+            editingHasExistingApiKey = local.editingHasExistingApiKey && !local.form.originChanged,
             form = local.form,
             formError = local.formError,
             isSaving = local.isSaving,
@@ -122,6 +123,7 @@ class AiSettingsViewModel(
 
             AiSettingsAction.DismissEditor -> localState.update {
                 it.copy(
+                    form = AiProviderForm(),
                     showEditorSheet = false,
                     editingConfigId = null,
                     editingHasExistingApiKey = false,
@@ -137,7 +139,8 @@ class AiSettingsViewModel(
 
             is AiSettingsAction.ApplyPreset -> localState.update {
                 it.copy(
-                    form = it.form.applyPreset(action.preset),
+                    form = it.form.updateEndpoint(it.form.applyPreset(action.preset)),
+                    isFetchingModels = false,
                     formError = null,
                     modelsFetchError = null,
                     availableModels = emptyList(),
@@ -147,7 +150,15 @@ class AiSettingsViewModel(
             }
 
             is AiSettingsAction.UpdateForm -> localState.update {
-                it.copy(form = action.form, formError = null)
+                val next = it.form.updateEndpoint(action.form)
+                if (it.form.baseUrl == next.baseUrl) {
+                    it.copy(form = next, formError = null)
+                } else {
+                    it.copy(
+                        form = next, formError = null, availableModels = emptyList(),
+                        modelsFetchError = null, showModelList = false, isFetchingModels = false,
+                    )
+                }
             }
 
             AiSettingsAction.ToggleApiKeyVisibility -> localState.update {
@@ -233,13 +244,13 @@ class AiSettingsViewModel(
         val local = localState.value
         if (local.isFetchingModels) return
         val baseUrl = local.form.baseUrl.trim()
-        if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
-            localState.update { it.copy(modelsFetchError = "请先填写有效的 Base URL（以 http:// 或 https:// 开头）") }
+        val origin = AiUrlOrigin.parse(baseUrl)
+        if (origin == null) {
+            localState.update { it.copy(modelsFetchError = AiUrlOrigin.INVALID_URL) }
             return
         }
-        val keyAvailable = local.form.apiKey.isNotBlank() ||
-            (local.editingConfigId != null && local.editingHasExistingApiKey)
-        if (!AiModelMetadataCatalog.isLocalEndpoint(baseUrl) && !keyAvailable) {
+        val reusableId = local.editingConfigId?.takeIf { local.editingHasExistingApiKey && !local.form.originChanged }
+        if (!origin.isLocal && local.form.apiKey.isBlank() && reusableId == null) {
             localState.update { it.copy(modelsFetchError = "请先填写 API Key 再获取模型列表") }
             return
         }
@@ -252,11 +263,13 @@ class AiSettingsViewModel(
             )
         }
         viewModelScope.launch {
-            aiConfigRepository.fetchModels(
+            val result = aiConfigRepository.fetchModels(
                 baseUrl = baseUrl,
                 apiKey = local.form.apiKey.trim().takeIf { it.isNotEmpty() },
-                existingConfigId = local.editingConfigId,
-            ).onSuccess { models ->
+                existingConfigId = reusableId,
+            )
+            if (localState.value.form.baseUrl != local.form.baseUrl || !localState.value.isFetchingModels) return@launch
+            result.onSuccess { models ->
                 if (models.isEmpty()) {
                     localState.update {
                         it.copy(

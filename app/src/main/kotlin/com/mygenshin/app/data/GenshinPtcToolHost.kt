@@ -32,8 +32,8 @@ import com.mygenshin.core.model.GenUiTier
 import com.mygenshin.core.model.GenUiValidationSeverity
 import com.mygenshin.core.model.GenshinStatCalculator
 import com.mygenshin.core.model.GenshinTextFormatter
+import com.mygenshin.core.model.MiyousheAccount
 import com.mygenshin.core.model.PlayerDataRepository
-import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.model.ResinEstimator
 import com.mygenshin.core.model.SavedTeamPlan
 import com.mygenshin.core.model.TalentLevelData
@@ -50,9 +50,12 @@ import com.mygenshin.core.ptc.GsPtcCalculators
 import com.mygenshin.core.ptc.GsPtcWritePolicy
 import com.mygenshin.core.ptc.PtcHostToolOutcome
 import com.mygenshin.core.ptc.PtcToolBridge
+import com.mygenshin.core.ptc.PtcWriteAuthorization
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -74,7 +77,7 @@ import kotlin.math.round
  *
  * All local credentials (Cookies, STokens, API Keys) are strictly inaccessible from this host.
  * Write methods (`plan.addCharacterPlan`, `plan.addWeaponPlan`, `team.save`) are only permitted
- * when [allowWrite] is explicitly unlocked for the current user turn via [GsPtcWritePolicy].
+ * when the corresponding scope is explicitly unlocked for the current user turn via [GsPtcWritePolicy].
  */
 class GenshinPtcToolHost(
     private val accountDao: AccountDao,
@@ -99,16 +102,39 @@ class GenshinPtcToolHost(
         weapons = wikiDao.observeWeapons().first().map { it.toDomain() },
     )
 
-    fun createBridge(
+    private class Turn(
+        val acc: MiyousheAccount?,
+        val enka: EnkaProfileResolver,
+        val authorization: PtcWriteAuthorization,
+    )
+
+    // A legacy Boolean carries neither tool scope nor overwrite intent. Fail closed.
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun createBridge(
         allowWrite: Boolean,
         budget: GenUiBudgetConfig = GenUiBudgetConfig.DEFAULT,
         onUiEnvelope: suspend (GenUiEnvelope, GenUiProvenanceRecord) -> Unit = { _, _ -> },
+    ): PtcToolBridge = createBridge(GsPtcWritePolicy.authorize(""), budget, onUiEnvelope)
+
+    suspend fun createBridge(
+        authorization: PtcWriteAuthorization,
+        budget: GenUiBudgetConfig = GenUiBudgetConfig.DEFAULT,
+        onUiEnvelope: suspend (GenUiEnvelope, GenUiProvenanceRecord) -> Unit = { _, _ -> },
+    ): PtcToolBridge {
+        val account = accountDao.getActiveAccount()?.toDomain()
+        val enka = EnkaProfileResolver(enkaDao, account?.activeGameUid, enkaRepository::fetchShowcase)
+        return Turn(account, enka, authorization).bridge(budget, onUiEnvelope)
+    }
+
+    private fun Turn.bridge(
+        budget: GenUiBudgetConfig,
+        onUiEnvelope: suspend (GenUiEnvelope, GenUiProvenanceRecord) -> Unit,
     ): PtcToolBridge = object : PtcToolBridge {
         private val hostRecordedSources = LinkedHashSet<GenUiProvenanceSource>()
 
         override suspend fun invoke(toolName: String, argsJson: String): PtcHostToolOutcome {
             val args = runCatching { json.parseToJsonElement(argsJson).jsonObject }.getOrNull()
-            if (GsPtcWritePolicy.isWriteTool(toolName) && !allowWrite) {
+            if (GsPtcWritePolicy.isWriteTool(toolName) && !authorization.allows(toolName)) {
                 return PtcHostToolOutcome(
                     jsonResult = buildJsonObject {
                         put(
@@ -352,7 +378,7 @@ class GenshinPtcToolHost(
         )
     }
 
-    private suspend fun dispatch(toolName: String, args: JsonObject?): PtcHostToolOutcome = when (toolName) {
+    private suspend fun Turn.dispatch(toolName: String, args: JsonObject?): PtcHostToolOutcome = when (toolName) {
         "account.getActive" -> accountGetActive()
         "account.getDailyNote" -> accountGetDailyNote()
         "account.getSignInStatus" -> accountGetSignInStatus()
@@ -403,9 +429,8 @@ class GenshinPtcToolHost(
 
     // ======================== Account & Daily Note ========================
 
-    private suspend fun accountGetActive(): PtcHostToolOutcome {
-        val acc = accountDao.getActiveAccount()?.toDomain()
-            ?: return PtcHostToolOutcome("""{"logged_in":false}""", "未登录账号")
+    private suspend fun Turn.accountGetActive(): PtcHostToolOutcome {
+        if (acc == null) return PtcHostToolOutcome("""{"logged_in":false}""", "未登录账号")
         val payload = buildJsonObject {
             put("logged_in", true)
             put("uid", acc.activeGameUid)
@@ -416,9 +441,8 @@ class GenshinPtcToolHost(
         return PtcHostToolOutcome(payload, "UID ${acc.activeGameUid}")
     }
 
-    private suspend fun accountGetDailyNote(): PtcHostToolOutcome {
-        val acc = accountDao.getActiveAccount()?.toDomain()
-            ?: return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录")
+    private suspend fun Turn.accountGetDailyNote(): PtcHostToolOutcome {
+        if (acc == null) return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录")
         val note = playerCacheDao.getDailyNote(acc.activeGameUid)?.toDomain()
             ?: return PtcHostToolOutcome("""{"status":"empty"}""", "暂无便笺缓存")
         val now = System.currentTimeMillis()
@@ -460,8 +484,10 @@ class GenshinPtcToolHost(
         return PtcHostToolOutcome(payload, "树脂 ${live.currentResin}/${live.maxResin}")
     }
 
-    private suspend fun accountGetSignInStatus(): PtcHostToolOutcome {
+    private suspend fun Turn.accountGetSignInStatus(): PtcHostToolOutcome {
+        if (acc == null) return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录")
         val status = playerDataRepository.getSignInStatus(force = false).getOrNull()
+            ?.takeIf { it.gameUid == acc.activeGameUid }
             ?: return PtcHostToolOutcome("""{"status":"unavailable"}""", "无法获取签到状态")
         val payload = buildJsonObject {
             put("uid", status.gameUid)
@@ -486,25 +512,25 @@ class GenshinPtcToolHost(
 
     // ======================== Box & Enka ========================
 
-    private suspend fun boxList(args: JsonObject?): PtcHostToolOutcome {
-        val acc = accountDao.getActiveAccount()?.toDomain()
+    private suspend fun Turn.boxList(args: JsonObject?): PtcHostToolOutcome {
         val filterEl = parseElement(args.str("element"))
         val filterRarity = args.intOrNull("rarity")
         val minLevel = args.intOrNull("minLevel", "min_level") ?: 0
         val limit = (args.intOrNull("limit") ?: 80).coerceIn(1, 120)
 
-        val enkaProfile = acc?.let { enkaDao.getProfile(it.activeGameUid)?.toDomain() }
-            ?: enkaDao.observeProfiles().first().firstOrNull()?.toDomain()
+        val requestedUid = args.str("uid")
+        val resolution = enka.resolve(requestedUid)
+        val enkaProfile = resolution.profile
         val enkaByAvatarId = enkaProfile?.characters?.associateBy { it.avatarId }.orEmpty()
 
-        if (acc == null) {
+        if (acc == null || (requestedUid.isNotBlank() && requestedUid != acc.activeGameUid)) {
             if (enkaProfile != null && enkaProfile.characters.isNotEmpty()) {
                 val filteredEnka = enkaProfile.characters
                     .filter { filterEl == null || it.element == filterEl }
                     .filter { filterRarity == null || it.rarity.stars == filterRarity }
                     .filter { it.level >= minLevel }
                 val payload = buildJsonObject {
-                    put("source", "enka_showcase")
+                    putEnkaSource(resolution)
                     put("uid", enkaProfile.uid)
                     put("total_count", filteredEnka.size)
                     put(
@@ -515,6 +541,9 @@ class GenshinPtcToolHost(
                     )
                 }.toString()
                 return PtcHostToolOutcome(payload, "Enka 展柜 ${filteredEnka.size} 人")
+            }
+            if (requestedUid.isNotBlank()) {
+                return PtcHostToolOutcome("""{"status":"empty","characters":[]}""", "指定 UID 暂无展柜缓存")
             }
             return PtcHostToolOutcome("""{"status":"not_logged_in","characters":[]}""", "未登录")
         }
@@ -596,11 +625,12 @@ class GenshinPtcToolHost(
         return PtcHostToolOutcome(payload, "共 ${chars.size} 名角色")
     }
 
-    private suspend fun boxGetCharacter(args: JsonObject?): PtcHostToolOutcome {
+    private suspend fun Turn.boxGetCharacter(args: JsonObject?): PtcHostToolOutcome {
         val query = args.str("query", "name", "id")
         val travelerElement = parseTravelerElementQuery(query)
-        val acc = accountDao.getActiveAccount()?.toDomain()
-        val owned = acc?.let { playerCacheDao.getOwnedCharacters(it.activeGameUid).mapNotNull { e -> e.toDomain() } }.orEmpty()
+        val requestedUid = args.str("uid")
+        val owned = acc?.takeIf { requestedUid.isBlank() || requestedUid == it.activeGameUid }
+            ?.let { playerCacheDao.getOwnedCharacters(it.activeGameUid).mapNotNull { e -> e.toDomain() } }.orEmpty()
         var matched = owned.firstOrNull {
             it.id.toString() == query ||
                 it.name.equals(query, ignoreCase = true) ||
@@ -611,15 +641,13 @@ class GenshinPtcToolHost(
         if (matched != null && !matched.hasFullDetail) {
             runCatching { playerDataRepository.refreshOwnedCharacterDetail(matched.id).getOrNull() }
                 .getOrNull()
+                ?.takeIf { it.gameUid == acc?.activeGameUid && it.id == matched.id }
                 ?.let { fresh -> matched = fresh }
         }
 
         // Resolve Enka showcase (prefer cached, auto-fetch active UID once if missing/outdated)
-        val (enkaProfile, enkaRefreshWarning) = resolveEnkaProfile(
-            requestedUid = "",
-            forceRefresh = false,
-            autoFetchIfMissing = true,
-        )
+        val resolution = resolveEnkaProfile(requestedUid, forceRefresh = false)
+        val (enkaProfile, enkaRefreshWarning) = resolution
         val enkaMatch = enkaProfile?.characters?.firstOrNull { ch ->
             if (matched != null) {
                 ch.avatarId == matched.id || ch.name.equals(matched.name, ignoreCase = true)
@@ -632,9 +660,9 @@ class GenshinPtcToolHost(
         }
 
         if (matched == null) {
-            if (enkaMatch != null && enkaProfile != null) {
+            if (enkaMatch != null) {
                 val payload = buildJsonObject {
-                    put("source", "enka_showcase")
+                    putEnkaSource(resolution)
                     put("uid", enkaProfile.uid)
                     put("fetched_at_millis", enkaProfile.fetchedAtMillis)
                     val ageMin = ((System.currentTimeMillis() - enkaProfile.fetchedAtMillis).coerceAtLeast(0L) / 60_000L)
@@ -815,7 +843,7 @@ class GenshinPtcToolHost(
                 put("skills", buildJsonArray {})
             }
             put("artifacts", artifactsJson)
-            if (enkaMatch != null && enkaProfile != null) {
+            if (enkaMatch != null) {
                 put("enka_uid", enkaProfile.uid)
                 put("enka_fetched_at_millis", enkaProfile.fetchedAtMillis)
                 if (enkaRefreshWarning != null) put("enka_refresh_warning", enkaRefreshWarning)
@@ -826,14 +854,11 @@ class GenshinPtcToolHost(
         return PtcHostToolOutcome(payload, "${matched.name} Lv.${matched.level}$suffix")
     }
 
-    private suspend fun boxGetEnkaShowcase(args: JsonObject?): PtcHostToolOutcome {
+    private suspend fun Turn.boxGetEnkaShowcase(args: JsonObject?): PtcHostToolOutcome {
         val requestedUid = args.str("uid")
         val forceRefresh = args.bool("refresh", false)
-        val (profile, errorMsg) = resolveEnkaProfile(
-            requestedUid = requestedUid,
-            forceRefresh = forceRefresh,
-            autoFetchIfMissing = true,
-        )
+        val resolution = resolveEnkaProfile(requestedUid, forceRefresh)
+        val (profile, errorMsg) = resolution
         if (profile == null) {
             val payload = buildJsonObject {
                 put("status", if (errorMsg != null) "fetch_failed" else "empty")
@@ -847,6 +872,7 @@ class GenshinPtcToolHost(
 
         val payload = buildJsonObject {
             put("status", "ok")
+            putEnkaSource(resolution)
             put("uid", profile.uid)
             put("nickname", profile.nickname)
             put("signature", profile.signature)
@@ -868,15 +894,12 @@ class GenshinPtcToolHost(
         return PtcHostToolOutcome(payload, "Enka 展柜 ${profile.characters.size} 人")
     }
 
-    private suspend fun boxGetEnkaCharacter(args: JsonObject?): PtcHostToolOutcome {
+    private suspend fun Turn.boxGetEnkaCharacter(args: JsonObject?): PtcHostToolOutcome {
         val query = args.str("query", "name", "id")
         val requestedUid = args.str("uid")
         val forceRefresh = args.bool("refresh", false)
-        val (profile, errorMsg) = resolveEnkaProfile(
-            requestedUid = requestedUid,
-            forceRefresh = forceRefresh,
-            autoFetchIfMissing = true,
-        )
+        val resolution = resolveEnkaProfile(requestedUid, forceRefresh)
+        val (profile, errorMsg) = resolution
         if (profile == null) {
             val payload = buildJsonObject {
                 put("status", if (errorMsg != null) "fetch_failed" else "empty")
@@ -896,6 +919,7 @@ class GenshinPtcToolHost(
         if (matched == null) {
             val payload = buildJsonObject {
                 put("status", "not_in_showcase")
+                putEnkaSource(resolution)
                 put("uid", profile.uid)
                 put("query", query)
                 put(
@@ -909,6 +933,7 @@ class GenshinPtcToolHost(
         val ageMin = ((System.currentTimeMillis() - profile.fetchedAtMillis).coerceAtLeast(0L) / 60_000L)
         val payload = buildJsonObject {
             put("status", "ok")
+            putEnkaSource(resolution)
             put("uid", profile.uid)
             put("nickname", profile.nickname)
             put("fetched_at_millis", profile.fetchedAtMillis)
@@ -920,41 +945,9 @@ class GenshinPtcToolHost(
         return PtcHostToolOutcome(payload, "Enka 面板：${matched.name} Lv.${matched.level}")
     }
 
-    /**
-     * Resolves an Enka profile from local Room cache or live Enka API when missing / refresh requested.
-     * Returns `(profile, optionalErrorMessage)`.
-     */
-    private suspend fun resolveEnkaProfile(
-        requestedUid: String,
-        forceRefresh: Boolean,
-        autoFetchIfMissing: Boolean,
-    ): Pair<EnkaProfile?, String?> {
-        val cleanRequested = requestedUid.trim()
-        val activeUid = accountDao.getActiveAccount()?.activeGameUid?.trim().orEmpty()
-        val savedList = enkaDao.observeProfiles().first().mapNotNull { it.toDomain() }
-        val targetUid = when {
-            cleanRequested.isNotBlank() -> cleanRequested
-            activeUid.isNotBlank() -> activeUid
-            savedList.isNotEmpty() -> savedList.first().uid
-            else -> ""
-        }
-        val cached = when {
-            targetUid.isNotBlank() -> enkaDao.getProfile(targetUid)?.toDomain()
-            else -> null
-        } ?: if (cleanRequested.isBlank()) savedList.firstOrNull() else null
-
-        val validUid = targetUid.length in 9..10 && targetUid.all { it.isDigit() }
-        val isSchemaOutdated = cached != null && cached.parserVersion < EnkaProfile.CURRENT_PARSER_VERSION
-        val isStale = cached != null && (System.currentTimeMillis() - cached.fetchedAtMillis) > ENKA_AUTO_STALE_MS
-        val shouldFetch = validUid && (forceRefresh || (autoFetchIfMissing && (cached == null || isSchemaOutdated || isStale)))
-        if (!shouldFetch) {
-            return cached?.let { backfillArtifactSetNamesIfBlank(it) } to null
-        }
-        val result = enkaRepository.fetchShowcase(targetUid, forceRefresh = forceRefresh || isSchemaOutdated)
-        return result.fold(
-            onSuccess = { backfillArtifactSetNamesIfBlank(it) to null },
-            onFailure = { err -> cached?.let { backfillArtifactSetNamesIfBlank(it) } to (err.message ?: "Enka 拉取失败") },
-        )
+    private suspend fun Turn.resolveEnkaProfile(requestedUid: String, forceRefresh: Boolean): EnkaResolution {
+        val result = enka.resolve(requestedUid, allowNetwork = true, forceRefresh = forceRefresh)
+        return result.copy(profile = result.profile?.let { backfillArtifactSetNamesIfBlank(it) })
     }
 
     private suspend fun backfillArtifactSetNamesIfBlank(profile: EnkaProfile): EnkaProfile {
@@ -1183,7 +1176,7 @@ class GenshinPtcToolHost(
                 if (seenIds.size < 6) {
                     val charById = allChars.associateBy { it.id }
                     runCatching { wikiDao.getCachedCharacterDetails() }.getOrDefault(emptyList())
-                        .filter { it.id !in seenIds && (it.detailJson?.contains(query, ignoreCase = true) == true) }
+                        .filter { it.id !in seenIds && it.detailJson.contains(query, ignoreCase = true) }
                         .take(6 - seenIds.size)
                         .forEach { row ->
                             val c = charById[row.id] ?: return@forEach
@@ -1224,7 +1217,7 @@ class GenshinPtcToolHost(
                 if (seenIds.size < 6) {
                     val weaponById = allWeapons.associateBy { it.id }
                     runCatching { wikiDao.getCachedWeaponDetails() }.getOrDefault(emptyList())
-                        .filter { it.id !in seenIds && (it.detailJson?.contains(query, ignoreCase = true) == true) }
+                        .filter { it.id !in seenIds && it.detailJson.contains(query, ignoreCase = true) }
                         .take(6 - seenIds.size)
                         .forEach { row ->
                             val w = weaponById[row.id] ?: return@forEach
@@ -1304,7 +1297,7 @@ class GenshinPtcToolHost(
         )
     }
 
-    private suspend fun wikiGetCharacter(args: JsonObject?): PtcHostToolOutcome {
+    private suspend fun Turn.wikiGetCharacter(args: JsonObject?): PtcHostToolOutcome {
         val query = args.str("query", "name", "id")
         val summary = findWikiCharacter(query)
             ?: return PtcHostToolOutcome("""{"status":"not_found","query":"$query"}""", "未找到角色 $query")
@@ -1322,8 +1315,11 @@ class GenshinPtcToolHost(
             )
 
         val explicitLevels = args?.get("levels")
-        val ownedTalentLevels = if (explicitLevels == null || explicitLevels is kotlinx.serialization.json.JsonNull) {
-            resolveOwnedTalentLevelsForCharacter(detail.summary.id)
+        val resolution = if (explicitLevels == null || explicitLevels is kotlinx.serialization.json.JsonNull) {
+            enka.resolve()
+        } else null
+        val ownedTalentLevels = if (resolution != null) {
+            resolveOwnedTalentLevelsForCharacter(detail.summary.id, resolution)
         } else {
             emptySet()
         }
@@ -1346,6 +1342,10 @@ class GenshinPtcToolHost(
         }
 
         val payload = buildJsonObject {
+            if (resolution?.isOfflineFallback == true && ownedTalentLevels.isNotEmpty()) {
+                putEnkaSource(resolution)
+                put("enka_uid", resolution.profile?.uid)
+            }
             put("id", detail.summary.id)
             put("name", detail.summary.name)
             put("title", detail.title)
@@ -2285,9 +2285,8 @@ class GenshinPtcToolHost(
 
     // ======================== Chronicle & Gacha ========================
 
-    private suspend fun chronicleGetOverview(): PtcHostToolOutcome {
-        val acc = accountDao.getActiveAccount()?.toDomain()
-            ?: return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录")
+    private suspend fun Turn.chronicleGetOverview(): PtcHostToolOutcome {
+        if (acc == null) return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录")
         val chronicle = playerCacheDao.getBattleChronicle(acc.activeGameUid)?.toDomain()
             ?: return PtcHostToolOutcome("""{"status":"empty"}""", "未同步战绩")
         val payload = buildJsonObject {
@@ -2318,10 +2317,9 @@ class GenshinPtcToolHost(
         return PtcHostToolOutcome(payload, chronicle.spiralAbyssLabel.ifBlank { "战绩概览" })
     }
 
-    private suspend fun chronicleGetAbyss(args: JsonObject?): PtcHostToolOutcome {
+    private suspend fun Turn.chronicleGetAbyss(args: JsonObject?): PtcHostToolOutcome {
         val schedule = args.str("schedule").lowercase()
-        val acc = accountDao.getActiveAccount()?.toDomain()
-            ?: return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录")
+        if (acc == null) return PtcHostToolOutcome("""{"status":"not_logged_in"}""", "未登录")
         val chronicle = playerCacheDao.getBattleChronicle(acc.activeGameUid)?.toDomain()
             ?: return PtcHostToolOutcome("""{"status":"empty"}""", "未同步战绩")
         val abyss = if (schedule == "previous") chronicle.previousAbyss else chronicle.currentAbyss
@@ -2351,10 +2349,10 @@ class GenshinPtcToolHost(
         return PtcHostToolOutcome(payload, "深渊 ${abyss.maxFloor} (${abyss.totalStar}★)")
     }
 
-    private suspend fun gachaGetStats(args: JsonObject?): PtcHostToolOutcome {
+    private suspend fun Turn.gachaGetStats(args: JsonObject?): PtcHostToolOutcome {
         val requestedUid = args.str("uid")
         val uid = requestedUid.ifBlank {
-            accountDao.getActiveAccount()?.activeGameUid
+            acc?.activeGameUid
                 ?: gachaDao.observeTrackedUids().first().firstOrNull().orEmpty()
         }
         if (uid.isBlank()) {
@@ -2443,10 +2441,30 @@ class GenshinPtcToolHost(
         return PtcHostToolOutcome(payload, "共 ${plans.size} 项计划")
     }
 
-    private suspend fun planAddCharacter(args: JsonObject?): PtcHostToolOutcome {
+    private suspend fun Turn.savePlan(plan: BuildPlan, args: JsonObject?): PtcHostToolOutcome? = writeLock.withLock {
+        val existing = buildPlanDao.findByTarget(plan.targetType.name, plan.targetId)?.toDomain()
+        val confirmed = args?.get("confirm_overwrite") == JsonPrimitive(true)
+        if (existing != null && !authorization.canOverwrite(confirmed)) {
+            val result = buildJsonObject {
+                put("written", false)
+                put("requires_confirmation", true)
+                put("name", plan.targetName)
+                put("id", plan.targetId)
+                put("diff", planDiff(existing, plan))
+                put("hint", "已有同目标计划，请用 gs.ui.emit 展示变更并由用户手动确认。")
+            }
+            return@withLock PtcHostToolOutcome(result.toString(), "已有计划，等待确认", isWrite = true)
+        }
+        buildPlanRepository.upsertPlan(plan.copy(id = existing?.id ?: 0L))
+        null
+    }
+
+    private suspend fun Turn.planAddCharacter(args: JsonObject?): PtcHostToolOutcome {
         val query = args.str("query", "name", "id")
-        val summary = findWikiCharacter(query)
-            ?: return PtcHostToolOutcome("""{"__ptc_error":"未找到角色: $query"}""", "未找到角色", isWrite = true, isError = true)
+        val all = wikiDao.observeCharacters().first().map { it.toDomain() }
+        val candidates = writeCandidates(query, all.map { WriteTarget(it.id, it.name, it.route) })
+        val target = candidates.singleOrNull() ?: return unresolvedTarget(query, candidates)
+        val summary = all.first { it.id == target.id }
         val detail = wikiRepository.getCharacterDetail(summary.id).getOrNull()
             ?: return PtcHostToolOutcome("""{"__ptc_error":"未能获取角色详情"}""", "详情失败", isWrite = true, isError = true)
 
@@ -2472,9 +2490,7 @@ class GenshinPtcToolHost(
             toBurst = toQ,
             materials = allMaterials,
         )
-        val existing = buildPlanDao.findByTarget(BuildPlanTargetType.CHARACTER.name, summary.id)
         val plan = BuildPlan(
-            id = existing?.id ?: 0L,
             targetType = BuildPlanTargetType.CHARACTER,
             targetId = summary.id,
             targetName = summary.name,
@@ -2492,7 +2508,7 @@ class GenshinPtcToolHost(
             requirements = reqs,
             updatedAtMillis = System.currentTimeMillis(),
         )
-        buildPlanRepository.upsertPlan(plan)
+        savePlan(plan, args)?.let { return it }
         val payload = buildJsonObject {
             put("written", true)
             put("name", summary.name)
@@ -2503,10 +2519,12 @@ class GenshinPtcToolHost(
         return PtcHostToolOutcome(payload, "已写入养成计划：${summary.name}", isWrite = true)
     }
 
-    private suspend fun planAddWeapon(args: JsonObject?): PtcHostToolOutcome {
+    private suspend fun Turn.planAddWeapon(args: JsonObject?): PtcHostToolOutcome {
         val query = args.str("query", "name", "id")
-        val summary = findWikiWeapon(query)
-            ?: return PtcHostToolOutcome("""{"__ptc_error":"未找到武器: $query"}""", "未找到武器", isWrite = true, isError = true)
+        val all = wikiDao.observeWeapons().first().map { it.toDomain() }
+        val candidates = writeCandidates(query, all.map { WriteTarget(it.id.toString(), it.name, it.route) })
+        val target = candidates.singleOrNull() ?: return unresolvedTarget(query, candidates)
+        val summary = all.first { it.id.toString() == target.id }
         val detail = wikiRepository.getWeaponDetail(summary.id).getOrNull()
             ?: return PtcHostToolOutcome("""{"__ptc_error":"未能获取武器详情"}""", "详情失败", isWrite = true, isError = true)
 
@@ -2514,9 +2532,7 @@ class GenshinPtcToolHost(
         val toLv = (args.intOrNull("to_level", "toLevel") ?: 90).coerceIn(fromLv, 90)
         val allMaterials = wikiDao.observeMaterials().first().map { it.toDomain() }.associateBy { it.id }
         val reqs = BuildPlanCalculator.calculateWeaponRequirements(detail, fromLv, toLv, allMaterials)
-        val existing = buildPlanDao.findByTarget(BuildPlanTargetType.WEAPON.name, summary.id.toString())
         val plan = BuildPlan(
-            id = existing?.id ?: 0L,
             targetType = BuildPlanTargetType.WEAPON,
             targetId = summary.id.toString(),
             targetName = summary.name,
@@ -2528,7 +2544,7 @@ class GenshinPtcToolHost(
             requirements = reqs,
             updatedAtMillis = System.currentTimeMillis(),
         )
-        buildPlanRepository.upsertPlan(plan)
+        savePlan(plan, args)?.let { return it }
         val payload = buildJsonObject {
             put("written", true)
             put("name", summary.name)
@@ -2567,47 +2583,28 @@ class GenshinPtcToolHost(
         val substitutes = args.str("substitutes")
         val wikiChars = wikiDao.observeCharacters().first().map { it.toDomain() }
         val membersArr = args?.get("members") as? JsonArray ?: JsonArray(emptyList())
-        val members = membersArr.take(4).mapNotNull { el ->
-            when (el) {
-                is JsonPrimitive -> {
-                    val n = el.contentOrNull?.trim().orEmpty()
-                    if (n.isEmpty()) return@mapNotNull null
-                    val matched = wikiChars.firstOrNull {
-                        it.name.equals(n, ignoreCase = true) || GenshinTextFormatter.matchesSearch(n, it.name, it.route)
-                    }
-                    AiTeamMemberSuggestion(
-                        name = matched?.name ?: n,
-                        element = matched?.element,
-                        rarity = matched?.rarity ?: Rarity.FIVE,
-                        icon = matched?.icon.orEmpty(),
-                        verifiedCharacterId = matched?.id,
-                        isVerified = matched != null,
-                    )
-                }
-                is JsonObject -> {
-                    val n = el.str("name")
-                    if (n.isEmpty()) return@mapNotNull null
-                    val matched = wikiChars.firstOrNull {
-                        it.name.equals(n, ignoreCase = true) || GenshinTextFormatter.matchesSearch(n, it.name, it.route)
-                    }
-                    AiTeamMemberSuggestion(
-                        name = matched?.name ?: n,
-                        roleLabel = el.str("role", "roleLabel"),
-                        weaponName = el.str("weapon", "weaponName"),
-                        artifactSet = el.str("artifact", "artifactSet"),
-                        element = matched?.element,
-                        rarity = matched?.rarity ?: Rarity.FIVE,
-                        icon = matched?.icon.orEmpty(),
-                        verifiedCharacterId = matched?.id,
-                        isVerified = matched != null,
-                    )
-                }
-                else -> null
-            }
+        if (membersArr.size !in 1..4) {
+            return PtcHostToolOutcome("""{"__ptc_error":"配队需提供 1–4 名角色"}""", "保存失败", isWrite = true, isError = true)
         }
-        if (members.isEmpty()) {
-            return PtcHostToolOutcome("""{"__ptc_error":"配队成员不能为空"}""", "保存失败", isWrite = true, isError = true)
-        }
+        val targets = wikiChars.map { WriteTarget(it.id, it.name, it.route) }
+        val members = membersArr.map { el ->
+            val obj = el as? JsonObject
+            val query = (el as? JsonPrimitive)?.contentOrNull?.trim() ?: obj.str("id", "name")
+            val candidates = writeCandidates(query, targets)
+            val target = candidates.singleOrNull() ?: return unresolvedTarget(query, candidates)
+            val matched = wikiChars.first { it.id == target.id }
+            AiTeamMemberSuggestion(
+                name = matched.name,
+                roleLabel = obj.str("role", "roleLabel"),
+                weaponName = obj.str("weapon", "weaponName"),
+                artifactSet = obj.str("artifact", "artifactSet"),
+                element = matched.element,
+                rarity = matched.rarity,
+                icon = matched.icon,
+                verifiedCharacterId = matched.id,
+                isVerified = true,
+            )
+        }.distinctBy { it.verifiedCharacterId }
         val tags = (args?.get("tags") as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() } }
             .orEmpty()
@@ -2620,7 +2617,20 @@ class GenshinPtcToolHost(
             tags = tags,
             createdAtMillis = System.currentTimeMillis(),
         )
-        val id = aiDao.insertSavedTeam(plan.toEntity())
+        val identity = plan.identity()
+        val id = writeLock.withLock {
+            val duplicate = aiDao.observeSavedTeams().first().firstOrNull { it.toDomain().identity() == identity }
+            if (duplicate != null) {
+                val receipt = buildJsonObject {
+                    put("written", false)
+                    put("duplicate", true)
+                    put("id", duplicate.id)
+                    put("title", duplicate.title)
+                }
+                return PtcHostToolOutcome(receipt.toString(), "配队已收藏：$title", isWrite = true)
+            }
+            aiDao.insertSavedTeam(plan.toEntity())
+        }
         val payload = buildJsonObject {
             put("written", true)
             put("id", id)
@@ -2632,10 +2642,12 @@ class GenshinPtcToolHost(
 
     // ======================== Lookup & Parsing Helpers ========================
 
-    private suspend fun resolveOwnedTalentLevelsForCharacter(wikiCharacterId: String): Set<Int> {
+    private suspend fun Turn.resolveOwnedTalentLevelsForCharacter(
+        wikiCharacterId: String,
+        resolution: EnkaResolution,
+    ): Set<Int> {
         val numericId = TravelerIdResolver.numericCharacterId(wikiCharacterId) ?: return emptySet()
         val out = LinkedHashSet<Int>()
-        val acc = accountDao.getActiveAccount()?.toDomain()
         if (acc != null) {
             playerCacheDao.getOwnedCharacters(acc.activeGameUid)
                 .mapNotNull { it.toDomain() }
@@ -2644,8 +2656,7 @@ class GenshinPtcToolHost(
                 ?.filter { it.isActive && it.level > 0 }
                 ?.forEach { out += it.level }
         }
-        val enkaProfile = acc?.let { enkaDao.getProfile(it.activeGameUid)?.toDomain() }
-            ?: enkaDao.observeProfiles().first().firstOrNull()?.toDomain()
+        val enkaProfile = resolution.profile
         enkaProfile?.characters
             ?.firstOrNull { it.avatarId == numericId }
             ?.skillLevels
@@ -2656,8 +2667,8 @@ class GenshinPtcToolHost(
 
     private suspend fun findWikiCharacter(query: String): WikiCharacter? {
         val clean = query.trim()
-        val all = wikiDao.observeCharacters().first().map { it.toDomain() }
         if (clean.isEmpty()) return null
+        val all = wikiDao.observeCharacters().first().map { it.toDomain() }
         // Element-specific Traveler shorthand (e.g. "冰主", "草主", "火主", "旅行者·冰")
         val travelerElement = parseTravelerElementQuery(clean)
         if (travelerElement != null) {
@@ -2688,12 +2699,13 @@ class GenshinPtcToolHost(
     }
 
     companion object {
+        // Shared by all turns, including retries running concurrently in separate bridges.
+        private val writeLock = Mutex()
         private val DEFAULT_TALENT_KEY_LEVELS = setOf(1, 6, 8, 9, 10, 12, 13)
-        private const val ENKA_AUTO_STALE_MS = 10 * 60 * 1000L
     }
 
     private suspend fun findWikiWeapon(query: String) =
-        wikiDao.observeWeapons().first().map { it.toDomain() }.firstOrNull {
+        if (query.isBlank()) null else wikiDao.observeWeapons().first().map { it.toDomain() }.firstOrNull {
             it.id.toString() == query || it.name.equals(query, ignoreCase = true) ||
                 GenshinTextFormatter.matchesSearch(query, it.name, it.route)
         }
@@ -2742,4 +2754,55 @@ class GenshinPtcToolHost(
 
     private fun JsonObject?.bool(key: String, default: Boolean = false): Boolean =
         (this?.get(key) as? JsonPrimitive)?.booleanOrNull ?: default
+}
+
+private data class WriteTarget(val id: String, val name: String, val route: String)
+
+/** IDs and exact names win. Never choose an arbitrary first hit from a search result. */
+private fun writeCandidates(raw: String, targets: List<WriteTarget>): List<WriteTarget> {
+    val query = raw.trim()
+    if (query.isBlank()) return emptyList()
+    return targets.filter { it.id.equals(query, true) }.ifEmpty {
+        targets.filter { it.name.equals(query, true) || it.route.equals(query, true) }
+    }.ifEmpty {
+        targets.filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
+    }
+}
+
+private fun unresolvedTarget(query: String, candidates: List<WriteTarget>): PtcHostToolOutcome {
+    val message = if (candidates.isEmpty()) "请提供有效的名称或 ID" else "请确认目标后使用完整名称或 ID"
+    val result = buildJsonObject {
+        put("written", false)
+        put("query", query)
+        put("message", message)
+        put("candidates", buildJsonArray {
+            candidates.forEach { add(buildJsonObject { put("id", it.id); put("name", it.name) }) }
+        })
+    }
+    return PtcHostToolOutcome(result.toString(), message, isWrite = true, isError = true)
+}
+
+private fun planDiff(existing: BuildPlan, proposed: BuildPlan): JsonObject = buildJsonObject {
+    fun change(field: String, before: Int, after: Int) {
+        if (before != after) put(field, buildJsonObject { put("before", before); put("after", after) })
+    }
+    change("from_level", existing.currentLevel, proposed.currentLevel)
+    change("to_level", existing.targetLevel, proposed.targetLevel)
+    if (existing.targetType == BuildPlanTargetType.CHARACTER) {
+        change("from_normal", existing.currentNormalLevel, proposed.currentNormalLevel)
+        change("to_normal", existing.targetNormalLevel, proposed.targetNormalLevel)
+        change("from_skill", existing.currentSkillLevel, proposed.currentSkillLevel)
+        change("to_skill", existing.targetSkillLevel, proposed.targetSkillLevel)
+        change("from_burst", existing.currentBurstLevel, proposed.currentBurstLevel)
+        change("to_burst", existing.targetBurstLevel, proposed.targetBurstLevel)
+    }
+}
+
+private fun SavedTeamPlan.identity(): Pair<String, Set<String>> {
+    val normalizedTitle = java.text.Normalizer.normalize(title, java.text.Normalizer.Form.NFKC)
+        .trim().lowercase().replace(Regex("""\s+"""), " ")
+    val ids = members.mapTo(mutableSetOf()) {
+        it.verifiedCharacterId?.trim()?.lowercase()?.takeIf(String::isNotEmpty) ?: "name:" + it.name.trim().lowercase()
+    }
+    return normalizedTitle to ids
 }
