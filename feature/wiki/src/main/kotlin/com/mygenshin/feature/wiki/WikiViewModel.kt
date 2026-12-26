@@ -28,6 +28,7 @@ class WikiViewModel(
     val uiState: StateFlow<WikiUiState> = _uiState.asStateFlow()
 
     private var artifactDetailJob: Job? = null
+    private var mechanicSearchJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -90,7 +91,10 @@ class WikiViewModel(
                 }
             }
 
-            is WikiAction.UpdateQuery -> _uiState.update { it.copy(query = action.query) }
+            is WikiAction.UpdateQuery -> {
+                _uiState.update { it.copy(query = action.query) }
+                scheduleMechanicSearch(action.query)
+            }
 
             is WikiAction.ToggleElementFilter -> _uiState.update { state ->
                 state.copy(
@@ -146,11 +150,15 @@ class WikiViewModel(
                 state.copy(filter = WikiFilterState(sortMode = state.filter.sortMode))
             }
 
-            WikiAction.ClearQueryAndFilters -> _uiState.update { state ->
-                state.copy(
-                    query = "",
-                    filter = WikiFilterState(sortMode = state.filter.sortMode),
-                )
+            WikiAction.ClearQueryAndFilters -> {
+                mechanicSearchJob?.cancel()
+                _uiState.update { state ->
+                    state.copy(
+                        query = "",
+                        mechanicMatches = emptyList(),
+                        filter = WikiFilterState(sortMode = state.filter.sortMode),
+                    )
+                }
             }
 
             WikiAction.Refresh, WikiAction.RetrySync -> {
@@ -158,6 +166,31 @@ class WikiViewModel(
                     wikiRepository.forceSyncMetadata()
                 }
             }
+
+            else -> handleRemainingActions(action)
+        }
+    }
+
+    private fun scheduleMechanicSearch(query: String) {
+        mechanicSearchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            _uiState.update { it.copy(mechanicMatches = emptyList()) }
+            return
+        }
+        mechanicSearchJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(140L)
+            val matches = runCatching {
+                wikiRepository.searchCachedMechanics(trimmed, limit = 40)
+            }.getOrDefault(emptyList())
+            _uiState.update { state ->
+                if (state.query.trim() == trimmed) state.copy(mechanicMatches = matches) else state
+            }
+        }
+    }
+
+    private fun handleRemainingActions(action: WikiAction) {
+        when (action) {
 
             is WikiAction.EnterCompareWithCharacter -> _uiState.update { state ->
                 if (state.compareMode) {
@@ -240,6 +273,7 @@ class WikiViewModel(
             WikiAction.DismissMaterialSheet -> _uiState.update { it.copy(selectedMaterial = null) }
 
             is WikiAction.OpenCharacter, is WikiAction.OpenWeapon -> Unit
+            else -> Unit
         }
     }
 

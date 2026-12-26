@@ -2,6 +2,7 @@ package com.mygenshin.feature.today
 
 import androidx.compose.runtime.Immutable
 import com.mygenshin.core.model.BuildPlan
+import com.mygenshin.core.model.BuildPlanResinScheduler
 import com.mygenshin.core.model.BuildPlanTargetType
 import com.mygenshin.core.model.DailyDomain
 import com.mygenshin.core.model.DayOfWeekKey
@@ -129,6 +130,7 @@ object TodayDomainMatcher {
         domains: List<DailyDomain>,
         plans: List<BuildPlan>,
         materials: List<WikiMaterial>,
+        ownedInventory: Map<Int, Int> = emptyMap(),
     ): TodayMatchResult {
         val materialById = materials.associateBy { it.id }
         val openDomains = selectOpenDomains(day, domains)
@@ -154,11 +156,24 @@ object TodayDomainMatcher {
             )
         }
 
+        val remainingByMaterialId: Map<Int, Int>? = if (ownedInventory.isNotEmpty()) {
+            BuildPlanResinScheduler.applyAlchemyAndInventory(
+                plans = plans,
+                materialsById = materialById,
+                ownedInventory = ownedInventory,
+            ).associate { it.materialId to it.remainingDeficit }
+        } else {
+            null
+        }
+
         val accumulators = LinkedHashMap<Int, MaterialAccumulator>()
         for (plan in plans) {
             for (requirement in plan.requirements) {
                 val droppingDomains = openDomains.filter { requirement.materialId in it.rewardMaterialIds }
                 if (droppingDomains.isEmpty()) continue
+                if (remainingByMaterialId != null && (remainingByMaterialId[requirement.materialId] ?: 0) <= 0) {
+                    continue
+                }
 
                 val acc = accumulators.getOrPut(requirement.materialId) {
                     val wikiMaterial = materialById[requirement.materialId]
@@ -188,14 +203,16 @@ object TodayDomainMatcher {
             }
         }
 
-        val matched = accumulators.values.map { acc ->
+        val matched = accumulators.values.mapNotNull { acc ->
+            val effectiveCount = remainingByMaterialId?.get(acc.materialId) ?: acc.totalCount
+            if (effectiveCount <= 0) return@mapNotNull null
             TodayMatchedMaterial(
                 materialId = acc.materialId,
                 name = acc.name,
                 icon = acc.icon,
                 rarity = acc.rarity,
                 category = acc.category,
-                totalCount = acc.totalCount,
+                totalCount = effectiveCount,
                 targets = acc.targets.values.toList(),
                 domains = acc.domains.values.toList(),
             )

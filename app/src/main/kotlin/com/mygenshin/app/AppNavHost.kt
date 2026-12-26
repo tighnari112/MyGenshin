@@ -1,5 +1,7 @@
 package com.mygenshin.app
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -69,7 +71,9 @@ data object AiSettingsDestination
 data object GachaDestination
 
 @Serializable
-data object WishPlannerDestination
+data class WishPlannerDestination(
+    val selectedUid: String? = null,
+)
 
 @Serializable
 data object EnkaShowcaseDestination
@@ -120,53 +124,78 @@ fun AppNavHost(
                     .gsBackdropSource(overlayBackdrop)
                     .background(Color.Black),
             ) {
+                val animationsEnabled = !config.reduceEffects
                 NavHost(
             navController = navController,
             startDestination = MainDestination,
             enterTransition = {
-                slideInHorizontally(
-                    initialOffsetX = { fullWidth -> fullWidth },
-                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-                )
+                if (!animationsEnabled) {
+                    EnterTransition.None
+                } else {
+                    slideInHorizontally(
+                        initialOffsetX = { fullWidth -> fullWidth },
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                    )
+                }
             },
             exitTransition = {
-                slideOutHorizontally(
-                    targetOffsetX = { fullWidth -> -fullWidth / 4 },
-                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-                ) + fadeOut(
-                    targetAlpha = 0.86f,
-                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-                )
+                if (!animationsEnabled) {
+                    ExitTransition.None
+                } else {
+                    slideOutHorizontally(
+                        targetOffsetX = { fullWidth -> -fullWidth / 4 },
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                    ) + fadeOut(
+                        targetAlpha = 0.86f,
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                    )
+                }
             },
             popEnterTransition = {
-                slideInHorizontally(
-                    initialOffsetX = { fullWidth -> -fullWidth / 4 },
-                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-                ) + fadeIn(
-                    initialAlpha = 0.86f,
-                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-                )
+                if (!animationsEnabled) {
+                    EnterTransition.None
+                } else {
+                    slideInHorizontally(
+                        initialOffsetX = { fullWidth -> -fullWidth / 4 },
+                        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                    ) + fadeIn(
+                        initialAlpha = 0.86f,
+                        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                    )
+                }
             },
             popExitTransition = {
-                slideOutHorizontally(
-                    targetOffsetX = { fullWidth -> fullWidth },
-                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-                )
+                if (!animationsEnabled) {
+                    ExitTransition.None
+                } else {
+                    slideOutHorizontally(
+                        targetOffsetX = { fullWidth -> fullWidth },
+                        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+                    )
+                }
             },
             predictivePopEnterTransition = { _ ->
-                slideInHorizontally(
-                    initialOffsetX = { fullWidth -> -fullWidth / 4 },
-                    animationSpec = tween(durationMillis = 320, easing = LinearEasing),
-                ) + fadeIn(
-                    initialAlpha = 0.85f,
-                    animationSpec = tween(durationMillis = 320, easing = LinearEasing),
-                )
+                if (!animationsEnabled) {
+                    EnterTransition.None
+                } else {
+                    slideInHorizontally(
+                        initialOffsetX = { fullWidth -> -fullWidth / 4 },
+                        animationSpec = tween(durationMillis = 320, easing = LinearEasing),
+                    ) + fadeIn(
+                        initialAlpha = 0.85f,
+                        animationSpec = tween(durationMillis = 320, easing = LinearEasing),
+                    )
+                }
             },
             predictivePopExitTransition = { _ ->
-                slideOutHorizontally(
-                    targetOffsetX = { fullWidth -> fullWidth },
-                    animationSpec = tween(durationMillis = 320, easing = LinearEasing),
-                )
+                if (!animationsEnabled) {
+                    ExitTransition.None
+                } else {
+                    slideOutHorizontally(
+                        targetOffsetX = { fullWidth -> fullWidth },
+                        animationSpec = tween(durationMillis = 320, easing = LinearEasing),
+                    )
+                }
             },
         ) {
             composable<MainDestination> {
@@ -271,14 +300,18 @@ fun AppNavHost(
                     GachaRoute(
                         gachaRepository = container.gachaRepository,
                         onBack = { navController.popBackStack() },
-                        onOpenWishPlanner = { navController.navigate(WishPlannerDestination) },
+                        onOpenWishPlanner = { uid ->
+                            navController.navigate(WishPlannerDestination(selectedUid = uid))
+                        },
                     )
                 }
             }
-            composable<WishPlannerDestination> {
+            composable<WishPlannerDestination> { backStackEntry ->
+                val route = backStackEntry.toRoute<WishPlannerDestination>()
                 SecondaryScreenContainer {
                     WishPlannerRoute(
                         gachaRepository = container.gachaRepository,
+                        selectedUid = route.selectedUid,
                         onBack = { navController.popBackStack() },
                     )
                 }

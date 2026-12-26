@@ -138,7 +138,7 @@ private fun buildGachaPityCanvasProps(
                         put("y1", softY)
                         put("x2", width - padRight)
                         put("y2", softY)
-                        put("stroke", "warning")
+                        put("stroke", "element.geo")
                         put("strokeWidth", 1.2)
                     },
                 )
@@ -146,10 +146,10 @@ private fun buildGachaPityCanvasProps(
                     buildJsonObject {
                         put("type", "text")
                         put("x", 4.0)
-                        put("y", softY + 4.0)
+                        put("y", softY + 3.5)
                         put("text", softPity.toString())
-                        put("fill", "warning")
-                        put("fontSize", 9.0)
+                        put("color", "element.geo")
+                        put("size", 10.5)
                     },
                 )
                 // Bars
@@ -161,8 +161,8 @@ private fun buildGachaPityCanvasProps(
                     val bx = cx - barW / 2.0
                     val by = padTop + plotH - barH
                     val fillToken = when {
-                        pity <= 40 -> "dendro"
-                        pity >= softPity -> "pyro"
+                        pity <= 40 -> "element.dendro"
+                        pity >= softPity -> "element.pyro"
                         else -> "primary"
                     }
                     val lossTag = if (item.isStandardLoss) "（歪）" else ""
@@ -171,8 +171,8 @@ private fun buildGachaPityCanvasProps(
                             put("type", "roundRect")
                             put("x", bx)
                             put("y", by)
-                            put("w", barW)
-                            put("h", barH)
+                            put("width", barW)
+                            put("height", barH)
                             put("rx", 4.0)
                             put("ry", 4.0)
                             put("fill", fillToken)
@@ -186,8 +186,8 @@ private fun buildGachaPityCanvasProps(
                             put("x", cx)
                             put("y", (by - 4.0).coerceAtLeast(10.0))
                             put("text", pity.toString())
-                            put("fill", "textSecondary")
-                            put("fontSize", 8.5)
+                            put("color", "onSurfaceVariant")
+                            put("size", 10.0)
                             put("align", "center")
                         },
                     )
@@ -195,10 +195,10 @@ private fun buildGachaPityCanvasProps(
                         buildJsonObject {
                             put("type", "text")
                             put("x", cx)
-                            put("y", height - 8.0)
+                            put("y", height - 7.0)
                             put("text", item.record.name.take(2))
-                            put("fill", "textSecondary")
-                            put("fontSize", 8.5)
+                            put("color", "onSurfaceVariant")
+                            put("size", 10.0)
                             put("align", "center")
                         },
                     )

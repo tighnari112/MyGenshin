@@ -15,19 +15,24 @@ import com.mygenshin.core.model.WikiArtifactDetail
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiCharacterDetail
 import com.mygenshin.core.model.WikiMaterial
+import com.mygenshin.core.model.WikiMechanicIndex
+import com.mygenshin.core.model.WikiMechanicMatch
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.model.WikiSyncStatus
 import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.model.WikiWeaponDetail
 import com.mygenshin.core.network.SnapMetadataApiClient
 import com.mygenshin.core.network.YattaApiClient
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
@@ -66,6 +71,27 @@ class OfflineFirstWikiRepository(
         wikiDao.observeAllDailyDomains().map { list -> list.map { it.toDomain() } }
 
     override fun observeLastSyncTimeMillis(): Flow<Long> = prefsStore.lastWikiSyncMillis
+
+    override suspend fun searchCachedMechanics(query: String, limit: Int): List<WikiMechanicMatch> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        return withContext(Dispatchers.Default) {
+            val charDetails = wikiDao.getCachedCharacterDetails().mapNotNull { row ->
+                runCatching { json.decodeFromString<WikiCharacterDetail>(row.detailJson) }.getOrNull()
+            }
+            val weaponDetails = wikiDao.getCachedWeaponDetails().mapNotNull { row ->
+                runCatching { json.decodeFromString<WikiWeaponDetail>(row.detailJson) }.getOrNull()
+            }
+            val artifacts = wikiDao.observeArtifactSummaries().first().map { it.toDomain() }
+            WikiMechanicIndex.searchMechanics(
+                query = trimmed,
+                characterDetails = charDetails,
+                weaponDetails = weaponDetails,
+                artifacts = artifacts,
+                limit = limit,
+            )
+        }
+    }
 
     override suspend fun syncMetadataIfEmpty(): Result<Unit> {
         if (wikiDao.countCharacters() > 0) {

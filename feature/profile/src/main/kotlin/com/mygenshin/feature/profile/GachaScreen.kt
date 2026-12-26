@@ -66,14 +66,14 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun GachaRoute(
     gachaRepository: GachaRepository,
     onBack: () -> Unit,
-    onOpenWishPlanner: () -> Unit = {},
+    onOpenWishPlanner: (selectedUid: String?) -> Unit = {},
 ) {
     val viewModel: GachaViewModel = viewModel(
         factory = GachaViewModel.factory(gachaRepository),
@@ -182,40 +182,27 @@ private fun readBoundedUtf8Text(input: java.io.InputStream, maxBytes: Int): Stri
 fun GachaScreen(
     state: GachaUiState,
     onAction: (GachaAction) -> Unit,
-    onOpenWishPlanner: () -> Unit = {},
+    onOpenWishPlanner: (selectedUid: String?) -> Unit = {},
 ) {
     val spacing = GsTheme.spacing
     val colorScheme = MiuixTheme.colorScheme
     val summary = state.summary
+    var showManageSheet by remember { mutableStateOf(false) }
 
     Scaffold(containerColor = colorScheme.surface) { innerPadding ->
         GsPage(
             title = "抽卡分析",
             actions = {
                 GsActionIcon(
-                    symbol = GsIcons.Expedition,
-                    contentDescription = "抽卡概率规划",
-                    onClick = onOpenWishPlanner,
-                )
-                GsActionIcon(
                     symbol = GsIcons.Add,
-                    contentDescription = "导入 UIGF JSON",
+                    contentDescription = "导入抽卡记录",
                     onClick = { onAction(GachaAction.OpenImportSheet) },
                 )
                 if (state.hasRecords) {
                     GsActionIcon(
-                        symbol = GsIcons.Bookmark,
-                        contentDescription = "导出 UIGF v4 JSON",
-                        onClick = { onAction(GachaAction.RequestExport) },
-                    )
-                    GsActionIcon(
-                        symbol = GsIcons.Close,
-                        contentDescription = "清空当前 UID 记录",
-                        onClick = {
-                            state.selectedUid?.let { uid ->
-                                onAction(GachaAction.RequestClear(uid))
-                            }
-                        },
+                        symbol = GsIcons.Settings,
+                        contentDescription = "记录管理",
+                        onClick = { showManageSheet = true },
                     )
                 }
             },
@@ -231,7 +218,7 @@ fun GachaScreen(
             }
 
             item(key = "wish_planner_banner") {
-                GsCard(onClick = onOpenWishPlanner) {
+                GsCard(onClick = { onOpenWishPlanner(state.selectedUid) }) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -239,12 +226,12 @@ fun GachaScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "精确 DP 抽卡概率与原石规划",
+                                text = "抽卡概率规划",
                                 style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
                                 color = colorScheme.onSurface,
                             )
                             Text(
-                                text = "自动读取垫抽与大保底 · 含捕获明光与概率曲线",
+                                text = "自动同步当前垫抽与大保底 · 查看概率曲线",
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = colorScheme.onSurfaceVariantSummary,
                             )
@@ -331,7 +318,7 @@ fun GachaScreen(
                     items = summary.pools,
                     key = { stats -> "pool_${stats.pool.name}" },
                 ) { stats ->
-                    Column(verticalArrangement = Arrangement.spacedBy(spacing.cardGap)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
                         PoolStatsCard(stats = stats)
                         if (stats.fiveStarHistory.size >= 2) {
                             GachaPityCanvasCard(stats = stats)
@@ -342,6 +329,42 @@ fun GachaScreen(
 
             item(key = "bottom_spacer") {
                 Spacer(Modifier.height(spacing.xl))
+            }
+        }
+
+        OverlayBottomSheet(
+            show = showManageSheet,
+            title = "记录管理",
+            onDismissRequest = { showManageSheet = false },
+            surface = gsBottomSheetSurface(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+            ) {
+                TextButton(
+                    text = "导出 UIGF v4 JSON",
+                    onClick = {
+                        showManageSheet = false
+                        onAction(GachaAction.RequestExport)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColors(),
+                )
+                TextButton(
+                    text = "清空当前 UID 记录",
+                    onClick = {
+                        showManageSheet = false
+                        state.selectedUid?.let { uid ->
+                            onAction(GachaAction.RequestClear(uid))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColors(),
+                )
+                Spacer(Modifier.height(spacing.xs))
             }
         }
 
@@ -408,43 +431,6 @@ private fun MessageCard(
                 colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }
-    }
-}
-
-@Composable
-private fun SelectableChip(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val colorScheme = MiuixTheme.colorScheme
-    val shape = GsTheme.shapes.chip
-    Box(
-        modifier = Modifier
-            .squircleBackground(
-                color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
-                cornerRadius = shape,
-            )
-            .then(
-                if (selected) {
-                    Modifier.squircleBorder(
-                        width = 1.dp,
-                        color = colorScheme.primary,
-                        cornerRadius = shape,
-                    )
-                } else {
-                    Modifier
-                },
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(
-            text = text,
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceContainer,
-            maxLines = 1,
-        )
     }
 }
 
@@ -541,18 +527,41 @@ private fun PoolStatsCard(stats: GachaPoolStats) {
             }
         }
         if (stats.fiveStarHistory.isNotEmpty()) {
+            var expandedHistory by remember(stats.pool) { mutableStateOf(false) }
+            val visibleHistory = if (expandedHistory || stats.fiveStarHistory.size <= 8) {
+                stats.fiveStarHistory
+            } else {
+                stats.fiveStarHistory.take(8)
+            }
             Spacer(Modifier.height(spacing.md))
-            Text(
-                text = "5★ 出货历史",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
-                color = colorScheme.onSurfaceVariantSummary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "5★ 出货历史 (${stats.fiveStarHistory.size})",
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                    color = colorScheme.onSurfaceVariantSummary,
+                )
+                if (stats.fiveStarHistory.size > 8) {
+                    Text(
+                        text = if (expandedHistory) "收起" else "展开全部",
+                        modifier = Modifier
+                            .squircleClip(GsTheme.shapes.tag)
+                            .clickable { expandedHistory = !expandedHistory }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colorScheme.primary,
+                    )
+                }
+            }
             Spacer(Modifier.height(spacing.xs))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                stats.fiveStarHistory.forEach { pull ->
+                visibleHistory.forEach { pull ->
                     FiveStarHistoryChip(pull = pull)
                 }
             }

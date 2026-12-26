@@ -78,6 +78,12 @@ import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsResinRing
 import com.mygenshin.core.ui.GsSectionHeader
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as lazyItems
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -93,6 +99,7 @@ fun TodayRoute(
     buildPlanRepository: BuildPlanRepository,
     accountRepository: AccountRepository,
     playerDataRepository: PlayerDataRepository,
+    ownedInventoryFlow: Flow<Map<Int, Int>> = flowOf(emptyMap()),
     contentPadding: PaddingValues,
     onOpenLogin: () -> Unit,
     onOpenAccountManage: () -> Unit,
@@ -107,6 +114,7 @@ fun TodayRoute(
             buildPlanRepository = buildPlanRepository,
             accountRepository = accountRepository,
             playerDataRepository = playerDataRepository,
+            ownedInventoryFlow = ownedInventoryFlow,
         ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -522,10 +530,12 @@ private fun LiveNoteResinCard(
             )
             Spacer(Modifier.width(spacing.lg))
             Column(modifier = Modifier.weight(1f)) {
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = "原粹树脂",
@@ -548,10 +558,7 @@ private fun LiveNoteResinCard(
                             } else {
                                 ResinEstimator.formatDurationHourMinute(live.remainingResinSeconds)
                             },
-                            style = MiuixTheme.textStyles.footnote1.copy(
-                                fontFeatureSettings = "tnum",
-                                fontWeight = FontWeight.Medium,
-                            ),
+                            style = GsTheme.typography.numberCaption,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             maxLines = 1,
                             softWrap = false,
@@ -730,28 +737,61 @@ private fun LiveNoteExpeditionCard(note: DailyNote) {
             )
         } else {
             val (ongoing, finished) = partitioned
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.md),
-                verticalAlignment = Alignment.Top,
-            ) {
+            if (ongoing.isEmpty() || finished.isEmpty()) {
+                val singleHeader = if (ongoing.isEmpty()) {
+                    "已完成 (${finished.size})"
+                } else {
+                    "进行中 (${ongoing.size})"
+                }
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
                     Text(
-                        text = "进行中 (${ongoing.size})",
+                        text = singleHeader,
                         style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
-                    if (ongoing.isEmpty()) {
-                        Text(
-                            text = "全部完成",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(vertical = 6.dp),
-                        )
+                    val entries: List<Pair<ExpeditionInfo, String>> = if (ongoing.isEmpty()) {
+                        finished.map { it to "可领取" }
                     } else {
+                        ongoing.map { (exp, rem) -> exp to ResinEstimator.formatExpeditionRemaining(rem) }
+                    }
+                    entries.chunked(2).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        ) {
+                            rowItems.forEach { (exp, label) ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    LiveNoteExpeditionCompactRow(
+                                        expedition = exp,
+                                        statusText = label,
+                                        highlighted = ongoing.isEmpty(),
+                                    )
+                                }
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.md),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
+                        Text(
+                            text = "进行中 (${ongoing.size})",
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
                         ongoing.forEach { (exp, remaining) ->
                             LiveNoteExpeditionCompactRow(
                                 expedition = exp,
@@ -760,24 +800,15 @@ private fun LiveNoteExpeditionCard(note: DailyNote) {
                             )
                         }
                     }
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
-                ) {
-                    Text(
-                        text = "已完成 (${finished.size})",
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    if (finished.isEmpty()) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                    ) {
                         Text(
-                            text = "暂无",
-                            style = MiuixTheme.textStyles.footnote2,
+                            text = "已完成 (${finished.size})",
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(vertical = 6.dp),
                         )
-                    } else {
                         finished.forEach { exp ->
                             LiveNoteExpeditionCompactRow(
                                 expedition = exp,
@@ -841,10 +872,11 @@ private fun LiveNoteExpeditionCompactRow(
         Spacer(Modifier.width(spacing.xs))
         Text(
             text = statusText,
-            style = MiuixTheme.textStyles.footnote2.copy(
-                fontFeatureSettings = "tnum",
-                fontWeight = if (highlighted) FontWeight.Medium else FontWeight.Normal,
-            ),
+            style = if (highlighted) {
+                GsTheme.emphasized(GsTheme.typography.numberCaption, FontWeight.Medium)
+            } else {
+                GsTheme.typography.numberCaption
+            },
             color = MiuixTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 1,
@@ -919,13 +951,36 @@ private fun TodayPlanMaterialsCard(
         } else {
             val match = state.match
             if (match.matchedMaterials.isNotEmpty()) {
-                Text(
-                    text = "养成计划待刷",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
+                var expandMatchedMaterials by remember(state.selectedDay) { mutableStateOf(false) }
+                val visibleMatched = if (expandMatchedMaterials || match.matchedMaterials.size <= 3) {
+                    match.matchedMaterials
+                } else {
+                    match.matchedMaterials.take(3)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "养成计划待刷 (${match.matchedMaterials.size})",
+                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                    if (match.matchedMaterials.size > 3) {
+                        Text(
+                            text = if (expandMatchedMaterials) "收起" else "展开全部",
+                            modifier = Modifier
+                                .squircleClip(GsTheme.shapes.tag)
+                                .clickable { expandMatchedMaterials = !expandMatchedMaterials }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.primary,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(spacing.sm))
-                match.matchedMaterials.forEachIndexed { index, material ->
+                visibleMatched.forEachIndexed { index, material ->
                     if (index > 0) {
                         Box(
                             modifier = Modifier
@@ -1013,10 +1068,22 @@ private fun TodayOpenDomainsCard(
     openDomains: List<TodayOpenDomain>,
 ) {
     val spacing = GsTheme.spacing
-    GsCard {
-        val visibleCategories = TodayDomainCategory.entries.filter { cat ->
+    val visibleCategories = remember(openDomains) {
+        TodayDomainCategory.entries.filter { cat ->
             openDomains.any { it.category == cat }
         }
+    }
+    var expandedCategories by remember(openDomains.size) {
+        mutableStateOf(
+            if (openDomains.size > 6) {
+                setOfNotNull(visibleCategories.firstOrNull())
+            } else {
+                visibleCategories.toSet()
+            },
+        )
+    }
+
+    GsCard {
         visibleCategories.forEachIndexed { catIndex, category ->
             if (catIndex > 0) {
                 Box(
@@ -1027,18 +1094,42 @@ private fun TodayOpenDomainsCard(
                         .background(MiuixTheme.colorScheme.dividerLine),
                 )
             }
-            Text(
-                text = category.displayName,
-                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                color = MiuixTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(spacing.sm))
             val domains = openDomains.filter { it.category == category }
-            domains.forEachIndexed { index, openDomain ->
-                if (index > 0) {
-                    Spacer(Modifier.height(spacing.sm))
+            val isExpanded = category in expandedCategories
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .squircleClip(GsTheme.shapes.tag)
+                    .clickable {
+                        expandedCategories = if (isExpanded) {
+                            expandedCategories - category
+                        } else {
+                            expandedCategories + category
+                        }
+                    }
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${category.displayName} (${domains.size})",
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = if (isExpanded) "收起" else "展开",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.primary,
+                )
+            }
+            if (isExpanded) {
+                Spacer(Modifier.height(spacing.sm))
+                domains.forEachIndexed { index, openDomain ->
+                    if (index > 0) {
+                        Spacer(Modifier.height(spacing.sm))
+                    }
+                    OpenDomainRow(openDomain = openDomain)
                 }
-                OpenDomainRow(openDomain = openDomain)
             }
         }
     }
@@ -1052,17 +1143,27 @@ private fun TodayEventCalendarCard(
     onRefresh: () -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    GsCard {
-        when {
-            isLoading && events.isEmpty() -> {
+    var tickMinute by remember(events) { mutableStateOf(System.currentTimeMillis() / 60_000L) }
+    LaunchedEffect(events) {
+        while (true) {
+            delay(60_000L)
+            tickMinute = System.currentTimeMillis() / 60_000L
+        }
+    }
+
+    when {
+        isLoading && events.isEmpty() -> {
+            GsCard {
                 Text(
                     text = "正在加载国服活动日历…",
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
+        }
 
-            events.isEmpty() -> {
+        events.isEmpty() -> {
+            GsCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1085,24 +1186,32 @@ private fun TodayEventCalendarCard(
                     )
                 }
             }
+        }
 
-            else -> {
-                val activeEvents = remember(events) {
-                    events.filter { formatEventCountdown(it.endTime) != "已结束" }
-                        .ifEmpty { events }
-                        .take(8)
-                }
-                activeEvents.forEachIndexed { index, event ->
-                    if (index > 0) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = spacing.md)
-                                .height(1.dp)
-                                .background(MiuixTheme.colorScheme.dividerLine),
-                        )
+        else -> {
+            val activeEvents = remember(events, tickMinute) {
+                events.filter { formatEventCountdown(it.endTime) != "已结束" }
+                    .ifEmpty { events }
+                    .take(8)
+            }
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = spacing.cardGap),
+                contentPadding = PaddingValues(horizontal = spacing.pageHorizontal),
+                horizontalArrangement = Arrangement.spacedBy(spacing.cardGap),
+            ) {
+                lazyItems(
+                    items = activeEvents,
+                    key = { "${it.title}_${it.endTime}" },
+                ) { event ->
+                    top.yukonga.miuix.kmp.basic.Card(
+                        modifier = Modifier.width(292.dp),
+                        cornerRadius = GsTheme.shapes.card,
+                        insideMargin = PaddingValues(spacing.cardInner),
+                    ) {
+                        GameEventRow(event = event, refreshKey = tickMinute)
                     }
-                    GameEventRow(event = event)
                 }
             }
         }
@@ -1110,10 +1219,13 @@ private fun TodayEventCalendarCard(
 }
 
 @Composable
-private fun GameEventRow(event: GameEvent) {
+private fun GameEventRow(
+    event: GameEvent,
+    refreshKey: Long = 0L,
+) {
     val spacing = GsTheme.spacing
     val colorScheme = MiuixTheme.colorScheme
-    val countdown = remember(event.endTime) { formatEventCountdown(event.endTime) }
+    val countdown = remember(event.endTime, refreshKey) { formatEventCountdown(event.endTime) }
     val endDateLabel = remember(event.endTime) { event.endTime.take(10) }
     val hasBanner = event.bannerUrl.isNotBlank()
 

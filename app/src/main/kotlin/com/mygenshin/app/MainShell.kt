@@ -143,6 +143,7 @@ fun MainShell(
                         buildPlanRepository = container.buildPlanRepository,
                         accountRepository = container.accountRepository,
                         playerDataRepository = container.playerDataRepository,
+                        ownedInventoryFlow = container.preferencesStore.materialInventory,
                         contentPadding = innerPadding,
                         onOpenLogin = onOpenLogin,
                         onOpenAccountManage = onOpenAccountManage,

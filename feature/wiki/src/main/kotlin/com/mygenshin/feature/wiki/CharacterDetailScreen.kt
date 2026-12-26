@@ -414,9 +414,9 @@ private fun CharacterHeaderCard(detail: WikiCharacterDetail) {
                 Spacer(modifier = Modifier.height(4.dp))
                 StarsText(rarity = summary.rarity)
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val element = summary.element
                     if (element != null) {
@@ -429,15 +429,6 @@ private fun CharacterHeaderCard(detail: WikiCharacterDetail) {
                 }
             }
         }
-        if (detail.detail.isNotBlank()) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = GenshinTextFormatter.cleanDescription(detail.detail),
-                style = MiuixTheme.textStyles.body2,
-                color = colorScheme.onSurfaceVariantSummary,
-            )
-        }
-        Spacer(modifier = Modifier.height(10.dp))
         val infoLines = buildList {
             if (detail.constellationName.isNotBlank()) add("命之座：${detail.constellationName}")
             if (detail.affiliation.isNotBlank()) add("所属：${detail.affiliation}")
@@ -450,13 +441,42 @@ private fun CharacterHeaderCard(detail: WikiCharacterDetail) {
             }
             if (cvParts.isNotEmpty()) add("CV：${cvParts.joinToString(" / ")}")
         }
-        infoLines.forEach { line ->
-            Text(
-                text = line,
-                style = MiuixTheme.textStyles.footnote1,
-                color = colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(vertical = 1.dp),
-            )
+        val cleanedBio = remember(detail.detail) { GenshinTextFormatter.cleanDescription(detail.detail) }
+        if (cleanedBio.isNotBlank() || infoLines.isNotEmpty()) {
+            var bioExpanded by remember(summary.id) { mutableStateOf(false) }
+            Spacer(modifier = Modifier.height(10.dp))
+            if (cleanedBio.isNotBlank()) {
+                Text(
+                    text = cleanedBio,
+                    style = MiuixTheme.textStyles.body2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    maxLines = if (bioExpanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (bioExpanded && infoLines.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                infoLines.forEach { line ->
+                    Text(
+                        text = line,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(vertical = 1.dp),
+                    )
+                }
+            }
+            if (infoLines.isNotEmpty() || cleanedBio.length > 48) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (bioExpanded) "收起资料" else "展开档案与配音",
+                    modifier = Modifier
+                        .squircleClip(GsTheme.shapes.tag)
+                        .clickable { bioExpanded = !bioExpanded }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.primary,
+                )
+            }
         }
     }
 }

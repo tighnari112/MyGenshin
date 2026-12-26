@@ -10,6 +10,7 @@ import com.mygenshin.core.model.WikiArtifact
 import com.mygenshin.core.model.WikiArtifactDetail
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiMaterial
+import com.mygenshin.core.model.WikiMechanicMatch
 import com.mygenshin.core.model.WikiSyncStatus
 import com.mygenshin.core.model.WikiWeapon
 import java.util.Locale
@@ -48,12 +49,20 @@ data class WikiFilterState(
             selectedRarities.size +
             selectedRegions.size +
             selectedMaterialCategories.size
+
+    fun activeCountFor(tab: WikiTab): Int = when (tab) {
+        WikiTab.CHARACTER -> selectedElements.size + selectedRarities.size + selectedRegions.size
+        WikiTab.WEAPON -> selectedWeaponTypes.size + selectedRarities.size
+        WikiTab.ARTIFACT -> selectedRarities.size
+        WikiTab.MATERIAL -> selectedMaterialCategories.size
+    }
 }
 
 @Immutable
 data class WikiUiState(
     val selectedTab: WikiTab = WikiTab.CHARACTER,
     val query: String = "",
+    val mechanicMatches: List<WikiMechanicMatch> = emptyList(),
     val filter: WikiFilterState = WikiFilterState(),
     val showFilterSheet: Boolean = false,
     val characters: List<WikiCharacter> = emptyList(),
@@ -142,9 +151,10 @@ fun filterCharacters(
     items: List<WikiCharacter>,
     query: String,
     filter: WikiFilterState,
+    mechanicMatchedIds: Set<String> = emptySet(),
 ): List<WikiCharacter> {
     val filtered = items.filter { item ->
-        GenshinTextFormatter.matchesSearch(query, item.name, item.route) &&
+        (GenshinTextFormatter.matchesSearch(query, item.name, item.route) || item.id in mechanicMatchedIds) &&
             (filter.selectedElements.isEmpty() || item.element in filter.selectedElements) &&
             (filter.selectedRarities.isEmpty() || item.rarity in filter.selectedRarities) &&
             (
@@ -172,9 +182,10 @@ fun filterWeapons(
     items: List<WikiWeapon>,
     query: String,
     filter: WikiFilterState,
+    mechanicMatchedIds: Set<String> = emptySet(),
 ): List<WikiWeapon> {
     val filtered = items.filter { item ->
-        GenshinTextFormatter.matchesSearch(query, item.name, item.route) &&
+        (GenshinTextFormatter.matchesSearch(query, item.name, item.route) || item.id.toString() in mechanicMatchedIds) &&
             (filter.selectedWeaponTypes.isEmpty() || item.weaponType in filter.selectedWeaponTypes) &&
             (filter.selectedRarities.isEmpty() || item.rarity in filter.selectedRarities)
     }
@@ -196,9 +207,10 @@ fun filterArtifacts(
     items: List<WikiArtifact>,
     query: String,
     filter: WikiFilterState,
+    mechanicMatchedIds: Set<String> = emptySet(),
 ): List<WikiArtifact> {
     val filtered = items.filter { item ->
-        GenshinTextFormatter.matchesSearch(query, item.name, item.route) &&
+        (GenshinTextFormatter.matchesSearch(query, item.name, item.route) || item.id.toString() in mechanicMatchedIds) &&
             (filter.selectedRarities.isEmpty() || item.maxRarity in filter.selectedRarities)
     }
     return when (filter.sortMode) {

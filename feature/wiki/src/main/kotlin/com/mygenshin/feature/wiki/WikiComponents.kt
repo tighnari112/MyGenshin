@@ -262,7 +262,7 @@ internal fun StatTile(
     val colorScheme = MiuixTheme.colorScheme
     Column(
         modifier = modifier
-            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
             .padding(12.dp),
     ) {
         Text(

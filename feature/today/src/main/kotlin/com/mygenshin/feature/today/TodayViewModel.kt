@@ -62,6 +62,7 @@ class TodayViewModel(
     private val buildPlanRepository: BuildPlanRepository,
     private val accountRepository: AccountRepository,
     private val playerDataRepository: PlayerDataRepository,
+    ownedInventoryFlow: Flow<Map<Int, Int>> = flowOf(emptyMap()),
 ) : ViewModel() {
 
     private val selectedDay = MutableStateFlow(todayDayOfWeek())
@@ -92,7 +93,8 @@ class TodayViewModel(
         wikiRepository.observeAllDailyDomains(),
         wikiRepository.observeMaterials(),
         buildPlanRepository.observePlans(),
-    ) { day, domains, materials, plans ->
+        ownedInventoryFlow,
+    ) { day, domains, materials, plans, ownedInventory ->
         WikiTodaySnapshot(
             day = day,
             hasDomainData = domains.isNotEmpty(),
@@ -102,6 +104,7 @@ class TodayViewModel(
                 domains = domains,
                 plans = plans,
                 materials = materials,
+                ownedInventory = ownedInventory,
             ),
             isSyncing = false,
             syncMessage = null,
@@ -352,6 +355,7 @@ class TodayViewModel(
             buildPlanRepository: BuildPlanRepository,
             accountRepository: AccountRepository,
             playerDataRepository: PlayerDataRepository,
+            ownedInventoryFlow: Flow<Map<Int, Int>> = flowOf(emptyMap()),
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -360,6 +364,7 @@ class TodayViewModel(
                     buildPlanRepository = buildPlanRepository,
                     accountRepository = accountRepository,
                     playerDataRepository = playerDataRepository,
+                    ownedInventoryFlow = ownedInventoryFlow,
                 ) as T
         }
     }

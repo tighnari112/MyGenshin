@@ -52,6 +52,7 @@ import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.model.WikiArtifact
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiMaterial
+import com.mygenshin.core.model.WikiMechanicIndex
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.model.WikiSyncStatus
 import com.mygenshin.core.model.WikiWeapon
@@ -109,23 +110,33 @@ fun WikiScreen(
     onAction: (WikiAction) -> Unit,
     contentPadding: PaddingValues,
 ) {
-    val filteredCharacters = remember(state.selectedTab, state.characters, state.query, state.filter) {
+    val charMechanicIds = remember(state.mechanicMatches) {
+        state.mechanicMatches.filter { it.entityType == "character" }.mapTo(HashSet()) { it.id }
+    }
+    val weaponMechanicIds = remember(state.mechanicMatches) {
+        state.mechanicMatches.filter { it.entityType == "weapon" }.mapTo(HashSet()) { it.id }
+    }
+    val artifactMechanicIds = remember(state.mechanicMatches) {
+        state.mechanicMatches.filter { it.entityType == "artifact" }.mapTo(HashSet()) { it.id }
+    }
+
+    val filteredCharacters = remember(state.selectedTab, state.characters, state.query, state.filter, charMechanicIds) {
         if (state.selectedTab == WikiTab.CHARACTER) {
-            filterCharacters(state.characters, state.query, state.filter)
+            filterCharacters(state.characters, state.query, state.filter, charMechanicIds)
         } else {
             emptyList()
         }
     }
-    val filteredWeapons = remember(state.selectedTab, state.weapons, state.query, state.filter) {
+    val filteredWeapons = remember(state.selectedTab, state.weapons, state.query, state.filter, weaponMechanicIds) {
         if (state.selectedTab == WikiTab.WEAPON) {
-            filterWeapons(state.weapons, state.query, state.filter)
+            filterWeapons(state.weapons, state.query, state.filter, weaponMechanicIds)
         } else {
             emptyList()
         }
     }
-    val filteredArtifacts = remember(state.selectedTab, state.artifacts, state.query, state.filter) {
+    val filteredArtifacts = remember(state.selectedTab, state.artifacts, state.query, state.filter, artifactMechanicIds) {
         if (state.selectedTab == WikiTab.ARTIFACT) {
-            filterArtifacts(state.artifacts, state.query, state.filter)
+            filterArtifacts(state.artifacts, state.query, state.filter, artifactMechanicIds)
         } else {
             emptyList()
         }
@@ -141,7 +152,7 @@ fun WikiScreen(
         state.weapons.isEmpty() &&
         state.artifacts.isEmpty() &&
         state.materials.isEmpty()
-    val hasActiveQueryOrFilter = state.query.isNotBlank() || state.filter.activeCount > 0
+    val hasActiveQueryOrFilter = state.query.isNotBlank() || state.filter.activeCountFor(state.selectedTab) > 0
     val selectedCount = state.selectedCharacterIds.size + state.selectedWeaponIds.size
 
     GsPage(
@@ -176,6 +187,52 @@ fun WikiScreen(
                 query = state.query,
                 onQueryChange = { onAction(WikiAction.UpdateQuery(it)) },
             )
+        }
+        val trimmedQuery = state.query.trim()
+        val showMechanicChips = state.selectedTab != WikiTab.MATERIAL &&
+            (trimmedQuery.isEmpty() || trimmedQuery in WikiMechanicIndex.suggestedMechanicTags)
+        if (showMechanicChips) {
+            item(key = "mechanic_quick_chips") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    WikiMechanicIndex.suggestedMechanicTags.forEach { tag ->
+                        val isSelected = trimmedQuery == tag
+                        WikiChip(
+                            label = tag,
+                            selected = isSelected,
+                            onClick = {
+                                onAction(WikiAction.UpdateQuery(if (isSelected) "" else tag))
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        val activeTabMechanicCount = when (state.selectedTab) {
+            WikiTab.CHARACTER -> charMechanicIds.size
+            WikiTab.WEAPON -> weaponMechanicIds.size
+            WikiTab.ARTIFACT -> artifactMechanicIds.size
+            WikiTab.MATERIAL -> 0
+        }
+        if (trimmedQuery.isNotEmpty() && activeTabMechanicCount > 0) {
+            item(key = "mechanic_match_hint") {
+                Text(
+                    text = "机制检索命中 $activeTabMechanicCount 项（基于已缓存图鉴详情）",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 8.dp),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.primary,
+                )
+            }
         }
         item(key = "wiki_tabs") {
             Box(
@@ -340,7 +397,7 @@ private fun WikiSearchBar(
             modifier = Modifier.fillMaxWidth(),
             insideMargin = DpSize(14.dp, 12.dp),
             cornerRadius = 18.dp,
-            label = "搜索名称、拼音或别名",
+            label = "搜索名称、拼音、别名或机制",
             useLabelAsPlaceholder = true,
             singleLine = true,
             leadingIcon = {
@@ -407,7 +464,11 @@ private fun FloatingCompareBar(
                 maxLines = 1,
             )
             Text(
-                text = "点击同类条目加入对比",
+                text = when {
+                    count >= MAX_COMPARE_SELECTION -> "已达上限，请开始对比或取消已选项"
+                    count < 2 -> "再选 ${2 - count} 个同类条目即可对比"
+                    else -> "点击同类条目加入对比"
+                },
                 style = MiuixTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
@@ -417,14 +478,15 @@ private fun FloatingCompareBar(
         TextButton(
             text = "取消",
             onClick = { onAction(WikiAction.ExitCompareMode) },
-            minHeight = 36.dp,
+            minHeight = 40.dp,
             insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             colors = ButtonDefaults.textButtonColors(),
         )
         TextButton(
             text = "对比",
             onClick = { onAction(WikiAction.OpenCompareSheet) },
-            minHeight = 36.dp,
+            enabled = count >= 2,
+            minHeight = 40.dp,
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             colors = ButtonDefaults.textButtonColorsPrimary(),
         )
@@ -892,55 +954,66 @@ private fun WikiFilterSheet(
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding(),
         ) {
-            CardSubtitle("元素")
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                ElementType.entries.forEach { element ->
-                    GsElementChip(
-                        element = element,
-                        selected = element in filter.selectedElements,
-                        onClick = { onAction(WikiAction.ToggleElementFilter(element)) },
-                    )
+            if (state.selectedTab == WikiTab.CHARACTER) {
+                CardSubtitle("元素")
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ElementType.entries.forEach { element ->
+                        GsElementChip(
+                            element = element,
+                            selected = element in filter.selectedElements,
+                            onClick = { onAction(WikiAction.ToggleElementFilter(element)) },
+                        )
+                    }
                 }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            CardSubtitle("武器类型")
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                WeaponType.entries.forEach { weaponType ->
-                    WikiChip(
-                        label = weaponType.displayName,
-                        selected = weaponType in filter.selectedWeaponTypes,
-                        onClick = { onAction(WikiAction.ToggleWeaponTypeFilter(weaponType)) },
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            CardSubtitle("星级")
-            Spacer(modifier = Modifier.height(8.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(Rarity.FIVE, Rarity.FOUR, Rarity.THREE).forEach { rarity ->
-                    WikiChip(
-                        label = "${rarity.stars}★",
-                        selected = rarity in filter.selectedRarities,
-                        onClick = { onAction(WikiAction.ToggleRarityFilter(rarity)) },
-                    )
-                }
-            }
-
-            if (regions.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            if (state.selectedTab == WikiTab.WEAPON) {
+                CardSubtitle("武器类型")
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    WeaponType.entries.forEach { weaponType ->
+                        WikiChip(
+                            label = weaponType.displayName,
+                            selected = weaponType in filter.selectedWeaponTypes,
+                            onClick = { onAction(WikiAction.ToggleWeaponTypeFilter(weaponType)) },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            if (state.selectedTab != WikiTab.MATERIAL) {
+                CardSubtitle("星级")
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val rarityOptions = if (state.selectedTab == WikiTab.CHARACTER) {
+                        listOf(Rarity.FIVE, Rarity.FOUR)
+                    } else {
+                        listOf(Rarity.FIVE, Rarity.FOUR, Rarity.THREE)
+                    }
+                    rarityOptions.forEach { rarity ->
+                        WikiChip(
+                            label = "${rarity.stars}★",
+                            selected = rarity in filter.selectedRarities,
+                            onClick = { onAction(WikiAction.ToggleRarityFilter(rarity)) },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            if (state.selectedTab == WikiTab.CHARACTER && regions.isNotEmpty()) {
                 CardSubtitle("地区")
                 Spacer(modifier = Modifier.height(8.dp))
                 FlowRow(
@@ -955,9 +1028,27 @@ private fun WikiFilterSheet(
                         )
                     }
                 }
+                Spacer(modifier = Modifier.height(16.dp))
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            if (state.selectedTab == WikiTab.MATERIAL) {
+                CardSubtitle("材料分类")
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MaterialCategoryFilters.forEach { category ->
+                        WikiChip(
+                            label = category,
+                            selected = category in filter.selectedMaterialCategories,
+                            onClick = { onAction(WikiAction.ToggleMaterialCategory(category)) },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
             CardSubtitle("排序方式")
             Spacer(modifier = Modifier.height(8.dp))
             FlowRow(
