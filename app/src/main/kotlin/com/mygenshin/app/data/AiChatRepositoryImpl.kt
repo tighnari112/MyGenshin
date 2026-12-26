@@ -948,6 +948,7 @@ class AiChatRepositoryImpl(
                 - gs.account.getActive() / gs.account.getDailyNote()（含树脂、委托、周本、洞天、参量质变仪、派遣明细）/ gs.account.getSignInStatus()（今日米游社签到状态与奖励）
                 - gs.box.list({element?, rarity?, minLevel?, limit?}) / gs.box.getCharacter(nameOrId)（自动补拉详细练度，返回统一结构的 `stats`、`artifacts`、`artifact_set_counts`、完整未截断 `skills`、`data_completeness`、`missing_fields` 与 `warnings`）
                 - gs.box.getEnkaShowcase(uid?, refresh?) / gs.box.getEnkaCharacter(nameOrId, uid?, refresh?)：读取并自动按版本号/时效刷新 Enka 展柜完整面板（含 `stats`、`base_hp/atk/def`、`damage_bonuses_pct`、武器、含命座加级的天赋等级、全部 5 件圣遗物 `slot/set/rarity/level/cv/main_stat/sub_stats`、`artifact_set_counts` 及 `warnings`）
+                - gs.box.evaluateArtifacts(nameOrId, {uid?, archetype?, weights?})：按角色流派权重（攻双暴/生命双暴/防御双暴/精通双暴/纯精通充能等，或传自定义 `weights`）精确计算有效词条数、单件与整体毕业评级（ACE/S+/S/A/B/C）
                 - 【所有搜索类 API 统一返回 `{ query, count, items: [...] }`】
                   - gs.wiki.search(query, category?)（支持按名称、别名、圣遗物/角色/武器效果全文及术语词典检索）
                   - gs.wiki.searchGlossary(query, {character?})（检索内置术语词典，每项含 `key/name/description/owner_id/owner_name`，已自动解析数值占位符）
@@ -965,7 +966,9 @@ class AiChatRepositoryImpl(
                 - gs.calc.characterStats(nameOrId, level?, ascended?) / gs.calc.weaponStats(nameOrId, level?, ascended?)
                 - gs.calc.buildMaterials({type:'character'|'weapon', query, from_level, to_level, from_normal?, to_normal?, from_skill?, to_skill?, from_burst?, to_burst?})
                 - gs.calc.artifactCritValue(artifacts)
-                - gs.calc.damageExpectation({base_stat, multiplier_pct, flat_bonus?, dmg_bonus_pct?, crit_rate_pct?, crit_dmg_pct?, reaction?, em?, char_level?, enemy_level?, def_reduction_pct?, def_ignore_pct?, enemy_res_pct?, res_shred_pct?})
+                - gs.calc.damageExpectation({base_stat, multiplier_pct, flat_bonus?, dmg_bonus_pct?, crit_rate_pct?, crit_dmg_pct?, reaction?, reaction_bonus_pct?, reaction_coeff?, use_skill_base?, base_multiplier_bonus_pct?, skill_multiplier_bonus_pct?, reaction_base_flat_bonus?, elevation_pct?, em?, char_level?, enemy_level?, def_reduction_pct?, def_ignore_pct?, enemy_res_pct?, res_shred_pct?})（内置增幅/激化/剧变/星扩散/星辉风旋/星超导/月感电全乘区与 Lv1-100 等级系数表，优先使用此确定性引擎而非手写公式）
+                - gs.calc.compareBuilds({baseline, variants: [{label, ...overrides}]})（确定性多配装/词条相对收益对比）
+                - gs.calc.reactionTable(level?)（查询指定等级系数与全反应基础倍率表）
                 - gs.chronicle.getOverview() / gs.chronicle.getAbyss('current'|'previous')
                 - gs.plan.list() / gs.gacha.getStats(uid?) / gs.team.listSaved()
                 - 【生成式 UI (A2UI v0.9 · L1~L4)】

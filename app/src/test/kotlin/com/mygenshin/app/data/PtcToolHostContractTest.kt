@@ -59,8 +59,27 @@ class PtcToolHostContractTest {
         crit.fields("total_cv", "piece_count", "grade", "pieces")
         crit.getValue("pieces").jsonArray.single().jsonObject.fields("pos", "cv")
         val damage = bridge.call("calc.damageExpectation")
-        damage.fields("expected", "crit", "non_crit", "multipliers")
-        damage.getValue("multipliers").jsonObject.fields("base", "dmg_bonus", "crit_expected", "reaction", "def", "res")
+        damage.fields("expected", "crit", "non_crit", "reaction_kind", "reaction_name", "formula_summary", "multipliers")
+        damage.getValue("multipliers").jsonObject.fields(
+            "base",
+            "dmg_bonus",
+            "crit_expected",
+            "crit_hit",
+            "reaction",
+            "em_bonus",
+            "def",
+            "res",
+            "elevation",
+            "level_multiplier",
+        )
+        val compare = bridge.call(
+            "calc.compareBuilds",
+            """{"baseline":{"base_stat":2000},"variants":[{"label":"v1","base_stat":2200}]}""",
+        )
+        compare.fields("baseline", "variants")
+        val reactionTable = bridge.call("calc.reactionTable", """{"char_level":90}""")
+        assertEquals(true, reactionTable.containsKey("level_multiplier"))
+        assertEquals(true, reactionTable.containsKey("supported_reactions"))
         val chars = bridge.call("wiki.search", """{"query":"神里","category":"character"}""")
         chars.fields("query", "count", "items")
         assertEquals(JsonPrimitive(2), chars["count"])

@@ -43,6 +43,9 @@ import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.model.ArtifactBuildEvaluation
+import com.mygenshin.core.model.ArtifactBuildEvaluator
+import com.mygenshin.core.model.ArtifactPieceEvaluation
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.EnkaArtifact
 import com.mygenshin.core.model.EnkaArtifactStat
@@ -108,6 +111,11 @@ fun EnkaShowcaseScreen(
     onBack: () -> Unit = {},
     onOpenCharacterDetail: (characterId: String) -> Unit = {},
 ) {
+    val selectedBuildEval: ArtifactBuildEvaluation? = remember(state.selectedCharacter) {
+        state.selectedCharacter?.takeIf { it.artifacts.isNotEmpty() }?.let {
+            ArtifactBuildEvaluator.evaluateEnkaCharacter(it)
+        }
+    }
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = "Enka 展柜查询",
@@ -151,18 +159,19 @@ fun EnkaShowcaseScreen(
                             EnkaCharacterStatsCard(
                                 character = character,
                                 profileUid = profile.uid,
+                                buildEval = selectedBuildEval,
                             )
                         }
                         item(key = "enka_character_weapon_${character.avatarId}") {
                             EnkaWeaponTalentCard(character = character)
                         }
-                        items(
-                            items = character.artifacts.take(5),
-                            key = { artifact ->
-                                "enka_artifact_${character.avatarId}_${artifact.equipType}_${artifact.itemId}"
-                            },
-                        ) { artifact ->
-                            EnkaArtifactCard(artifact = artifact)
+                        character.artifacts.take(5).forEachIndexed { idx, artifact ->
+                            item(key = "enka_artifact_${character.avatarId}_${artifact.equipType}_${artifact.itemId}") {
+                                EnkaArtifactCard(
+                                    artifact = artifact,
+                                    pieceEvaluation = selectedBuildEval?.pieces?.getOrNull(idx),
+                                )
+                            }
                         }
                         item(key = "enka_character_actions_${character.avatarId}") {
                             EnkaCharacterActionsCard(
@@ -494,6 +503,7 @@ private fun EnkaCharacterSelector(
 private fun EnkaCharacterStatsCard(
     character: EnkaCharacter,
     profileUid: String,
+    buildEval: ArtifactBuildEvaluation? = null,
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val colors = GsTheme.colors
@@ -549,6 +559,7 @@ private fun EnkaCharacterStatsCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -563,12 +574,33 @@ private fun EnkaCharacterStatsCard(
                     maxLines = 1,
                 )
             }
-            Text(
-                text = "UID $profileUid",
-                style = GsTheme.typography.numberCaption,
-                color = colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-            )
+            if (buildEval != null) {
+                Column(
+                    modifier = Modifier.weight(1.3f),
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    Text(
+                        text = "${buildEval.archetype.displayName} · ${buildEval.grade.code} ${buildEval.grade.label}",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = String.format(java.util.Locale.US, "有效 %.1f 词条", buildEval.totalEffectiveRolls),
+                        style = GsTheme.typography.numberTitle,
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                Text(
+                    text = "UID $profileUid",
+                    style = GsTheme.typography.numberCaption,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
+            }
         }
         Spacer(Modifier.height(10.dp))
         stats.chunked(2).forEachIndexed { index, rowStats ->
@@ -685,7 +717,10 @@ private fun EnkaWeaponTalentCard(character: EnkaCharacter) {
 }
 
 @Composable
-private fun EnkaArtifactCard(artifact: EnkaArtifact) {
+private fun EnkaArtifactCard(
+    artifact: EnkaArtifact,
+    pieceEvaluation: ArtifactPieceEvaluation? = null,
+) {
     val colorScheme = MiuixTheme.colorScheme
     GsCard {
         Row(
@@ -730,13 +765,22 @@ private fun EnkaArtifactCard(artifact: EnkaArtifact) {
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "单件 CV",
+                    text = if (pieceEvaluation != null) {
+                        String.format(
+                            java.util.Locale.US,
+                            "有效 %.1f · %s",
+                            pieceEvaluation.effectiveRolls,
+                            pieceEvaluation.grade.code,
+                        )
+                    } else {
+                        "单件 CV"
+                    },
                     style = MiuixTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                 )
                 Text(
-                    text = formatEnkaCritValue(artifact.critValue),
+                    text = "CV ${formatEnkaCritValue(artifact.critValue)}",
                     style = GsTheme.typography.numberBody,
                     color = colorScheme.primary,
                     maxLines = 1,

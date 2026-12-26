@@ -1,6 +1,7 @@
 package com.mygenshin.feature.box
 
 import androidx.compose.runtime.Immutable
+import com.mygenshin.core.model.ArtifactBuildEvaluator
 import com.mygenshin.core.model.CharacterShareCardData
 import com.mygenshin.core.model.EnkaCharacter
 import com.mygenshin.core.model.EnkaProfile
@@ -102,18 +103,26 @@ fun enkaArtifactSummaries(character: EnkaCharacter): List<Triple<String, String,
 fun buildEnkaShareCardData(
     uid: String,
     character: EnkaCharacter,
-): CharacterShareCardData = CharacterShareCardData(
-    characterName = character.name,
-    uid = uid,
-    element = character.element,
-    rarity = character.rarity,
-    level = character.level,
-    constellation = character.constellation,
-    friendship = character.friendship,
-    weaponName = character.weapon?.name.orEmpty(),
-    weaponDetail = enkaWeaponDetail(character),
-    primaryStats = enkaPrimaryStats(character),
-    skillSummary = enkaSkillSummary(character),
-    artifactSummaries = enkaArtifactSummaries(character),
-    totalCritValue = enkaTotalCritValue(character).takeIf { it > 0.0 },
-)
+): CharacterShareCardData {
+    val buildEval = if (character.artifacts.isNotEmpty()) {
+        ArtifactBuildEvaluator.evaluateEnkaCharacter(character)
+    } else {
+        null
+    }
+    return CharacterShareCardData(
+        characterName = character.name,
+        uid = uid,
+        element = character.element,
+        rarity = character.rarity,
+        level = character.level,
+        constellation = character.constellation,
+        friendship = character.friendship,
+        weaponName = character.weapon?.name.orEmpty(),
+        weaponDetail = enkaWeaponDetail(character),
+        primaryStats = enkaPrimaryStats(character),
+        skillSummary = enkaSkillSummary(character),
+        artifactSummaries = enkaArtifactSummaries(character),
+        totalCritValue = enkaTotalCritValue(character).takeIf { it > 0.0 },
+        effectiveRollsSummary = buildEval?.compactSummary.orEmpty(),
+    )
+}

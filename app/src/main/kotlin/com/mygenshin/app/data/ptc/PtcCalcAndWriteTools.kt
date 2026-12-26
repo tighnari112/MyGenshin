@@ -42,6 +42,12 @@ internal class PtcCalcAndWriteTools(
     fun damageExpectation(args: JsonObject?) =
         PtcHostToolOutcome(GsPtcCalculators.computeDamageExpectation(args).toString(), "计算期望伤害")
 
+    fun compareBuilds(args: JsonObject?) =
+        PtcHostToolOutcome(GsPtcCalculators.computeBuildComparison(args).toString(), "对比配装伤害收益")
+
+    fun reactionTable(args: JsonObject?) =
+        PtcHostToolOutcome(GsPtcCalculators.getReactionTable(args).toString(), "查询等级与反应系数表")
+
     suspend fun characterStats(args: JsonObject?): PtcHostToolOutcome {
         val query = args.str("query", "name", "id")
         val level = (args.int("level") ?: 90).coerceIn(1, 90)

@@ -179,4 +179,5 @@ data class CharacterShareCardData(
     val skillSummary: String = "",
     val artifactSummaries: List<Triple<String, String, String>> = emptyList(), // (slot, mainStat, subStatsLine)
     val totalCritValue: Double? = null,
+    val effectiveRollsSummary: String = "",
 )

@@ -6,6 +6,10 @@ import com.mygenshin.app.data.putEnkaSource
 import com.mygenshin.core.database.dao.GachaDao
 import com.mygenshin.core.database.dao.PlayerCacheDao
 import com.mygenshin.core.database.mapper.toDomain
+import com.mygenshin.core.model.ArtifactBuildArchetype
+import com.mygenshin.core.model.ArtifactBuildEvaluator
+import com.mygenshin.core.model.ArtifactPieceEvalInput
+import com.mygenshin.core.model.ArtifactSubstatEvalInput
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.EnkaCharacter
 import com.mygenshin.core.model.EnkaProfile
@@ -552,6 +556,73 @@ internal class PtcAccountBoxTools(
             serializeEnkaCharacterFields(matched, this)
         }.toString()
         return PtcHostToolOutcome(payload, "Enka 面板：${matched.name} Lv.${matched.level}")
+    }
+
+    suspend fun boxEvaluateArtifacts(args: JsonObject?): PtcHostToolOutcome {
+        val query = args.str("query", "name", "id")
+        val requestedUid = args.str("uid")
+        val forceRefresh = args.bool("refresh", false)
+        val archetypeRaw = args.str("archetype")
+        val customWeights = GsPtcCalculators.parseCustomSubstatWeights(args?.get("weights") as? JsonObject)
+
+        val resolution = resolveEnkaProfile(requestedUid, forceRefresh)
+        val (profile, errorMsg) = resolution
+        if (profile != null) {
+            val travelerElement = parseTravelerElementQuery(query)
+            val matched = profile.characters.firstOrNull { ch ->
+                ch.avatarId.toString() == query ||
+                    ch.name.equals(query, ignoreCase = true) ||
+                    GenshinTextFormatter.matchesSearch(query, ch.name, "") ||
+                    (travelerElement != null && TravelerIdResolver.isTravelerId(ch.avatarId.toString()))
+            }
+            if (matched != null) {
+                val pieces = matched.artifacts.map { art ->
+                    ArtifactPieceEvalInput(
+                        slotName = art.slotName.ifBlank { art.equipType },
+                        setName = art.setName,
+                        mainStatName = art.mainStat.propName,
+                        subStats = art.subStats.map { sub ->
+                            ArtifactSubstatEvalInput(
+                                propId = sub.propId,
+                                propName = sub.propName,
+                                valueText = sub.valueText,
+                                rawValue = sub.rawValue,
+                            )
+                        },
+                    )
+                }
+                val archetype = ArtifactBuildArchetype.parseOrNull(archetypeRaw)
+                    ?: ArtifactBuildEvaluator.inferArchetype(
+                        characterName = matched.name,
+                        maxHp = matched.maxHp,
+                        atk = matched.atk,
+                        def = matched.def,
+                        em = matched.elementalMastery,
+                        critRate = matched.critRate,
+                        critDmg = matched.critDmg,
+                        artifacts = pieces,
+                    )
+                val evaluated = GsPtcCalculators.evaluateArtifactPieces(
+                    pieces = pieces,
+                    characterName = matched.name,
+                    archetypeRaw = archetype.id,
+                    customWeights = customWeights,
+                )
+                val payload = buildJsonObject {
+                    put("status", "ok")
+                    putEnkaSource(resolution)
+                    put("uid", profile.uid)
+                    if (errorMsg != null) put("refresh_warning", errorMsg)
+                    evaluated.forEach { (k, v) -> put(k, v) }
+                }.toString()
+                val summary = (evaluated["summary"] as? JsonPrimitive)?.content ?: "${matched.name} 圣遗物评级"
+                return PtcHostToolOutcome(payload, summary)
+            }
+        }
+        return ptcError(
+            "未在 Enka 展柜中找到角色「$query」的完整圣遗物副词条（米游社接口不含副词条，请在游戏展柜展示该角色并刷新 Enka）。",
+            "$query 缺少副词条数据",
+        )
     }
 
     private suspend fun resolveEnkaProfile(requestedUid: String, forceRefresh: Boolean): EnkaResolution {

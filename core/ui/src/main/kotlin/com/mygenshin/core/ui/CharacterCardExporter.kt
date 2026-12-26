@@ -142,15 +142,22 @@ object CharacterCardExporter {
             canvas.drawRoundRect(statsRect, 32f, 32f, cardPaint)
             canvas.drawText("核心面板", 84f, cursorY + 50f, sectionPaint)
 
-            data.totalCritValue?.takeIf { it > 0.0 }?.let { cv ->
-                val cvText = String.format(Locale.US, "圣遗物双暴分 %.1f", cv)
+            val badgeSummary = when {
+                data.effectiveRollsSummary.isNotBlank() && (data.totalCritValue ?: 0.0) > 0.0 ->
+                    String.format(Locale.US, "%s · CV %.1f", data.effectiveRollsSummary, data.totalCritValue)
+                data.effectiveRollsSummary.isNotBlank() -> data.effectiveRollsSummary
+                (data.totalCritValue ?: 0.0) > 0.0 ->
+                    String.format(Locale.US, "圣遗物双暴分 %.1f", data.totalCritValue)
+                else -> ""
+            }
+            if (badgeSummary.isNotBlank()) {
                 val cvPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = accentArgb
-                    textSize = 28f
+                    textSize = 26f
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 }
-                val w = cvPaint.measureText(cvText)
-                canvas.drawText(cvText, width - 84f - w, cursorY + 50f, cvPaint)
+                val w = cvPaint.measureText(badgeSummary)
+                canvas.drawText(badgeSummary, width - 84f - w, cursorY + 50f, cvPaint)
             }
 
             val colWidth = (width - 168f - 24f) / 2f

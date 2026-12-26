@@ -47,6 +47,10 @@ object GsPtcBootstrap {
             },
             getEnkaCharacter: (nameOrId, uid, refresh) =>
               __call('box.getEnkaCharacter', { query: nameOrId, uid: uid || '', refresh: !!refresh }),
+            evaluateArtifacts: (nameOrId, opts) => {
+              const base = (opts && typeof opts === 'object') ? Object.assign({}, opts, { query: nameOrId }) : { query: nameOrId };
+              return __call('box.evaluateArtifacts', base);
+            },
           }),
           wiki: Object.freeze({
             search: (query, category) => __call('wiki.search', { query, category: category || '' }),
@@ -97,6 +101,8 @@ object GsPtcBootstrap {
             buildMaterials: (params) => __call('calc.buildMaterials', params || {}),
             artifactCritValue: (artifacts) => __call('calc.artifactCritValue', { artifacts: artifacts || [] }),
             damageExpectation: (params) => __call('calc.damageExpectation', params || {}),
+            compareBuilds: (params) => __call('calc.compareBuilds', params || {}),
+            reactionTable: (level) => __call('calc.reactionTable', { char_level: level ?? 90 }),
           }),
           chronicle: Object.freeze({
             getOverview: () => __call('chronicle.getOverview', {}),

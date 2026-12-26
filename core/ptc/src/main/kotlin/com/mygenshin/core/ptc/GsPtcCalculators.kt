@@ -1,8 +1,17 @@
 package com.mygenshin.core.ptc
 
+import com.mygenshin.core.model.ArtifactBuildArchetype
+import com.mygenshin.core.model.ArtifactBuildEvaluator
+import com.mygenshin.core.model.ArtifactPieceEvalInput
+import com.mygenshin.core.model.ArtifactSubstatEvalInput
+import com.mygenshin.core.model.DamageCalcInput
+import com.mygenshin.core.model.GenshinDamageEngine
+import com.mygenshin.core.model.GenshinReactionKind
+import com.mygenshin.core.model.SubstatKind
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -13,76 +22,103 @@ import kotlin.math.round
 
 /**
  * Deterministic Genshin Impact numeric calculators invoked by the PTC sandbox (`gs.calc.*`)
- * so damage multipliers and artifact Crit Value calculations have zero LLM arithmetic error.
+ * backed by [GenshinDamageEngine] and [ArtifactBuildEvaluator] so damage multipliers,
+ * reaction curves (including 6.x/7.x Star-shining/Lunar reactions), and effective substat
+ * rolls have zero LLM arithmetic error.
  */
 object GsPtcCalculators {
 
     private val PERCENT_NUMBER = Regex("""([0-9]+(?:\.[0-9]+)?)""")
 
     fun computeDamageExpectation(args: JsonObject?): JsonObject {
-        val baseStat = args.double("base_stat", "atk", "hp", "def", default = 2000.0)
-        val multiplierPct = args.double("multiplier_pct", "multiplier", default = 100.0)
-        val flatBonus = args.double("flat_bonus", default = 0.0)
-        val dmgBonusPct = args.double("dmg_bonus_pct", "dmg_bonus", default = 46.6)
-        val critRatePct = args.double("crit_rate_pct", "crit_rate", default = 70.0).coerceIn(0.0, 100.0)
-        val critDmgPct = args.double("crit_dmg_pct", "crit_dmg", default = 140.0).coerceAtLeast(0.0)
-        val em = args.double("em", "elemental_mastery", default = 0.0).coerceAtLeast(0.0)
-        val reaction = args.string("reaction").lowercase()
-        val reactionBonusPct = args.double("reaction_bonus_pct", default = 0.0)
-        val charLevel = args.int("char_level", default = 90).coerceIn(1, 100)
-        val enemyLevel = args.int("enemy_level", default = 90).coerceIn(1, 120)
-        val defReductionPct = args.double("def_reduction_pct", default = 0.0).coerceIn(0.0, 90.0)
-        val defIgnorePct = args.double("def_ignore_pct", default = 0.0).coerceIn(0.0, 100.0)
-        val enemyResPct = args.double("enemy_res_pct", default = 10.0)
-        val resShredPct = args.double("res_shred_pct", default = 0.0)
-
-        val baseDmg = baseStat * (multiplierPct / 100.0) + flatBonus
-        val dmgMult = 1.0 + dmgBonusPct / 100.0
-        val cr = critRatePct / 100.0
-        val cd = critDmgPct / 100.0
-        val critExpectedMult = 1.0 + cr * cd
-        val critHitMult = 1.0 + cd
-
-        val ampBase = when (reaction) {
-            "vaporize_2.0", "vaporize_hydro", "melt_2.0", "melt_pyro" -> 2.0
-            "vaporize_1.5", "vaporize", "vaporize_pyro", "melt_1.5", "melt", "melt_cryo" -> 1.5
-            else -> 1.0
-        }
-        val reactionMult = if (ampBase > 1.0) {
-            val emBonus = (2.78 * em) / (em + 1400.0)
-            ampBase * (1.0 + emBonus + reactionBonusPct / 100.0)
-        } else {
-            1.0
-        }
-
-        val defMult = (charLevel + 100.0) / (
-            (charLevel + 100.0) + (enemyLevel + 100.0) * (1.0 - defReductionPct / 100.0) * (1.0 - defIgnorePct / 100.0)
-        )
-
-        val effRes = (enemyResPct - resShredPct) / 100.0
-        val resMult = when {
-            effRes < 0.0 -> 1.0 - effRes / 2.0
-            effRes < 0.75 -> 1.0 - effRes
-            else -> 1.0 / (4.0 * effRes + 1.0)
-        }
-
-        val nonCrit = baseDmg * dmgMult * reactionMult * defMult * resMult
-        val crit = nonCrit * critHitMult
-        val expected = nonCrit * critExpectedMult
-
+        val input = parseDamageInput(args)
+        val result = GenshinDamageEngine.computeDamage(input)
         return buildJsonObject {
-            put("expected", round1(expected))
-            put("crit", round1(crit))
-            put("non_crit", round1(nonCrit))
+            put("expected", result.expected)
+            put("crit", result.crit)
+            put("non_crit", result.nonCrit)
+            put("reaction_kind", result.reaction.id)
+            put("reaction_name", result.reaction.displayName)
+            put("formula_summary", result.formulaSummary)
             put(
                 "multipliers",
                 buildJsonObject {
-                    put("base", round1(baseDmg))
-                    put("dmg_bonus", round4(dmgMult))
-                    put("crit_expected", round4(critExpectedMult))
-                    put("reaction", round4(reactionMult))
-                    put("def", round4(defMult))
-                    put("res", round4(resMult))
+                    put("base", result.breakdown.baseDamage)
+                    put("dmg_bonus", result.breakdown.dmgBonusMultiplier)
+                    put("crit_expected", result.breakdown.critExpectedMultiplier)
+                    put("crit_hit", result.breakdown.critHitMultiplier)
+                    put("reaction", result.breakdown.reactionMultiplier)
+                    put("em_bonus", result.breakdown.emBonusMultiplier)
+                    put("def", result.breakdown.defenseMultiplier)
+                    put("res", result.breakdown.resistanceMultiplier)
+                    put("elevation", result.breakdown.elevationMultiplier)
+                    put("level_multiplier", result.breakdown.levelMultiplier)
+                },
+            )
+        }
+    }
+
+    fun computeBuildComparison(args: JsonObject?): JsonObject {
+        val baselineObj = args?.get("baseline") as? JsonObject ?: args
+        val baseline = parseDamageInput(baselineObj)
+        val variantsArr = args?.get("variants") as? JsonArray ?: JsonArray(emptyList())
+        val variants = variantsArr.mapIndexedNotNull { idx, el ->
+            val obj = el as? JsonObject ?: return@mapIndexedNotNull null
+            val label = obj.string("label", "name").ifBlank { "方案 ${idx + 1}" }
+            val merged = mergeJsonObjects(baselineObj, obj)
+            label to parseDamageInput(merged)
+        }
+        val (baseRes, comparisons) = GenshinDamageEngine.compareBuilds(baseline, variants)
+        return buildJsonObject {
+            put(
+                "baseline",
+                buildJsonObject {
+                    put("expected", baseRes.expected)
+                    put("crit", baseRes.crit)
+                    put("non_crit", baseRes.nonCrit)
+                    put("reaction_kind", baseRes.reaction.id)
+                },
+            )
+            put(
+                "variants",
+                buildJsonArray {
+                    comparisons.forEach { entry ->
+                        add(
+                            buildJsonObject {
+                                put("label", entry.label)
+                                put("expected", entry.expected)
+                                put("crit", entry.crit)
+                                put("non_crit", entry.nonCrit)
+                                put("delta_expected", entry.deltaExpected)
+                                put("delta_pct", entry.deltaPct)
+                            },
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun getReactionTable(args: JsonObject?): JsonObject {
+        val level = args.int("char_level", "level", default = 90).coerceIn(1, 100)
+        val table = GenshinDamageEngine.reactionReferenceTable(level)
+        return buildJsonObject {
+            table.forEach { (k, v) -> put(k, v) }
+            put(
+                "supported_reactions",
+                buildJsonArray {
+                    GenshinReactionKind.entries.forEach { kind ->
+                        add(
+                            buildJsonObject {
+                                put("id", kind.id)
+                                put("name", kind.displayName)
+                                put("category", kind.category.name)
+                                put("coeff", kind.defaultCoeff)
+                                put("ignores_def", kind.ignoresDef)
+                                put("can_crit", kind.defaultCanCrit)
+                            },
+                        )
+                    }
                 },
             )
         }
@@ -137,6 +173,62 @@ object GsPtcCalculators {
         }
     }
 
+    fun parseCustomSubstatWeights(weightsObj: JsonObject?): Map<SubstatKind, Double>? {
+        if (weightsObj == null || weightsObj.isEmpty()) return null
+        val out = LinkedHashMap<SubstatKind, Double>()
+        weightsObj.forEach { (k, v) ->
+            val kind = SubstatKind.fromPropIdOrName(k, k) ?: return@forEach
+            val w = (v as? JsonPrimitive)?.doubleOrNull ?: return@forEach
+            if (w >= 0.0 && w.isFinite()) {
+                out[kind] = w.coerceIn(0.0, 2.0)
+            }
+        }
+        return out.takeIf { it.isNotEmpty() }
+    }
+
+    fun evaluateArtifactPieces(
+        pieces: List<ArtifactPieceEvalInput>,
+        characterName: String,
+        archetypeRaw: String = "",
+        customWeights: Map<SubstatKind, Double>? = null,
+    ): JsonObject {
+        val archetype = ArtifactBuildArchetype.parseOrNull(archetypeRaw)
+            ?: ArtifactBuildEvaluator.inferArchetype(characterName = characterName, artifacts = pieces)
+        val eval = ArtifactBuildEvaluator.evaluatePieces(pieces, archetype, customWeights)
+        return buildJsonObject {
+            put("character", characterName)
+            put("archetype_id", eval.archetype.id)
+            put("archetype", eval.archetype.displayName)
+            put("total_effective_rolls", eval.totalEffectiveRolls)
+            put("total_cv", eval.totalCritValue)
+            put("grade_code", eval.grade.code)
+            put("grade_label", eval.grade.label)
+            put("summary", eval.compactSummary)
+            put(
+                "pieces",
+                buildJsonArray {
+                    eval.pieces.forEach { p ->
+                        add(
+                            buildJsonObject {
+                                put("slot", p.slotName)
+                                put("set", p.setName)
+                                put("effective_rolls", p.effectiveRolls)
+                                put("cv", p.critValue)
+                                put("grade", p.grade.code)
+                                put(
+                                    "substat_rolls",
+                                    buildJsonObject {
+                                        p.matchedSubstats.forEach { (k, v) -> put(k, v) }
+                                    },
+                                )
+                            },
+                        )
+                    }
+                },
+            )
+        }
+    }
+
     fun cvContribution(statName: String, numericValue: Double): Double = when {
         statName.contains("暴击率") || statName.equals("crit_rate", ignoreCase = true) -> numericValue * 2.0
         statName.contains("暴击伤害") || statName.contains("暴伤") || statName.equals("crit_dmg", ignoreCase = true) -> numericValue
@@ -146,15 +238,53 @@ object GsPtcCalculators {
     fun parsePercent(raw: String): Double =
         PERCENT_NUMBER.find(raw)?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: 0.0
 
+    private fun parseDamageInput(args: JsonObject?): DamageCalcInput = DamageCalcInput(
+        baseStat = args.double("base_stat", "atk", "hp", "def", default = 2000.0),
+        multiplierPct = args.double("multiplier_pct", "multiplier", default = 100.0),
+        flatBonus = args.double("flat_bonus", default = 0.0),
+        dmgBonusPct = args.double("dmg_bonus_pct", "dmg_bonus", default = 46.6),
+        critRatePct = args.double("crit_rate_pct", "crit_rate", default = 70.0),
+        critDmgPct = args.double("crit_dmg_pct", "crit_dmg", default = 140.0),
+        em = args.double("em", "elemental_mastery", default = 0.0),
+        reaction = GenshinReactionKind.parse(args.string("reaction")),
+        reactionBonusPct = args.double("reaction_bonus_pct", default = 0.0),
+        reactionCoeffOverride = args.doubleOrNull("reaction_coeff", "reaction_coeff_override"),
+        useSkillBaseForStarReaction = args.bool("use_skill_base", "considered_as_reaction", default = false),
+        baseMultiplierBonusPct = args.double("base_multiplier_bonus_pct", default = 0.0),
+        skillMultiplierBonusPct = args.double("skill_multiplier_bonus_pct", default = 0.0),
+        reactionBaseFlatBonus = args.double("reaction_base_flat_bonus", default = 0.0),
+        elevationPct = args.double("elevation_pct", "zhuosheng_pct", default = 0.0),
+        canCritOverride = args.boolOrNull("can_crit"),
+        charLevel = args.int("char_level", "level", default = 90),
+        enemyLevel = args.int("enemy_level", default = 90),
+        defReductionPct = args.double("def_reduction_pct", default = 0.0),
+        defIgnorePct = args.double("def_ignore_pct", default = 0.0),
+        enemyResPct = args.double("enemy_res_pct", default = 10.0),
+        resShredPct = args.double("res_shred_pct", default = 0.0),
+    )
+
+    private fun mergeJsonObjects(base: JsonObject?, override: JsonObject): JsonObject = buildJsonObject {
+        base?.forEach { (k, v) -> put(k, v) }
+        override.forEach { (k, v) -> put(k, v) }
+    }
+
     private fun round1(v: Double): Double = round(v * 10.0) / 10.0
-    private fun round4(v: Double): Double = round(v * 10000.0) / 10000.0
 
     private fun JsonObject?.string(vararg keys: String): String =
         keys.firstNotNullOfOrNull { (this?.get(it) as? JsonPrimitive)?.contentOrNull } ?: ""
 
     private fun JsonObject?.double(vararg keys: String, default: Double): Double =
-        keys.firstNotNullOfOrNull { (this?.get(it) as? JsonPrimitive)?.doubleOrNull } ?: default
+        doubleOrNull(*keys) ?: default
+
+    private fun JsonObject?.doubleOrNull(vararg keys: String): Double? =
+        keys.firstNotNullOfOrNull { (this?.get(it) as? JsonPrimitive)?.doubleOrNull }
 
     private fun JsonObject?.int(vararg keys: String, default: Int): Int =
         keys.firstNotNullOfOrNull { (this?.get(it) as? JsonPrimitive)?.intOrNull } ?: default
+
+    private fun JsonObject?.bool(vararg keys: String, default: Boolean): Boolean =
+        boolOrNull(*keys) ?: default
+
+    private fun JsonObject?.boolOrNull(vararg keys: String): Boolean? =
+        keys.firstNotNullOfOrNull { (this?.get(it) as? JsonPrimitive)?.booleanOrNull }
 }
