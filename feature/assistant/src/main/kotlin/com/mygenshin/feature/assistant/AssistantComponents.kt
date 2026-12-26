@@ -213,10 +213,26 @@ private fun ScenarioCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun UserMessageBubble(message: AiChatMessage) {
+internal fun UserMessageBubble(
+    message: AiChatMessage,
+    canMutate: Boolean = true,
+    onEdit: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
+) {
     val colorScheme = MiuixTheme.colorScheme
     val shapes = GsTheme.shapes
     val spacing = GsTheme.spacing
+    val copyText = rememberGsCopyText("UserMessage")
+    var copied by remember(message.id) { mutableStateOf(false) }
+    var showActions by remember(message.id) { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_500L)
+            copied = false
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -245,7 +261,9 @@ internal fun UserMessageBubble(message: AiChatMessage) {
             }
             Box(
                 modifier = Modifier
+                    .squircleClip(shapes.cardInner)
                     .squircleBackground(colorScheme.primaryContainer, shapes.cardInner)
+                    .clickable { showActions = !showActions }
                     .padding(horizontal = spacing.md, vertical = spacing.sm),
             ) {
                 Text(
@@ -254,7 +272,66 @@ internal fun UserMessageBubble(message: AiChatMessage) {
                     color = colorScheme.onPrimaryContainer,
                 )
             }
+            if (showActions) {
+                Row(
+                    modifier = Modifier.padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    UserActionChip(
+                        label = if (copied) "已复制" else "复制",
+                        onClick = {
+                            copyText(message.content)
+                            copied = true
+                        },
+                    )
+                    if (canMutate && onEdit != null) {
+                        UserActionChip(
+                            label = "编辑重发",
+                            onClick = {
+                                showActions = false
+                                onEdit()
+                            },
+                        )
+                    }
+                    if (canMutate && onDelete != null) {
+                        UserActionChip(
+                            label = "删除",
+                            danger = true,
+                            onClick = {
+                                showActions = false
+                                onDelete()
+                            },
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun UserActionChip(
+    label: String,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .heightIn(min = 34.dp)
+            .squircleClip(GsTheme.shapes.tag)
+            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote2,
+            color = if (danger) colorScheme.error else colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1257,6 +1334,36 @@ internal fun AssistantInputBar(
             .fillMaxWidth()
             .padding(bottom = effectiveBottomPadding),
     ) {
+        if (state.editingMessageId != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = spacing.pageHorizontal)
+                    .padding(bottom = 6.dp)
+                    .squircleBackground(colorScheme.primaryContainer, GsTheme.shapes.tag)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "正在编辑历史消息 · 发送后将从此轮重新生成",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "取消",
+                    modifier = Modifier
+                        .squircleClip(GsTheme.shapes.tag)
+                        .clickable { onAction(AssistantAction.CancelEditMessage) }
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.footnote2, FontWeight.SemiBold),
+                    color = colorScheme.primary,
+                )
+            }
+        }
         ContextChipRow(state = state, backdrop = backdrop, onAction = onAction)
         Row(
             modifier = Modifier
@@ -1375,6 +1482,18 @@ private fun ContextChipRow(
     onAction: (AssistantAction) -> Unit,
 ) {
     val characterChips = state.selectedContextChips.filterIsInstance<AiContextChip.Character>()
+    val modelShort = remember(state.activeConfig?.model) {
+        state.activeConfig?.model
+            ?.substringAfterLast('/')
+            ?.take(18)
+            ?.ifBlank { "未选模型" }
+            ?: "未配置 AI"
+    }
+    val effortTag = if (state.generationOptions.reasoningEffort != com.mygenshin.core.model.AiReasoningEffort.DEFAULT) {
+        "·${state.generationOptions.reasoningEffort.displayName}"
+    } else {
+        ""
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1384,10 +1503,22 @@ private fun ContextChipRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ContextChipPill(
+            label = "$modelShort$effortTag",
+            selected = false,
+            backdrop = backdrop,
+            onClick = { onAction(AssistantAction.OpenQuickParamsSheet) },
+        )
+        ContextChipPill(
             label = if (state.generationOptions.detailedOutput) "详尽解析" else "简洁输出",
             selected = state.generationOptions.detailedOutput,
             backdrop = backdrop,
             onClick = { onAction(AssistantAction.ToggleDetailedOutput) },
+        )
+        ContextChipPill(
+            label = "+ @角色",
+            selected = characterChips.isNotEmpty(),
+            backdrop = backdrop,
+            onClick = { onAction(AssistantAction.OpenContextPickerSheet) },
         )
         BaseContextChips.forEach { chip ->
             val selected = state.selectedContextChips.any {
@@ -1487,6 +1618,10 @@ internal fun HistorySheet(
 ) {
     val spacing = GsTheme.spacing
     var pendingDelete by remember(state.showHistorySheet) { mutableStateOf<AiChatSession?>(null) }
+    var renamingSession by remember(state.showHistorySheet) { mutableStateOf<AiChatSession?>(null) }
+    var renameDraft by remember(renamingSession?.id) { mutableStateOf(renamingSession?.title.orEmpty()) }
+    val displayedSessions = state.historySearchResults ?: state.sessions
+
     OverlayBottomSheet(
         show = state.showHistorySheet,
         title = "历史会话",
@@ -1496,13 +1631,13 @@ internal fun HistorySheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 520.dp)
+                .heightIn(max = 540.dp)
                 .navigationBarsPadding(),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = spacing.md),
+                    .padding(bottom = spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
@@ -1515,9 +1650,23 @@ internal fun HistorySheet(
                 TextButton(
                     text = "新建对话",
                     onClick = { onAction(AssistantAction.NewConversation) },
-                    minHeight = 36.dp,
+                    minHeight = 40.dp,
                     insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+            if (state.sessions.size > 1 || state.historySearchQuery.isNotEmpty()) {
+                GsTextField(
+                    value = state.historySearchQuery,
+                    onValueChange = { onAction(AssistantAction.UpdateHistorySearch(it)) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = spacing.sm),
+                    insideMargin = DpSize(12.dp, 9.dp),
+                    cornerRadius = 12.dp,
+                    label = "搜索历史会话标题或内容…",
+                    useLabelAsPlaceholder = true,
+                    singleLine = true,
                 )
             }
             Column(
@@ -1527,9 +1676,13 @@ internal fun HistorySheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                if (state.sessions.isEmpty()) {
+                if (displayedSessions.isEmpty()) {
                     Text(
-                        text = "暂无历史会话，发送一条消息即可自动保存。",
+                        text = if (state.historySearchQuery.isNotBlank()) {
+                            "没有匹配「${state.historySearchQuery}」的会话"
+                        } else {
+                            "暂无历史会话，发送一条消息即可自动保存。"
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = spacing.lg),
@@ -1538,16 +1691,60 @@ internal fun HistorySheet(
                         textAlign = TextAlign.Center,
                     )
                 } else {
-                    state.sessions.forEach { session ->
+                    displayedSessions.forEach { session ->
                         HistorySessionRow(
                             session = session,
                             selected = session.id == state.currentSessionId,
                             onSelect = { onAction(AssistantAction.SelectSession(session.id)) },
+                            onRename = {
+                                renamingSession = session
+                                renameDraft = session.title
+                            },
                             onDelete = { pendingDelete = session },
                         )
                     }
                 }
                 Spacer(Modifier.height(spacing.md))
+            }
+        }
+    }
+    OverlayDialog(
+        show = renamingSession != null,
+        title = "重命名会话",
+        onDismissRequest = { renamingSession = null },
+        surface = gsDialogSurface(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            GsTextField(
+                value = renameDraft,
+                onValueChange = { renameDraft = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = "输入会话名称",
+                useLabelAsPlaceholder = true,
+                singleLine = true,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    text = "取消",
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    onClick = { renamingSession = null },
+                )
+                TextButton(
+                    text = "保存",
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    enabled = renameDraft.isNotBlank(),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    onClick = {
+                        renamingSession?.let { onAction(AssistantAction.RenameSession(it.id, renameDraft)) }
+                        renamingSession = null
+                    },
+                )
             }
         }
     }
@@ -1607,6 +1804,7 @@ private fun HistorySessionRow(
     session: AiChatSession,
     selected: Boolean,
     onSelect: () -> Unit,
+    onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val colorScheme = MiuixTheme.colorScheme
@@ -1659,6 +1857,21 @@ private fun HistorySessionRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        Box(
+            modifier = Modifier
+                .squircleClip(GsTheme.shapes.tag)
+                .clickable(role = Role.Button, onClick = onRename)
+                .heightIn(min = 44.dp)
+                .widthIn(min = 44.dp)
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "改名",
+                style = MiuixTheme.textStyles.body2,
+                color = if (selected) colorScheme.onPrimaryContainer else colorScheme.primary,
+            )
         }
         AssistantDeleteButton(onDelete)
     }

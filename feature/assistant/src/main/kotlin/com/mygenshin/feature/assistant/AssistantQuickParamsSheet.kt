@@ -24,19 +24,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.model.AiModelMetadataCatalog
 import com.mygenshin.core.model.AiReasoningEffort
+import com.mygenshin.core.model.AiTokenMeter
 import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsSegmentedTabs
 import com.mygenshin.core.ui.gsBottomSheetSurface
 import java.util.Locale
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.layout.padding
 
 private val MaxOutputPresets: List<Pair<String, Int?>> = listOf(
     "自动" to null,
@@ -73,6 +78,45 @@ internal fun AssistantQuickParamsSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // 0. Live Session Context Usage Meter
+            if (state.messages.isNotEmpty()) {
+                val estimatedSessionTokens = remember(state.messages) {
+                    state.messages.sumOf { msg ->
+                        msg.completionTokens ?: AiTokenMeter.estimateTokens(msg.content)
+                    } + 1_200 // system prompt overhead
+                }
+                val contextCap = (active?.contextLength ?: 128_000).coerceAtLeast(4_096)
+                val ratio = (estimatedSessionTokens.toFloat() / contextCap.toFloat()).coerceIn(0f, 1f)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "本会话上下文估算",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = colorScheme.onSurfaceVariantSummary,
+                        )
+                        Text(
+                            text = "~${AiModelMetadataCatalog.formatTokenCount(estimatedSessionTokens)} / ${AiModelMetadataCatalog.formatTokenCount(contextCap)}",
+                            style = GsTheme.typography.numberCaption,
+                            color = if (ratio > 0.8f) colorScheme.error else colorScheme.primary,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = ratio,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
             // 1. Provider switcher
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -94,7 +94,12 @@ data class AssistantUiState(
     val isLoadingMessages: Boolean = false,
     val errorMessage: String? = null,
     val showHistorySheet: Boolean = false,
+    val historySearchQuery: String = "",
+    val historySearchResults: List<AiChatSession>? = null,
     val showSavedTeamsSheet: Boolean = false,
+    val showContextPickerSheet: Boolean = false,
+    val editingMessageId: String? = null,
+    val lastFinishReason: String? = null,
     val pinnedTools: List<PinnedGenUiTool> = emptyList(),
     val showPinnedToolsSheet: Boolean = false,
     val activePinnedToolId: String? = null,
@@ -113,7 +118,15 @@ sealed interface AssistantAction {
     data object DismissHistorySheet : AssistantAction
     data object NewConversation : AssistantAction
     data class SelectSession(val sessionId: String) : AssistantAction
+    data class RenameSession(val sessionId: String, val newTitle: String) : AssistantAction
+    data class UpdateHistorySearch(val query: String) : AssistantAction
     data class DeleteSession(val sessionId: String) : AssistantAction
+    data class BeginEditMessage(val message: AiChatMessage) : AssistantAction
+    data object CancelEditMessage : AssistantAction
+    data class DeleteMessage(val messageId: String) : AssistantAction
+    data object ContinueLastResponse : AssistantAction
+    data object OpenContextPickerSheet : AssistantAction
+    data object DismissContextPickerSheet : AssistantAction
     data object OpenSavedTeamsSheet : AssistantAction
     data object DismissSavedTeamsSheet : AssistantAction
     data class SaveTeamPlan(val suggestion: AiTeamSuggestion) : AssistantAction

@@ -58,6 +58,7 @@ internal fun AssistantPinnedToolsSheet(
     onAction: (AssistantAction) -> Unit,
     genUiActionDispatcher: GenUiActionDispatcher?,
     onOpenCharacterDetail: (String) -> Unit,
+    onOpenFullScreenTool: ((String) -> Unit)? = null,
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
@@ -102,6 +103,17 @@ internal fun AssistantPinnedToolsSheet(
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     )
                     Spacer(Modifier.weight(1f))
+                    if (onOpenFullScreenTool != null) {
+                        TextButton(
+                            text = "全屏",
+                            onClick = {
+                                onAction(AssistantAction.DismissPinnedToolsSheet)
+                                onOpenFullScreenTool(activeTool.id)
+                            },
+                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
                     TextButton(
                         text = "重命名",
                         onClick = {
@@ -285,7 +297,7 @@ internal fun inferDefaultToolCategory(surface: GenUiSurfaceRecord): String = whe
     else -> "实用卡片"
 }
 
-private class FallbackPinnedToolDispatcher(
+internal class FallbackPinnedToolDispatcher(
     private val onOpenCharacterDetail: (String) -> Unit,
 ) : GenUiActionDispatcher {
     override suspend fun dispatchVerified(

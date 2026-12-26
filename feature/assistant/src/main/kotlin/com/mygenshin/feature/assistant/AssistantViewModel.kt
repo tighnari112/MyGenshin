@@ -206,7 +206,18 @@ class AssistantViewModel(
 
     fun onAction(action: AssistantAction) {
         when (action) {
-            is AssistantAction.UpdateInput -> _uiState.update { it.copy(input = action.value) }
+            is AssistantAction.UpdateInput -> {
+                val prev = _uiState.value.input
+                val shouldOpenPicker = action.value.endsWith("@") &&
+                    !prev.endsWith("@") &&
+                    (action.value.length == 1 || action.value[action.value.length - 2].isWhitespace())
+                _uiState.update {
+                    it.copy(
+                        input = if (shouldOpenPicker) action.value.dropLast(1) else action.value,
+                        showContextPickerSheet = if (shouldOpenPicker) true else it.showContextPickerSheet,
+                    )
+                }
+            }
 
             AssistantAction.Send -> {
                 val state = _uiState.value
@@ -240,14 +251,75 @@ class AssistantViewModel(
 
             is AssistantAction.ApplyScenario -> applyScenario(action.scenario)
 
-            AssistantAction.OpenHistorySheet -> _uiState.update { it.copy(showHistorySheet = true) }
-            AssistantAction.DismissHistorySheet -> _uiState.update { it.copy(showHistorySheet = false) }
+            AssistantAction.OpenHistorySheet -> _uiState.update {
+                it.copy(showHistorySheet = true, historySearchQuery = "", historySearchResults = null)
+            }
+            AssistantAction.DismissHistorySheet -> _uiState.update {
+                it.copy(showHistorySheet = false, historySearchQuery = "", historySearchResults = null)
+            }
 
             AssistantAction.NewConversation -> createNewConversation()
 
             is AssistantAction.SelectSession -> selectSession(action.sessionId)
 
+            is AssistantAction.RenameSession -> _uiState.update { state ->
+                val trimmed = action.newTitle.trim()
+                if (trimmed.isEmpty()) state else state.copy(
+                    sessions = state.sessions.map {
+                        if (it.id == action.sessionId) it.copy(title = trimmed.take(40)) else it
+                    },
+                )
+            }
+
+            is AssistantAction.UpdateHistorySearch -> _uiState.update { state ->
+                val trimmed = action.query.trim()
+                val localFiltered = if (trimmed.isEmpty()) {
+                    null
+                } else {
+                    state.sessions.filter {
+                        it.title.contains(trimmed, ignoreCase = true) ||
+                            it.lastMessagePreview.contains(trimmed, ignoreCase = true)
+                    }
+                }
+                state.copy(historySearchQuery = action.query, historySearchResults = localFiltered)
+            }
+
             is AssistantAction.DeleteSession -> deleteSession(action.sessionId)
+
+            is AssistantAction.BeginEditMessage -> {
+                if (_uiState.value.isStreaming) return
+                val restoredChips = deriveChipsFromLabels(action.message.contextLabels)
+                _uiState.update { state ->
+                    state.copy(
+                        editingMessageId = action.message.id,
+                        input = action.message.content,
+                        selectedContextChips = restoredChips,
+                    )
+                }
+            }
+
+            AssistantAction.CancelEditMessage -> _uiState.update {
+                it.copy(editingMessageId = null, input = "")
+            }
+
+            is AssistantAction.DeleteMessage -> {
+                // Wired to AiChatRepository.deleteMessage upon Wave 4A merge.
+                _uiState.update { state ->
+                    state.copy(
+                        messages = state.messages.filterNot { it.id == action.messageId },
+                        editingMessageId = if (state.editingMessageId == action.messageId) null else state.editingMessageId,
+                    )
+                }
+            }
+
+            AssistantAction.ContinueLastResponse -> {
+                if (!_uiState.value.isStreaming) {
+                    sendMessage("请紧接上文未完成的部分继续输出，不要重复已输出的内容。", emptyList())
+                }
+            }
+
+            AssistantAction.OpenContextPickerSheet -> _uiState.update { it.copy(showContextPickerSheet = true) }
+            AssistantAction.DismissContextPickerSheet -> _uiState.update { it.copy(showContextPickerSheet = false) }
 
             AssistantAction.OpenSavedTeamsSheet -> _uiState.update { it.copy(showSavedTeamsSheet = true) }
             AssistantAction.DismissSavedTeamsSheet -> _uiState.update { it.copy(showSavedTeamsSheet = false) }
