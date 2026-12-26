@@ -30,6 +30,7 @@ import com.mygenshin.core.network.OpenAiToolDefinition
 import com.mygenshin.core.ptc.GsIntentRouter
 import com.mygenshin.core.ptc.GsPtcWritePolicy
 import com.mygenshin.core.ptc.PtcRuntime
+import com.mygenshin.core.ptc.PtcWriteScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -131,9 +132,9 @@ class AiChatRepositoryImpl(
             send(AiStreamEvent.Error("请先在「我的 → AI 服务商配置」中添加并启用一个 OpenAI 兼容模型配置"))
             return@channelFlow
         }
-        val apiKey = credentialStore.loadAiApiKey(config.id).orEmpty()
+        val apiKey = credentialStore.loadAiApiKey(config.id, config.baseUrl).orEmpty()
         if (apiKey.isBlank() && !AiModelMetadataCatalog.isLocalEndpoint(config.baseUrl)) {
-            send(AiStreamEvent.Error("当前配置「${config.name}」尚未填写 API Key，请前往 AI 服务商配置补充"))
+            send(AiStreamEvent.Error("当前配置「${config.name}」尚未填写对应服务商地址的有效 API Key，请前往 AI 服务商配置补充"))
             return@channelFlow
         }
 
@@ -182,17 +183,18 @@ class AiChatRepositoryImpl(
             .map { it.toDomain() }
         val attachedContext = toolExecutor.buildAttachedContextSummary(contextChips)
         val turnIntent = GsIntentRouter.analyze(userText, contextChips)
-        val allowWrite = turnIntent.allowDirectWrite
+        val writeAuth = GsPtcWritePolicy.authorize(userText)
 
         val systemPrompt = buildString {
             append(DEFAULT_GENSHIN_SYSTEM_PROMPT)
             append("\n\n")
             append(turnIntent.routingDirective)
             append("\n\n当前本地写入权限：")
-            if (allowWrite) {
-                append("【已授权】用户本次明确请求写入，可在 run_script 中按需调用 gs.plan.addCharacterPlan / gs.plan.addWeaponPlan / gs.team.save，并在回复中说明写入内容。")
-            } else {
-                append("【仅只读】用户本次未明确要求写入本地数据，请勿调用任何写入方法；如需推荐配队或养成方案，请通过 gs.ui.emit() 输出交互卡片由用户弹窗确认。")
+            when (writeAuth.scope) {
+                PtcWriteScope.ALL -> append("【已授权：养成计划与配队收藏】用户本次明确请求写入，可在 run_script 中按需调用相应写入方法；若目标计划已存在且未明确覆盖，请改用 gs.ui.emit() 弹窗由用户确认。")
+                PtcWriteScope.BUILD_PLAN -> append("【仅授权：养成计划】用户本次仅明确请求写入养成计划，请勿调用配队收藏写入。")
+                PtcWriteScope.TEAM_SAVE -> append("【仅授权：配队收藏】用户本次仅明确请求收藏配队，请勿调用养成计划写入。")
+                PtcWriteScope.NONE -> append("【仅只读】用户本次未明确要求写入本地数据，请勿调用任何写入方法；如需推荐配队或养成方案，请通过 gs.ui.emit() 输出交互卡片由用户弹窗确认。")
             }
             if (config.customSystemPrompt.isNotBlank()) {
                 append("\n\n用户附加偏好：\n")
@@ -228,7 +230,7 @@ class AiChatRepositoryImpl(
         var includeUsage = true
         val toolDefs = if (useTools) ptcToolDefinitions() else emptyList()
         val ptcBridge = ptcToolHost.createBridge(
-            allowWrite = allowWrite,
+            authorization = writeAuth,
             budget = budget,
             onUiEnvelope = { env, prov ->
                 val namespacedId = "${assistantMessageId}_${env.surfaceId}"
