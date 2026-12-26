@@ -11,6 +11,7 @@ import com.mygenshin.core.database.dao.AiDao
 import com.mygenshin.core.database.dao.BuildPlanDao
 import com.mygenshin.core.database.dao.EnkaDao
 import com.mygenshin.core.database.dao.GachaDao
+import com.mygenshin.core.database.dao.PinnedGenUiToolDao
 import com.mygenshin.core.database.dao.PlayerCacheDao
 import com.mygenshin.core.database.dao.WikiDao
 import com.mygenshin.core.database.entity.AiChatMessageEntity
@@ -28,6 +29,7 @@ import com.mygenshin.core.database.entity.GachaRecordEntity
 import com.mygenshin.core.database.entity.MaterialEntity
 import com.mygenshin.core.database.entity.MiyousheAccountEntity
 import com.mygenshin.core.database.entity.OwnedCharacterEntity
+import com.mygenshin.core.database.entity.PinnedGenUiToolEntity
 import com.mygenshin.core.database.entity.SavedTeamPlanEntity
 import com.mygenshin.core.database.entity.StatCurveEntity
 import com.mygenshin.core.database.entity.WeaponEntity
@@ -52,8 +54,9 @@ import com.mygenshin.core.database.entity.WeaponEntity
         SavedTeamPlanEntity::class,
         GachaRecordEntity::class,
         EnkaProfileEntity::class,
+        PinnedGenUiToolEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class MyGenshinDatabase : RoomDatabase() {
@@ -64,6 +67,7 @@ abstract class MyGenshinDatabase : RoomDatabase() {
     abstract fun aiDao(): AiDao
     abstract fun gachaDao(): GachaDao
     abstract fun enkaDao(): EnkaDao
+    abstract fun pinnedGenUiToolDao(): PinnedGenUiToolDao
 
     companion object {
         internal val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -276,6 +280,33 @@ abstract class MyGenshinDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS pinned_genui_tools (
+                        id TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        category TEXT NOT NULL,
+                        sourceSessionId TEXT NOT NULL,
+                        sourceMessageId TEXT NOT NULL,
+                        surfaceJson TEXT NOT NULL,
+                        userDataModelJson TEXT NOT NULL,
+                        stateRevision INTEGER NOT NULL,
+                        computedRevision INTEGER NOT NULL,
+                        pinnedAtMillis INTEGER NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL,
+                        PRIMARY KEY(id)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_pinned_genui_tools_updatedAtMillis " +
+                        "ON pinned_genui_tools(updatedAtMillis)",
+                )
+            }
+        }
+
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -284,6 +315,7 @@ abstract class MyGenshinDatabase : RoomDatabase() {
             MIGRATION_5_6,
             MIGRATION_6_7,
             MIGRATION_7_8,
+            MIGRATION_8_9,
         )
 
         fun create(context: Context): MyGenshinDatabase = Room.databaseBuilder(
