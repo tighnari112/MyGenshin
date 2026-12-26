@@ -47,6 +47,7 @@ import com.mygenshin.core.network.YattaApiClient
 import com.mygenshin.app.worker.MiyousheAutoSignInScheduler
 import com.mygenshin.core.ptc.GenUiScriptExecutor
 import com.mygenshin.core.ptc.PtcRuntime
+import com.mygenshin.core.network.NetworkClients
 import com.mygenshin.core.ptc.QuickJsPtcRuntime
 import com.mygenshin.core.ptc.QuickJsUiRuntime
 import com.mygenshin.core.ui.gsPreloadAllIconsToDisk
@@ -57,10 +58,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import okhttp3.Dispatcher
-import okhttp3.OkHttpClient
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Context) {
     val preferencesStore: AppPreferencesStore = AppPreferencesStore(context)
@@ -219,7 +217,11 @@ class AppContainer(context: Context) {
                 if (signPrefs != null) {
                     MiyousheAutoSignInScheduler.syncSchedule(context, signPrefs.enabled)
                     if (signPrefs.enabled) {
-                        runCatching { MiyousheAutoSignInScheduler.runIfDue(this@AppContainer, force = false) }
+                        try {
+                            MiyousheAutoSignInScheduler.runIfDue(this@AppContainer, force = false)
+                        } catch (_: Throwable) {
+                            // Cold-start auto sign-in is best-effort.
+                        }
                     }
                 }
             }
@@ -231,7 +233,11 @@ class AppContainer(context: Context) {
         MiyousheAutoSignInScheduler.syncSchedule(appContext, enabled)
         if (enabled) {
             preloadScope.launch(Dispatchers.IO) {
-                runCatching { MiyousheAutoSignInScheduler.runIfDue(this@AppContainer, force = false) }
+                try {
+                    MiyousheAutoSignInScheduler.runIfDue(this@AppContainer, force = false)
+                } catch (_: Throwable) {
+                    // Triggered sign-in is best-effort.
+                }
             }
         }
     }
@@ -309,16 +315,7 @@ class MyGenshinApplication : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
-        val imageHttpClient = OkHttpClient.Builder()
-            .dispatcher(
-                Dispatcher().apply {
-                    maxRequests = 32
-                    maxRequestsPerHost = 12
-                },
-            )
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .build()
+        val imageHttpClient = NetworkClients.coilImage
         return ImageLoader.Builder(context)
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { imageHttpClient }))

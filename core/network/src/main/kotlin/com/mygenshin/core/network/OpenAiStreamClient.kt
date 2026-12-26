@@ -3,10 +3,15 @@ package com.mygenshin.core.network
 import com.mygenshin.core.model.AiDiscoveredModel
 import com.mygenshin.core.model.AiModelMetadataCatalog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -23,18 +28,21 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import okhttp3.ConnectionPool
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.EOFException
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
-import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 data class OpenAiToolDefinition(
     val name: String,
@@ -56,6 +64,8 @@ data class OpenAiStreamRoundResult(
     val toolCalls: List<AssembledToolCall>,
     val finishReason: String?,
     val usage: OpenAiTokenUsage? = null,
+    val sawDoneMarker: Boolean = false,
+    val truncatedEof: Boolean = false,
 )
 
 class OpenAiHttpException(
@@ -83,14 +93,16 @@ class OpenAiStreamClient(
         ).forEach { (k, v) -> reqBuilder.header(k, v) }
 
         val call = httpClient.newCall(reqBuilder.build())
-        call.execute().use { response ->
-            val bodyStr = response.body?.string().orEmpty()
+        executeCancellable(call).use { response ->
             if (!response.isSuccessful) {
+                val rawErr = runCatching { response.peekBody(4096).string() }.getOrDefault("")
+                val safeErr = NetworkErrorSanitizer.sanitizeBodySnippet(rawErr)
                 throw OpenAiHttpException(
                     statusCode = response.code,
-                    message = "获取模型列表失败 (HTTP ${response.code})${if (bodyStr.isNotBlank()) ": ${bodyStr.take(800)}" else ""}",
+                    message = "获取模型列表失败 (HTTP ${response.code})${if (safeErr.isNotBlank()) ": $safeErr" else ""}",
                 )
             }
+            val bodyStr = response.body.string()
             if (bodyStr.isBlank()) {
                 throw IOException("模型列表响应为空")
             }
@@ -156,82 +168,176 @@ class OpenAiStreamClient(
         ).forEach { (k, v) -> reqBuilder.header(k, v) }
 
         val call = httpClient.newCall(reqBuilder.build())
-        val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
-            if (cause != null) call.cancel()
-        }
         val contentBuilder = StringBuilder()
         val reasoningBuilder = StringBuilder()
         val thinkSplitter = ThinkTagStreamSplitter()
         val toolAccumulator = OpenAiToolCallAccumulator()
         var lastFinishReason: String? = null
         var lastUsage: OpenAiTokenUsage? = null
+        var sawDoneMarker = false
+        var sawAnySseEvent = false
 
-        try {
-            call.execute().use { response ->
-                if (!response.isSuccessful) {
-                    val errBody = response.body?.string().orEmpty().take(800)
-                    throw OpenAiHttpException(
-                        statusCode = response.code,
-                        message = "AI 接口返回 HTTP ${response.code}${if (errBody.isNotBlank()) ": $errBody" else ""}",
-                    )
-                }
-                val source = response.body?.source()
-                    ?: throw IOException("AI 接口响应为空")
-
-                while (!source.exhausted()) {
-                    currentCoroutineContext().ensureActive()
-                    val line = source.readUtf8Line() ?: break
-                    val chunk = OpenAiSseParser.parseLine(line) ?: continue
-                    if (chunk.isDone) break
-                    if (!chunk.reasoningDelta.isNullOrEmpty()) {
-                        reasoningBuilder.append(chunk.reasoningDelta)
-                        onReasoningDelta(chunk.reasoningDelta)
+        coroutineScope {
+            var streamFinished = false
+            val cancelWatcher = launch(start = CoroutineStart.UNDISPATCHED) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    if (!streamFinished) {
+                        call.cancel()
                     }
-                    if (!chunk.contentDelta.isNullOrEmpty()) {
-                        val split = thinkSplitter.push(chunk.contentDelta)
-                        if (split.reasoning.isNotEmpty()) {
-                            reasoningBuilder.append(split.reasoning)
-                            onReasoningDelta(split.reasoning)
-                        }
-                        if (split.content.isNotEmpty()) {
-                            contentBuilder.append(split.content)
-                            onTextDelta(split.content)
-                        }
-                    }
-                    if (chunk.toolCallDeltas.isNotEmpty()) {
-                        toolAccumulator.accept(chunk.toolCallDeltas)
-                    }
-                    if (chunk.finishReason != null) {
-                        lastFinishReason = chunk.finishReason
-                    }
-                    if (chunk.usage != null) {
-                        lastUsage = chunk.usage
-                    }
-                }
-                val tail = thinkSplitter.flush()
-                if (tail.reasoning.isNotEmpty()) {
-                    reasoningBuilder.append(tail.reasoning)
-                    onReasoningDelta(tail.reasoning)
-                }
-                if (tail.content.isNotEmpty()) {
-                    contentBuilder.append(tail.content)
-                    onTextDelta(tail.content)
                 }
             }
-        } catch (e: Exception) {
-            call.cancel()
-            throw e
-        } finally {
-            cancelHandle.dispose()
+            try {
+                executeCancellable(call).use { response ->
+                    if (!response.isSuccessful) {
+                        val rawErr = runCatching { response.peekBody(4096).string() }.getOrDefault("")
+                        val safeErr = NetworkErrorSanitizer.sanitizeBodySnippet(rawErr)
+                        throw OpenAiHttpException(
+                            statusCode = response.code,
+                            message = "AI 接口返回 HTTP ${response.code}${if (safeErr.isNotBlank()) ": $safeErr" else ""}",
+                        )
+                    }
+                    val source = response.body.source()
+
+                    val rawNonSsePreview = StringBuilder()
+                    while (!source.exhausted()) {
+                        currentCoroutineContext().ensureActive()
+                        val line = source.readUtf8Line() ?: break
+                        val trimmed = line.trim()
+                        if (trimmed.isEmpty()) continue
+                        if (!trimmed.startsWith("data:") && !trimmed.startsWith("event:") && !trimmed.startsWith(":")) {
+                            if (!sawAnySseEvent && rawNonSsePreview.length < 2048) {
+                                rawNonSsePreview.append(trimmed)
+                            }
+                            continue
+                        }
+                        sawAnySseEvent = true
+                        val inlineErr = extractSseDataError(trimmed)
+                        if (inlineErr != null) {
+                            throw IOException("AI 服务端流错误：$inlineErr")
+                        }
+                        val chunk = OpenAiSseParser.parseLine(line) ?: continue
+                        if (chunk.isDone) {
+                            sawDoneMarker = true
+                            break
+                        }
+                        if (!chunk.reasoningDelta.isNullOrEmpty()) {
+                            reasoningBuilder.append(chunk.reasoningDelta)
+                            onReasoningDelta(chunk.reasoningDelta)
+                        }
+                        if (!chunk.contentDelta.isNullOrEmpty()) {
+                            val split = thinkSplitter.push(chunk.contentDelta)
+                            if (split.reasoning.isNotEmpty()) {
+                                reasoningBuilder.append(split.reasoning)
+                                onReasoningDelta(split.reasoning)
+                            }
+                            if (split.content.isNotEmpty()) {
+                                contentBuilder.append(split.content)
+                                onTextDelta(split.content)
+                            }
+                        }
+                        if (chunk.toolCallDeltas.isNotEmpty()) {
+                            toolAccumulator.accept(chunk.toolCallDeltas)
+                        }
+                        if (chunk.finishReason != null) {
+                            lastFinishReason = chunk.finishReason
+                        }
+                        if (chunk.usage != null) {
+                            lastUsage = chunk.usage
+                        }
+                    }
+                    if (!sawAnySseEvent && rawNonSsePreview.isNotEmpty()) {
+                        val jsonErr = extractJsonErrorObject(rawNonSsePreview.toString())
+                        if (jsonErr != null) {
+                            throw IOException("AI 服务端返回错误：$jsonErr")
+                        }
+                    }
+                    val tail = thinkSplitter.flush()
+                    if (tail.reasoning.isNotEmpty()) {
+                        reasoningBuilder.append(tail.reasoning)
+                        onReasoningDelta(tail.reasoning)
+                    }
+                    if (tail.content.isNotEmpty()) {
+                        contentBuilder.append(tail.content)
+                        onTextDelta(tail.content)
+                    }
+                }
+                streamFinished = true
+            } catch (e: Throwable) {
+                call.cancel()
+                if (!currentCoroutineContext().isActive) {
+                    throw CancellationException("AI 流请求已取消", e)
+                }
+                throw e
+            } finally {
+                streamFinished = true
+                cancelWatcher.cancel()
+            }
         }
 
+        val truncatedEof = !sawDoneMarker && lastFinishReason == null
         return OpenAiStreamRoundResult(
             content = contentBuilder.toString(),
             reasoning = reasoningBuilder.toString(),
             toolCalls = toolAccumulator.buildAll(),
             finishReason = lastFinishReason,
             usage = lastUsage,
+            sawDoneMarker = sawDoneMarker,
+            truncatedEof = truncatedEof,
         )
+    }
+
+    private suspend fun executeCancellable(call: Call): Response =
+        suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (!cont.isCompleted) {
+                            cont.resumeWithException(e)
+                        }
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        if (cont.isActive) {
+                            cont.resume(response) { _, _, _ ->
+                                response.close()
+                            }
+                        } else {
+                            response.close()
+                        }
+                    }
+                },
+            )
+        }
+
+    private fun extractSseDataError(trimmedLine: String): String? {
+        if (!trimmedLine.startsWith("data:")) return null
+        val payload = trimmedLine.removePrefix("data:").trim()
+        if (!payload.startsWith("{") || !payload.contains("\"error\"")) return null
+        return extractJsonErrorObject(payload)
+    }
+
+    private fun extractJsonErrorObject(payload: String): String? {
+        val root = runCatching { lenientJson.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return null
+        val errEl = root["error"] ?: return null
+        val rawMsg = when (errEl) {
+            is JsonPrimitive -> errEl.contentOrNull
+            is JsonObject -> {
+                val msg = (errEl["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                val code = (errEl["code"] as? JsonPrimitive)?.contentOrNull
+                    ?: (errEl["type"] as? JsonPrimitive)?.contentOrNull
+                when {
+                    msg.isNotBlank() && !code.isNullOrBlank() -> "$msg ($code)"
+                    msg.isNotBlank() -> msg
+                    !code.isNullOrBlank() -> code
+                    else -> errEl.toString()
+                }
+            }
+            else -> errEl.toString()
+        }
+        return NetworkErrorSanitizer.sanitizeBodySnippet(rawMsg, maxChars = 240).ifBlank { null }
     }
 
     private fun buildMessagesArray(messages: List<OpenAiChatRequestMessage>): JsonArray =
@@ -500,14 +606,6 @@ class OpenAiStreamClient(
             return false
         }
 
-        fun defaultStreamClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(300, TimeUnit.SECONDS)
-            .callTimeout(0, TimeUnit.SECONDS)
-            .pingInterval(25, TimeUnit.SECONDS)
-            .connectionPool(ConnectionPool(4, 30, TimeUnit.SECONDS))
-            .retryOnConnectionFailure(true)
-            .build()
+        fun defaultStreamClient(): OkHttpClient = NetworkClients.aiStream
     }
 }

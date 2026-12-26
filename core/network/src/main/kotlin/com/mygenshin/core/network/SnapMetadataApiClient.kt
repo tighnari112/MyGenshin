@@ -37,8 +37,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.time.OffsetDateTime
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 
 /**
  * Snap.Hutao-compatible Genshin CHS metadata client backed by `Snap.Metadata` mirrors.
@@ -53,7 +51,12 @@ class SnapMetadataApiClient(
     private val mirrorBaseUrls: List<String> = DEFAULT_MIRROR_BASES,
 ) {
     private val cacheMutex = Mutex()
-    private val proudParamsCache = ConcurrentHashMap<Int, Map<Int, List<Double>>>()
+    private val proudParamsCache = BoundedLruTtlCache<Int, Map<Int, List<Double>>>(
+        maxEntries = 48,
+        maxBytes = 2L * 1024L * 1024L,
+        ttlMillis = 30L * 60_000L,
+        sizeEstimator = { map -> map.values.sumOf { it.size.toLong() * 8L + 32L } + 64L },
+    )
     @Volatile
     private var preferredMirrorIndex: Int = 0
     private var metaIndexCache: Map<String, String>? = null
@@ -90,11 +93,11 @@ class SnapMetadataApiClient(
 
     suspend fun fetchCharacterProudParams(id: String): Map<Int, List<Double>> {
         val numericId = TravelerIdResolver.numericCharacterId(id) ?: return emptyMap()
-        proudParamsCache[numericId]?.let { return it }
+        proudParamsCache.get(numericId)?.let { return it }
         val avatarObj = fetchJsonElement("Avatar/$numericId.json").jsonObject
         val parsed = extractProudParamsMap(avatarObj["SkillDepot"] as? JsonObject)
         if (parsed.isNotEmpty()) {
-            proudParamsCache[numericId] = parsed
+            proudParamsCache.put(numericId, parsed)
         }
         return parsed
     }
@@ -829,10 +832,7 @@ class SnapMetadataApiClient(
             return out
         }
 
-        private fun defaultSnapOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
+        private fun defaultSnapOkHttpClient(): OkHttpClient = NetworkClients.snapMetadata
 
         val DEFAULT_MIRROR_BASES: List<String> = listOf(
             "https://cdn.jsdelivr.net/gh/wangdage12/Snap.Metadata@main/Genshin/CHS",

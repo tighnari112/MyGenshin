@@ -1,8 +1,6 @@
 package com.mygenshin.core.network
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -52,11 +50,14 @@ class BwikiApiClient(
     private data class CachedPage(
         val title: String,
         val cleanedText: String,
-        val fetchedAtMillis: Long,
     )
 
-    private val cacheMutex = Mutex()
-    private val pageCache = LinkedHashMap<String, CachedPage>()
+    private val pageCache = BoundedLruTtlCache<String, CachedPage>(
+        maxEntries = 32,
+        maxBytes = 4L * 1024L * 1024L,
+        ttlMillis = PAGE_CACHE_TTL_MS,
+        sizeEstimator = { it.cleanedText.length * 2L + it.title.length * 2L + 64L },
+    )
 
     suspend fun searchPages(query: String, limit: Int = 6): List<BwikiSearchHit> = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim()
@@ -133,10 +134,7 @@ class BwikiApiClient(
     ): BwikiPageExcerpt = withContext(Dispatchers.IO) {
         val cleanTitle = title.trim()
         require(cleanTitle.isNotEmpty()) { "词条标题不能为空" }
-        val now = System.currentTimeMillis()
-        val cached = cacheMutex.withLock {
-            pageCache[cleanTitle]?.takeIf { now - it.fetchedAtMillis < PAGE_CACHE_TTL_MS }
-        }
+        val cached = pageCache.get(cleanTitle)
         val (resolvedTitle, cleaned) = if (cached != null) {
             cached.title to cached.cleanedText
         } else {
@@ -166,15 +164,10 @@ class BwikiApiClient(
                 ?: (rev0?.get("*") as? JsonPrimitive)?.contentOrNull
                 ?: ""
             val cleanText = cleanWikitext(rawWikitext)
-            cacheMutex.withLock {
-                if (pageCache.size >= 32) {
-                    val oldestKey = pageCache.keys.firstOrNull()
-                    if (oldestKey != null) pageCache.remove(oldestKey)
-                }
-                pageCache[cleanTitle] = CachedPage(actualTitle, cleanText, now)
-                if (actualTitle != cleanTitle) {
-                    pageCache[actualTitle] = CachedPage(actualTitle, cleanText, now)
-                }
+            val entry = CachedPage(actualTitle, cleanText)
+            pageCache.put(cleanTitle, entry)
+            if (actualTitle != cleanTitle) {
+                pageCache.put(actualTitle, entry)
             }
             actualTitle to cleanText
         }

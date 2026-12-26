@@ -429,8 +429,8 @@ class AiChatRepositoryImpl(
                     if (OpenAiStreamClient.isTransientStreamError(streamErr) &&
                         (roundEmittedText || finalTextBuilder.isNotBlank() || ptcSurfaceOrder.isNotEmpty())
                     ) {
-                        // Mid-stream drop recovery: attempt 1 seamless continuation if text was cut off
-                        val partialSoFar = finalTextBuilder.toString().trim()
+                        // Mid-stream drop recovery: carry ONLY this round's partial text (not prior tool rounds)
+                        val partialSoFar = finalTextBuilder.substring(roundTextStartLen).trim()
                         if (partialSoFar.isNotBlank()) {
                             val contMessages = apiMessages + listOf(
                                 OpenAiChatRequestMessage(role = "assistant", content = partialSoFar),
@@ -471,7 +471,48 @@ class AiChatRepositoryImpl(
                     serverTotalTokens += usage.totalTokens
                 }
 
-                if (roundResult.toolCalls.isEmpty()) {
+                // Detect silent EOF truncation without [DONE] or finish_reason and attempt 1 clean continuation
+                if (roundResult.truncatedEof && roundResult.toolCalls.isEmpty()) {
+                    val partialCurrentRound = finalTextBuilder.substring(roundTextStartLen).trim()
+                    if (partialCurrentRound.isNotBlank()) {
+                        val contMessages = apiMessages + listOf(
+                            OpenAiChatRequestMessage(role = "assistant", content = partialCurrentRound),
+                            OpenAiChatRequestMessage(
+                                role = "user",
+                                content = "连接在回复未完成时提前断开，请紧接上面已输出内容的末尾自然续写未完成的部分，不要重复前文。",
+                            ),
+                        )
+                        val resumed = runCatching {
+                            delay(800L)
+                            runStreamWithRetry(
+                                reqMessages = contMessages,
+                                reqTools = emptyList(),
+                                onReasoningCb = onReasoning,
+                                onDeltaCb = onDelta,
+                            )
+                        }.getOrNull()
+                        if (resumed != null) {
+                            resumed.usage?.let { usage ->
+                                hasServerUsage = true
+                                serverPromptTokens += usage.promptTokens
+                                serverCompletionTokens += usage.completionTokens
+                                serverTotalTokens += usage.totalTokens
+                            }
+                        } else {
+                            streamInterruptedNote = "流在未收到结束标记前提前断开，以上为已接收内容，可点击重试重新生成。"
+                        }
+                    }
+                    break
+                }
+
+                // Filter out truncated/corrupted tool calls whose JSON arguments failed to parse cleanly
+                val executableToolCalls = roundResult.toolCalls.filter { tc ->
+                    runCatching { argsJsonParser.parseToJsonElement(tc.argumentsJson).jsonObject }.isSuccess
+                }
+                if (executableToolCalls.isEmpty()) {
+                    if (roundResult.toolCalls.isNotEmpty() && finalTextBuilder.isBlank()) {
+                        streamInterruptedNote = "工具调用参数在流传输中损坏，请点击重试重新生成。"
+                    }
                     break
                 }
                 lastRoundHadToolCalls = true
@@ -480,10 +521,10 @@ class AiChatRepositoryImpl(
                     role = "assistant",
                     content = roundResult.content.takeIf { it.isNotEmpty() },
                     reasoningContent = roundResult.reasoning.takeIf { it.isNotEmpty() },
-                    toolCalls = roundResult.toolCalls,
+                    toolCalls = executableToolCalls,
                 )
 
-                for (tc in roundResult.toolCalls) {
+                for (tc in executableToolCalls) {
                     if (tc.name == PTC_TOOL_NAME) {
                         val parsedArgs = runCatching {
                             argsJsonParser.parseToJsonElement(tc.argumentsJson).jsonObject

@@ -1,8 +1,6 @@
 package com.mygenshin.core.network
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -76,12 +74,20 @@ class MiyousheCommunityClient(
         val metaInt1: Int,
         val metaInt2: Int,
         val cleanedText: String,
-        val fetchedAtMillis: Long,
     )
 
-    private val cacheMutex = Mutex()
-    private val obcCache = LinkedHashMap<String, CachedText>()
-    private val postCache = LinkedHashMap<String, CachedText>()
+    private val obcCache = BoundedLruTtlCache<String, CachedText>(
+        maxEntries = 32,
+        maxBytes = 4L * 1024L * 1024L,
+        ttlMillis = CACHE_TTL_MS,
+        sizeEstimator = { it.cleanedText.length * 2L + it.title.length * 2L + 128L },
+    )
+    private val postCache = BoundedLruTtlCache<String, CachedText>(
+        maxEntries = 32,
+        maxBytes = 4L * 1024L * 1024L,
+        ttlMillis = CACHE_TTL_MS,
+        sizeEstimator = { it.cleanedText.length * 2L + it.title.length * 2L + 128L },
+    )
 
     // ======================== 1. Miyoushe Observatory (OBC) Wiki ========================
 
@@ -109,10 +115,7 @@ class MiyousheCommunityClient(
     ): ObcEntryExcerpt = withContext(Dispatchers.IO) {
         val cleanId = entryId.trim()
         require(cleanId.isNotEmpty()) { "观测枢词条 ID 不能为空" }
-        val now = System.currentTimeMillis()
-        val cached = cacheMutex.withLock {
-            obcCache[cleanId]?.takeIf { now - it.fetchedAtMillis < CACHE_TTL_MS }
-        }
+        val cached = obcCache.get(cleanId)
         val entry = cached ?: run {
             val url = OBC_ENTRY_URL.toHttpUrl().newBuilder()
                 .addQueryParameter("entry_page_id", cleanId)
@@ -133,14 +136,8 @@ class MiyousheCommunityClient(
                 metaInt1 = 0,
                 metaInt2 = 0,
                 cleanedText = bodyText,
-                fetchedAtMillis = now,
             )
-            cacheMutex.withLock {
-                if (obcCache.size >= 32) {
-                    obcCache.keys.firstOrNull()?.let { obcCache.remove(it) }
-                }
-                obcCache[cleanId] = created
-            }
+            obcCache.put(cleanId, created)
             created
         }
 
@@ -191,10 +188,7 @@ class MiyousheCommunityClient(
     ): CommunityPostExcerpt = withContext(Dispatchers.IO) {
         val cleanId = postId.trim()
         require(cleanId.isNotEmpty()) { "帖子 ID 不能为空" }
-        val now = System.currentTimeMillis()
-        val cached = cacheMutex.withLock {
-            postCache[cleanId]?.takeIf { now - it.fetchedAtMillis < CACHE_TTL_MS }
-        }
+        val cached = postCache.get(cleanId)
         val entry = cached ?: run {
             val url = BBS_POST_FULL_URL.toHttpUrl().newBuilder()
                 .addQueryParameter("gids", "2")
@@ -223,14 +217,8 @@ class MiyousheCommunityClient(
                 metaInt1 = likes,
                 metaInt2 = replies,
                 cleanedText = cleaned,
-                fetchedAtMillis = now,
             )
-            cacheMutex.withLock {
-                if (postCache.size >= 32) {
-                    postCache.keys.firstOrNull()?.let { postCache.remove(it) }
-                }
-                postCache[cleanId] = created
-            }
+            postCache.put(cleanId, created)
             created
         }
 

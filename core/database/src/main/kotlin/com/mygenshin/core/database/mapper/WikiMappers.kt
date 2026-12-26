@@ -1,5 +1,8 @@
 package com.mygenshin.core.database.mapper
 
+import com.mygenshin.core.database.dao.ArtifactSummaryRow
+import com.mygenshin.core.database.dao.CharacterSummaryRow
+import com.mygenshin.core.database.dao.WeaponSummaryRow
 import com.mygenshin.core.database.entity.ArtifactEntity
 import com.mygenshin.core.database.entity.BuildPlanEntity
 import com.mygenshin.core.database.entity.CharacterEntity
@@ -22,6 +25,22 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 private val mapperJson = Json { ignoreUnknownKeys = true }
+
+fun CharacterSummaryRow.toDomain(): WikiCharacter = WikiCharacter(
+    id = id,
+    name = name,
+    element = element?.let { runCatching { ElementType.valueOf(it) }.getOrNull() },
+    weaponType = runCatching { WeaponType.valueOf(weaponType) }.getOrDefault(WeaponType.SWORD),
+    rarity = rarityFromStars(rarity),
+    region = region,
+    regionDisplayName = regionDisplayName,
+    specialProp = specialProp,
+    specialPropName = specialPropName,
+    icon = icon,
+    route = route,
+    releaseTimestamp = releaseTimestamp,
+    hasDetailCached = hasDetailCached,
+)
 
 fun CharacterEntity.toDomain(): WikiCharacter = WikiCharacter(
     id = id,
@@ -55,6 +74,18 @@ fun WikiCharacter.toEntity(existingDetailJson: String? = null): CharacterEntity 
     detailJson = existingDetailJson,
 )
 
+fun WeaponSummaryRow.toDomain(): WikiWeapon = WikiWeapon(
+    id = id,
+    name = name,
+    weaponType = runCatching { WeaponType.valueOf(weaponType) }.getOrDefault(WeaponType.SWORD),
+    rarity = rarityFromStars(rarity),
+    specialProp = specialProp,
+    specialPropName = specialPropName,
+    icon = icon,
+    route = route,
+    hasDetailCached = hasDetailCached,
+)
+
 fun WeaponEntity.toDomain(): WikiWeapon = WikiWeapon(
     id = id,
     name = name,
@@ -77,6 +108,18 @@ fun WikiWeapon.toEntity(existingDetailJson: String? = null): WeaponEntity = Weap
     icon = icon,
     route = route,
     detailJson = existingDetailJson,
+)
+
+fun ArtifactSummaryRow.toDomain(): WikiArtifact = WikiArtifact(
+    id = id,
+    name = name,
+    maxRarity = rarityFromStars(maxRarity),
+    twoPieceBonus = twoPieceBonus,
+    fourPieceBonus = fourPieceBonus,
+    icon = icon,
+    route = route,
+    sortOrder = sortOrder,
+    hasDetailCached = hasDetailCached,
 )
 
 fun ArtifactEntity.toDomain(): WikiArtifact = WikiArtifact(

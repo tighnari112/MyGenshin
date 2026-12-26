@@ -546,10 +546,7 @@ class YattaApiClient(
             "https://hk4e-api.mihoyo.com/common/hk4e_cn/announcement/api/getAnnList" +
                 "?game=hk4e&game_biz=hk4e_cn&lang=zh-cn&bundle_id=hk4e_cn&platform=pc&region=cn_gf01&level=55&uid=100000000"
 
-        fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(25, TimeUnit.SECONDS)
-            .build()
+        fun defaultOkHttpClient(): OkHttpClient = NetworkClients.standardApi
 
         fun defaultJson(): Json = Json {
             ignoreUnknownKeys = true

@@ -48,13 +48,13 @@ class OfflineFirstWikiRepository(
     private var eventsFetchedAtMillis: Long = 0L
 
     override fun observeCharacters(): Flow<List<WikiCharacter>> =
-        wikiDao.observeCharacters().map { list -> list.map { it.toDomain() } }
+        wikiDao.observeCharacterSummaries().map { list -> list.map { it.toDomain() } }
 
     override fun observeWeapons(): Flow<List<WikiWeapon>> =
-        wikiDao.observeWeapons().map { list -> list.map { it.toDomain() } }
+        wikiDao.observeWeaponSummaries().map { list -> list.map { it.toDomain() } }
 
     override fun observeArtifacts(): Flow<List<WikiArtifact>> =
-        wikiDao.observeArtifacts().map { list -> list.map { it.toDomain() } }
+        wikiDao.observeArtifactSummaries().map { list -> list.map { it.toDomain() } }
 
     override fun observeMaterials(): Flow<List<WikiMaterial>> =
         wikiDao.observeMaterials().map { list -> list.map { it.toDomain() } }
@@ -122,11 +122,7 @@ class OfflineFirstWikiRepository(
                     throw IllegalStateException("图鉴主源与 Snap.Metadata 镜像均暂时不可达，请检查网络")
                 }
 
-                val cachedCharDetails = wikiDao.getCachedCharacterDetails()
-                    .associate { it.id to it.detailJson }
-                    .toMutableMap()
-                val cachedWeaponDetails = wikiDao.getCachedWeaponDetails().associate { it.id to it.detailJson }
-                val cachedArtifactDetails = wikiDao.getCachedArtifactDetails().associate { it.id to it.detailJson }
+                val supplementalCharDetails = LinkedHashMap<String, String>()
 
                 // Merge supplemental Snap.Metadata characters that Yatta hasn't indexed yet
                 val yattaCharNumericIds = yattaChars.mapNotNull { TravelerIdResolver.numericCharacterId(it.id)?.toString() }.toSet()
@@ -139,7 +135,7 @@ class OfflineFirstWikiRepository(
                     runCatching { snapClient.fetchCharacterDetail(missingId) }
                         .onSuccess { detail ->
                             supplementalChars += detail.summary
-                            cachedCharDetails[detail.summary.id] = json.encodeToString(detail)
+                            supplementalCharDetails[detail.summary.id] = json.encodeToString(detail)
                         }
                 }
                 val mergedCharacters = (yattaChars + supplementalChars)
@@ -181,24 +177,14 @@ class OfflineFirstWikiRepository(
                         .thenBy { it.name },
                 )
 
-                if (mergedCharacters.isNotEmpty()) {
-                    wikiDao.upsertCharacters(mergedCharacters.map { it.toEntity(cachedCharDetails[it.id]) })
-                }
-                if (mergedWeapons.isNotEmpty()) {
-                    wikiDao.upsertWeapons(mergedWeapons.map { it.toEntity(cachedWeaponDetails[it.id]) })
-                }
-                if (mergedArtifacts.isNotEmpty()) {
-                    wikiDao.upsertArtifacts(mergedArtifacts.map { it.toEntity(cachedArtifactDetails[it.id]) })
-                }
-                if (materials.isNotEmpty()) {
-                    wikiDao.upsertMaterials(materials.map { it.toEntity() })
-                }
-                if (domains.isNotEmpty()) {
-                    wikiDao.clearDailyDomains()
-                    wikiDao.upsertDailyDomains(domains.map { it.toEntity() })
-                }
-                wikiDao.upsertStatCurves(
-                    listOf(
+                // Single atomic Room transaction: preserves concurrent detailJson fetches & swaps daily domains atomically
+                wikiDao.syncMetadataAtomically(
+                    characters = mergedCharacters.map { it.toEntity(supplementalCharDetails[it.id]) },
+                    weapons = mergedWeapons.map { it.toEntity(null) },
+                    artifacts = mergedArtifacts.map { it.toEntity(null) },
+                    materials = materials.map { it.toEntity() },
+                    dailyDomains = domains.map { it.toEntity() },
+                    statCurves = listOf(
                         StatCurveEntity("avatar", json.encodeToString(avatarCurve)),
                         StatCurveEntity("weapon", json.encodeToString(weaponCurve)),
                     ),
