@@ -1,6 +1,7 @@
 package com.mygenshin.core.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -14,11 +15,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -28,8 +31,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -44,7 +49,6 @@ import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
@@ -52,10 +56,20 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
-private val GsTopBarCollapsedHeight = 54.dp
-private val GsTopBarExpandedNoSubtitleHeight = 104.dp
-private val GsTopBarExpandedWithSubtitleHeight = 126.dp
-private val GsTopBarCollapseScrollRange = 56.dp
+private val ExpandedTitleLine = 46.sp
+private val CollapsedTitleLine = 30.sp
+private val SubtitleLine = 22.sp
+
+@Composable
+fun gsTopBarCollapsedHeight(): Dp = with(LocalDensity.current) {
+    maxOf(54.dp, CollapsedTitleLine.toDp() + 16.dp)
+}
+
+@Composable
+fun gsTopBarExpandedHeight(hasSubtitle: Boolean): Dp = with(LocalDensity.current) {
+    gsTopBarCollapsedHeight() + ExpandedTitleLine.toDp() + 8.dp +
+        if (hasSubtitle) SubtitleLine.toDp() else 0.dp
+}
 
 /**
  * Computes a continuous `0f..1f` collapse fraction from a [LazyListState] by accumulating exact
@@ -65,7 +79,7 @@ private val GsTopBarCollapseScrollRange = 56.dp
 @Composable
 fun rememberGsTopBarCollapseFraction(listState: LazyListState): Float {
     val density = LocalDensity.current
-    val collapseRangePx = remember(density) { with(density) { GsTopBarCollapseScrollRange.toPx() } }
+    val collapseRangePx = with(density) { (ExpandedTitleLine.toDp() + 10.dp).toPx() }
     val itemHeights = remember(listState) { HashMap<Int, Int>() }
     val fraction by remember(listState, collapseRangePx) {
         derivedStateOf {
@@ -87,15 +101,10 @@ fun rememberGsTopBarCollapseFraction(listState: LazyListState): Float {
     return fraction
 }
 
-fun gsTopBarExpandedHeight(hasSubtitle: Boolean): Dp =
-    if (hasSubtitle) GsTopBarExpandedWithSubtitleHeight else GsTopBarExpandedNoSubtitleHeight
-
-fun gsTopBarCollapsedHeight(): Dp = GsTopBarCollapsedHeight
-
 /**
  * Continuous left-aligned collapsing top bar backed by progressive blur.
  *
- * - Single `Text` title smoothly interpolates font size (`34.sp -> 22.sp`) and position as scroll
+ * - Single `Text` title smoothly interpolates font size (`38.sp -> 24.sp`) and position as scroll
  *   progresses: zero cross-fade discontinuity, zero center-vs-left teleport.
  * - Collapsed title is ALWAYS anchored at top-left (at `20.dp` on root tabs, or cleanly beside
  *   the navigation icon on secondary screens).
@@ -119,11 +128,8 @@ fun GsCollapsingTopBar(
     val fraction = if (alwaysCollapsed) 1f else collapseFraction.coerceIn(0f, 1f)
     val hasSubtitle = !alwaysCollapsed && subtitle.isNotBlank()
     val expandedHeight = gsTopBarExpandedHeight(hasSubtitle)
-    val currentHeight = if (alwaysCollapsed) {
-        GsTopBarCollapsedHeight
-    } else {
-        lerp(expandedHeight, GsTopBarCollapsedHeight, fraction)
-    }
+    val collapsedHeight = gsTopBarCollapsedHeight()
+    val currentHeight = lerp(expandedHeight, collapsedHeight, fraction)
 
     var navIconWidthPx by remember { mutableIntStateOf(0) }
     var actionsWidthPx by remember { mutableIntStateOf(0) }
@@ -136,14 +142,14 @@ fun GsCollapsingTopBar(
     } else {
         20.dp
     }
-    val titleStartPadding = lerp(expandedStart, collapsedStart, fraction)
-    val titleEndPadding = lerp(20.dp, maxOf(20.dp, actionsWidthDp + 16.dp), fraction)
-
-    val expandedTitleTop = 44.dp
-    val collapsedTitleTop = 11.dp
-    val titleTopPadding = lerp(expandedTitleTop, collapsedTitleTop, fraction)
+    // Reserve the entire action area before the title reaches the icon row.
+    val insetFraction = (fraction * 10f).coerceIn(0f, 1f)
+    val titleStartPadding = lerp(expandedStart, collapsedStart, insetFraction)
+    val titleEndPadding = lerp(20.dp, maxOf(20.dp, actionsWidthDp + 16.dp), insetFraction)
+    val collapsedTitleTop = (collapsedHeight - with(density) { CollapsedTitleLine.toDp() }) / 2
+    val titleTopPadding = lerp(collapsedHeight, collapsedTitleTop, fraction)
     val titleFontSize = lerp(38.sp, 24.sp, fraction)
-    val titleLineHeight = lerp(46.sp, 30.sp, fraction)
+    val titleLineHeight = lerp(ExpandedTitleLine, CollapsedTitleLine, fraction)
     val subtitleAlpha = (1f - fraction * 1.9f).coerceIn(0f, 1f)
 
     Box(
@@ -153,11 +159,10 @@ fun GsCollapsingTopBar(
             .padding(top = statusBarTop)
             .height(currentHeight),
     ) {
-        // Fixed top action row (52.dp) holding optional back icon on left and actions on right
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(GsTopBarCollapsedHeight),
+                .height(collapsedHeight),
         ) {
             Box(
                 modifier = Modifier
@@ -210,11 +215,11 @@ fun GsCollapsingTopBar(
                     .fillMaxWidth()
                     .padding(
                         start = expandedStart,
-                        top = lerp(96.dp, 68.dp, fraction),
+                        top = titleTopPadding + with(density) { titleLineHeight.toDp() },
                         end = 20.dp,
                     )
                     .alpha(subtitleAlpha),
-                style = MiuixTheme.textStyles.footnote1,
+                style = MiuixTheme.textStyles.footnote1.copy(lineHeight = SubtitleLine),
                 color = colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -276,7 +281,10 @@ fun GsActionIcon(
     contentDescription: String,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick = onClick) {
+    Box(
+        modifier = Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
         Icon(
             painter = rememberSymbolPainter(symbol, weight = SymbolWeights.Regular),
             contentDescription = contentDescription,

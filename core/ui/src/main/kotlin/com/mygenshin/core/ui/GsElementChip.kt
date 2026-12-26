@@ -1,20 +1,25 @@
 package com.mygenshin.core.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
@@ -35,19 +40,28 @@ fun GsElementChip(
 ) {
     val elementColors = GsTheme.colors.element(element)
     val shapes = GsTheme.shapes
+    val interaction = if (onClick != null) {
+        Modifier.selectable(selected = selected, role = Role.Tab, onClick = onClick)
+    } else {
+        Modifier
+    }
     if (!showLabel) {
         Box(
-            modifier = modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(elementColors.primary)
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        )
+            modifier = modifier.then(interaction).then(
+                if (onClick != null) {
+                    Modifier.size(40.dp).semantics { contentDescription = element.displayName }
+                } else {
+                    Modifier
+                },
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(12.dp).clip(CircleShape).background(elementColors.primary))
+        }
         return
     }
     Row(
         modifier = modifier
-            .height(36.dp)
             .squircleClip(shapes.chip)
             .squircleBackground(color = elementColors.container, cornerRadius = shapes.chip)
             .then(
@@ -61,7 +75,8 @@ fun GsElementChip(
                     Modifier
                 },
             )
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(interaction)
+            .heightIn(min = 40.dp)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -74,10 +89,14 @@ fun GsElementChip(
         Spacer(Modifier.width(6.dp))
         Text(
             text = element.displayName,
-            style = if (selected) MiuixTheme.textStyles.button else MiuixTheme.textStyles.body2,
+            style = if (selected) {
+                GsTheme.emphasized(MiuixTheme.textStyles.body2, FontWeight.SemiBold)
+            } else {
+                MiuixTheme.textStyles.body2
+            },
             color = elementColors.onContainer,
             maxLines = 1,
-            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

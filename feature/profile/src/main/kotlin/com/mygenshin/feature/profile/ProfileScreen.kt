@@ -12,9 +12,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,6 +51,10 @@ import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.gsDialogSurface
 import com.mygenshin.core.ui.rememberGsCopyText
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,10 +68,6 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private val ThemeModeOptions = listOf("跟随系统", "浅色", "深色")
 private val FontPresetOptions = GsFontPreset.entries.map { it.displayName }
@@ -187,16 +187,20 @@ fun ProfileScreen(
     var showAboutDialog by remember { mutableStateOf(false) }
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
     var diagnosticsRefreshTick by remember { mutableStateOf(0) }
-    var backupStatusMessage by remember { mutableStateOf<String?>(null) }
-    var isBackupBusy by remember { mutableStateOf(false) }
+    var notificationDenied by remember(activeAccount) { mutableStateOf(false) }
+    var exportStatus by remember { mutableStateOf<String?>(null) }
+    var restoreStatus by remember { mutableStateOf<String?>(null) }
+    var isExporting by remember { mutableStateOf(false) }
+    var isRestoring by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<Pair<AppBackupEnvelope, AppBackupSummary>?>(null) }
     val copyDiagnosticsText = rememberGsCopyText("MyGenshinDiagnostics")
     val scope = rememberCoroutineScope()
     val isPreview = LocalInspectionMode.current
     val appContext = if (isPreview) null else LocalContext.current
     val notificationPermissionLauncher = if (!isPreview) {
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
-            onUpdateReminderPrefs(reminderPrefs.copy(enabled = true))
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            notificationDenied = !granted
+            onUpdateReminderPrefs(reminderPrefs.copy(enabled = granted))
         }
     } else {
         null
@@ -205,7 +209,7 @@ fun ProfileScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
             val ctx = appContext ?: return@rememberLauncherForActivityResult
             if (uri == null) return@rememberLauncherForActivityResult
-            isBackupBusy = true
+            isExporting = true
             scope.launch {
                 val msg = onExportBackupJson().fold(
                     onSuccess = { (json, summary) ->
@@ -222,8 +226,8 @@ fun ProfileScreen(
                     },
                     onFailure = { err -> "导出失败：${err.message ?: "未知错误"}" },
                 )
-                backupStatusMessage = msg
-                isBackupBusy = false
+                exportStatus = msg
+                isExporting = false
             }
         }
     } else {
@@ -233,7 +237,8 @@ fun ProfileScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             val ctx = appContext ?: return@rememberLauncherForActivityResult
             if (uri == null) return@rememberLauncherForActivityResult
-            isBackupBusy = true
+            isRestoring = true
+            restoreStatus = null
             scope.launch {
                 val readResult = withContext(Dispatchers.IO) {
                     runCatching {
@@ -249,15 +254,15 @@ fun ProfileScreen(
                                 pendingRestore = parsed
                             },
                             onFailure = { err ->
-                                backupStatusMessage = "备份校验未通过：${err.message ?: "格式无效"}"
+                                restoreStatus = "备份校验未通过：${err.message ?: "格式无效"}"
                             },
                         )
                     },
                     onFailure = { err ->
-                        backupStatusMessage = "读取备份失败：${err.message ?: "文件异常"}"
+                        restoreStatus = "读取备份失败：${err.message ?: "文件异常"}"
                     },
                 )
-                isBackupBusy = false
+                isRestoring = false
             }
         }
     } else {
@@ -292,16 +297,13 @@ fun ProfileScreen(
                     )
                     SwitchPreference(
                         title = "树脂与日常本地提醒",
-                        summary = if (reminderPrefs.enabled) {
-                            "阈值 ${reminderPrefs.clampedResinThreshold}/200 · 含质变仪、洞天宝钱与派遣"
-                        } else {
-                            "纯本地定时推算，无需后台常驻服务"
-                        },
+                        summary = reminderSummary(reminderPrefs, notificationDenied),
                         checked = reminderPrefs.enabled,
                         onCheckedChange = { enable ->
                             if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && notificationPermissionLauncher != null) {
                                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                             } else {
+                                notificationDenied = false
                                 onUpdateReminderPrefs(reminderPrefs.copy(enabled = enable))
                             }
                         },
@@ -337,9 +339,10 @@ fun ProfileScreen(
                 )
                 ArrowPreference(
                     title = "导出本地备份 (JSON)",
-                    summary = if (isBackupBusy) "正在处理备份…" else "含抽卡、养成计划、配队、工具箱与对话（不含密码与 Cookie）",
+                    summary = if (isExporting) "正在导出备份…" else exportStatus
+                        ?: "含抽卡、养成计划、配队、工具箱与对话（不含密码与 Cookie）",
                     onClick = {
-                        if (!isBackupBusy) {
+                        if (!isExporting && !isRestoring) {
                             val stamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmm", Locale.US)
                                 .withZone(ZoneId.systemDefault())
                                 .format(Instant.now())
@@ -349,9 +352,10 @@ fun ProfileScreen(
                 )
                 ArrowPreference(
                     title = "从本地备份恢复",
-                    summary = backupStatusMessage ?: "合并导入备份文件，不覆盖敏感凭证",
+                    summary = if (isRestoring) "正在处理恢复文件…" else restoreStatus
+                        ?: "合并导入备份文件，不覆盖敏感凭证",
                     onClick = {
-                        if (!isBackupBusy) {
+                        if (!isExporting && !isRestoring) {
                             backupImportLauncher?.launch(arrayOf("application/json", "text/plain", "*/*"))
                         }
                     },
@@ -368,16 +372,16 @@ fun ProfileScreen(
             val fontRevision by GsFontManager.loadedRevision.collectAsState()
             val currentPreset = state.themeConfig.fontPreset
             val currentWeight = gsClampFontWeight(state.themeConfig.fontWeight)
-            val fontSummary = when (val ds = downloadState) {
-                is GsFontDownloadState.Downloading if ds.preset == currentPreset -> ds.detail
-                is GsFontDownloadState.Error if ds.preset == currentPreset -> "下载失败：${ds.message}"
-                else -> {
-                    val ready = fontRevision >= 0 && (
-                        currentPreset == GsFontPreset.SystemDefault ||
-                            (context != null && GsFontManager.isPresetDownloaded(context, currentPreset))
-                        )
-                    if (ready) currentPreset.summary else "首次切换自动下载并离线缓存"
-                }
+            val fontReady = remember(context, currentPreset, fontRevision) {
+                currentPreset == GsFontPreset.SystemDefault ||
+                    (context != null && GsFontManager.isPresetDownloaded(context, currentPreset))
+            }
+            val activeDownload = (downloadState as? GsFontDownloadState.Downloading)?.takeIf { it.preset == currentPreset }
+            val downloadError = (downloadState as? GsFontDownloadState.Error)?.takeIf { it.preset == currentPreset }
+            val fontSummary = if (fontReady || activeDownload != null || downloadError != null) {
+                currentPreset.summary
+            } else {
+                "首次切换自动下载并离线缓存"
             }
             GsCard(insideMargin = PaddingValues(0.dp)) {
                 OverlayDropdownPreference(
@@ -397,8 +401,6 @@ fun ProfileScreen(
                         onAction(ProfileAction.SetFontPreset(GsFontPreset.entries[index]))
                     },
                 )
-                val activeDownload = downloadState as? GsFontDownloadState.Downloading
-                val downloadError = downloadState as? GsFontDownloadState.Error
                 if (activeDownload != null) {
                     Column(
                         modifier = Modifier
@@ -416,7 +418,7 @@ fun ProfileScreen(
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     }
-                } else if (downloadError != null && downloadError.preset == currentPreset && context != null) {
+                } else if (downloadError != null && context != null) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -488,13 +490,17 @@ fun ProfileScreen(
             }
         }
         item(key = "dev_header") {
-            GsSectionHeader(title = "开发者")
+            GsSectionHeader(title = "关于与开发者工具")
         }
         item(key = "dev_card") {
             GsCard(insideMargin = PaddingValues(0.dp)) {
                 ArrowPreference(
+                    title = "关于 MyGenshin",
+                    summary = "版本 0.1.0-alpha01",
+                    onClick = { showAboutDialog = true },
+                )
+                ArrowPreference(
                     title = "设计系统预览",
-                    summary = "Catalog",
                     onClick = { onAction(ProfileAction.OpenCatalog) },
                 )
                 ArrowPreference(
@@ -504,18 +510,6 @@ fun ProfileScreen(
                         diagnosticsRefreshTick++
                         showDiagnosticsDialog = true
                     },
-                )
-            }
-        }
-        item(key = "about_header") {
-            GsSectionHeader(title = "关于")
-        }
-        item(key = "about_card") {
-            GsCard(insideMargin = PaddingValues(0.dp)) {
-                ArrowPreference(
-                    title = "关于",
-                    summary = "MyGenshin 0.1.0-alpha01",
-                    onClick = { showAboutDialog = true },
                 )
             }
         }
@@ -597,13 +591,13 @@ fun ProfileScreen(
                 onClick = {
                     val env = target?.first ?: return@TextButton
                     pendingRestore = null
-                    isBackupBusy = true
+                    isRestoring = true
                     scope.launch {
-                        backupStatusMessage = onRestoreBackup(env).fold(
+                        restoreStatus = onRestoreBackup(env).fold(
                             onSuccess = { s -> "已恢复（${formatBackupSummaryLine(s)}）" },
                             onFailure = { err -> "恢复失败：${err.message ?: "写入异常"}" },
                         )
-                        isBackupBusy = false
+                        isRestoring = false
                     }
                 },
                 modifier = Modifier.weight(1f),
@@ -615,7 +609,7 @@ fun ProfileScreen(
     OverlayDialog(
         show = showAboutDialog,
         title = "关于 MyGenshin",
-        summary = "版本 0.1.0-alpha01\n\n纯客户端原生 Android 原神助手（Miuix 设计系统）。图鉴采用 Project Amber + Snap.Metadata 双源融合，战绩、便笺与签到直连国服米游社官方接口，展柜支持 Enka.Network；所有登录凭证与 AI API Key 仅通过 Android Keystore AES-256-GCM 加密保存在本机。",
+        summary = "版本 0.1.0-alpha01\n\n原生 Android 原神助手。图鉴数据来自 Yatta 与 Snap.Metadata，战绩、便笺与签到直连国服米游社，展柜使用 Enka.Network。\n\n登录凭证与 AI API Key 加密保存在本机。",
         onDismissRequest = { showAboutDialog = false },
         surface = gsDialogSurface(),
     ) {
@@ -639,17 +633,23 @@ private fun autoSignInSummary(prefs: AutoSignInPrefs): String = when {
     else -> "已开启 · 每日自动为已绑定账号签到"
 }
 
-private fun wikiSyncSummary(lastWikiSyncMillis: Long, isSyncing: Boolean): String = when {
-    isSyncing -> "正在同步 Yatta + Snap.Metadata…"
+internal fun reminderSummary(prefs: GameReminderPrefs, notificationDenied: Boolean): String = when {
+    notificationDenied -> "未获得通知权限"
+    prefs.enabled -> "阈值 ${prefs.clampedResinThreshold}/200 · 含质变仪、洞天宝钱与派遣"
+    else -> "纯本地定时推算，无需后台常驻服务"
+}
+
+internal fun wikiSyncSummary(lastWikiSyncMillis: Long, isSyncing: Boolean): String = when {
+    isSyncing -> "正在同步图鉴…"
     lastWikiSyncMillis > 0L -> {
         val formatted = runCatching {
             Instant.ofEpochMilli(lastWikiSyncMillis)
                 .atZone(ZoneId.systemDefault())
                 .format(wikiSyncFormatter)
         }.getOrNull()
-        if (formatted != null) "Yatta + Snap.Metadata · $formatted" else "Yatta + Snap.Metadata · 已同步"
+        if (formatted != null) "最近同步 $formatted" else "已同步"
     }
-    else -> "点击同步 Yatta + Snap.Metadata 双源图鉴"
+    else -> "点击同步图鉴"
 }
 
 private fun formatBackupSummaryLine(summary: AppBackupSummary): String = buildList {

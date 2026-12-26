@@ -63,13 +63,13 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -145,11 +145,13 @@ fun BoxScreen(
                     contentDescription = "同步角色面板",
                     onClick = { onAction(BoxAction.Refresh) },
                 )
-                GsActionIcon(
-                    symbol = GsIcons.Filter,
-                    contentDescription = "筛选与排序",
-                    onClick = { onAction(BoxAction.OpenFilterSheet) },
-                )
+                if (state.characters.isNotEmpty()) {
+                    GsActionIcon(
+                        symbol = GsIcons.Filter,
+                        contentDescription = "筛选与排序",
+                        onClick = { onAction(BoxAction.OpenFilterSheet) },
+                    )
+                }
             }
         },
         contentPadding = contentPadding,
@@ -165,8 +167,9 @@ fun BoxScreen(
             item(key = "box_not_logged_in") {
                 GsCard {
                     GsEmptyState(
+                        compact = true,
                         title = "尚未登录米游社",
-                        description = "登录后同步你已拥有的全部角色与练度；上方 Enka 展柜与抽卡统计可免登录直接使用",
+                        description = "登录后同步角色与练度。展柜和抽卡统计可直接使用。",
                         icon = GsIcons.TabBox,
                         actionText = "去登录",
                         onAction = { onAction(BoxAction.Login) },
@@ -174,7 +177,8 @@ fun BoxScreen(
                 }
             }
         } else {
-            if (state.verificationRequired || state.errorMessage != null) {
+            val hasNotice = state.verificationRequired || state.errorMessage != null
+            if (hasNotice) {
                 item(key = "box_sync_notice") {
                     BoxSyncNoticeCard(
                         verificationRequired = state.verificationRequired,
@@ -185,14 +189,16 @@ fun BoxScreen(
                     )
                 }
             }
-            item(key = "box_summary") {
-                BoxSummaryCard(summary = summary)
+            if (state.characters.isNotEmpty()) {
+                item(key = "box_summary") {
+                    BoxSummaryCard(summary = summary)
+                }
+                item(key = "box_quick_filters") {
+                    BoxQuickFilterRow(state = state, onAction = onAction)
+                }
             }
-            item(key = "box_quick_filters") {
-                BoxQuickFilterRow(state = state, onAction = onAction)
-            }
-
             when {
+                state.characters.isEmpty() && hasNotice -> Unit // Already shown above.
                 state.characters.isEmpty() && state.isRefreshing -> {
                     item(key = "box_loading") {
                         GsCard {
@@ -217,12 +223,9 @@ fun BoxScreen(
                     item(key = "box_empty") {
                         GsCard {
                             GsEmptyState(
-                                title = if (state.errorMessage != null) "暂时无法同步角色" else "角色盒子为空",
-                                description = if (state.errorMessage != null) {
-                                    "请稍后重试，或检查网络与米游社登录状态"
-                                } else {
-                                    "点击刷新同步你已拥有的角色"
-                                },
+                                compact = true,
+                                title = "角色盒子为空",
+                                description = "点击刷新同步你已拥有的角色",
                                 icon = GsIcons.TabBox,
                                 actionText = "同步角色",
                                 onAction = { onAction(BoxAction.Refresh) },
@@ -235,6 +238,7 @@ fun BoxScreen(
                     item(key = "box_filter_empty") {
                         GsCard {
                             GsEmptyState(
+                                compact = true,
                                 title = "没有符合筛选条件的角色",
                                 description = "试试调整元素或星级筛选",
                                 icon = GsIcons.Filter,
@@ -368,26 +372,27 @@ private fun BoxQuickHubRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = GsTheme.spacing.pageHorizontal),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = GsTheme.spacing.pageHorizontal)
+            .padding(bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         BoxQuickHubTile(
             title = "Enka 展柜",
-            subtitle = "面板与有效词条",
+            subtitle = "练度面板",
             symbol = GsIcons.Search,
             onClick = onOpenEnka,
             modifier = Modifier.weight(1f),
         )
         BoxQuickHubTile(
             title = "战绩中心",
-            subtitle = "深渊与剧诗",
+            subtitle = "深渊剧诗",
             symbol = GsIcons.TabToday,
             onClick = onOpenBattleChronicle,
             modifier = Modifier.weight(1f),
         )
         BoxQuickHubTile(
             title = "抽卡统计",
-            subtitle = "记录与走势",
+            subtitle = "记录走势",
             symbol = GsIcons.Bookmark,
             onClick = onOpenGacha,
             modifier = Modifier.weight(1f),
@@ -622,16 +627,13 @@ private fun BoxCharacterCard(
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
         )
-        val weaponName = character.weapon?.name?.takeIf { it.isNotBlank() }
-        if (weaponName != null) {
-            Text(
-                text = weaponName,
-                style = MiuixTheme.textStyles.footnote2,
-                color = colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = character.weapon?.name.orEmpty().ifBlank { "—" },
+            style = MiuixTheme.textStyles.footnote2,
+            color = colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

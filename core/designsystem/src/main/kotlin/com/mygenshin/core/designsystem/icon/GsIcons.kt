@@ -17,6 +17,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Messages
 import top.yukonga.miuix.kmp.icon.symbol.Profile
 import top.yukonga.miuix.kmp.icon.symbol.Redo
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
@@ -37,6 +38,7 @@ object GsIcons {
     val TabAssistant: VariableSymbol = MiuixIcons.Symbol.Ai
     val TabProfile: VariableSymbol = MiuixIcons.Symbol.Profile
 
+    val Messages: VariableSymbol = MiuixIcons.Symbol.Messages
     val Search: VariableSymbol = MiuixIcons.Symbol.Search
     val Filter: VariableSymbol = MiuixIcons.Symbol.Filter
     val Sort: VariableSymbol = MiuixIcons.Symbol.Sort1

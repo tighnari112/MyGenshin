@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -76,8 +78,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -179,6 +179,15 @@ fun EnkaShowcaseScreen(
                                 buildEval = selectedBuildEval,
                             )
                         }
+                        item(key = "enka_character_actions_${character.avatarId}") {
+                            EnkaCharacterActionsCard(
+                                onSimulate = { showSimulatorSheet = true },
+                                onExport = { onAction(EnkaShowcaseAction.OpenExportSheet) },
+                                onOpenDetail = {
+                                    onOpenCharacterDetail(character.avatarId.toString())
+                                },
+                            )
+                        }
                         item(key = "enka_character_weapon_${character.avatarId}") {
                             EnkaWeaponTalentCard(character = character)
                         }
@@ -189,15 +198,6 @@ fun EnkaShowcaseScreen(
                                     pieceEvaluation = selectedBuildEval?.pieces?.getOrNull(idx),
                                 )
                             }
-                        }
-                        item(key = "enka_character_actions_${character.avatarId}") {
-                            EnkaCharacterActionsCard(
-                                onSimulate = { showSimulatorSheet = true },
-                                onExport = { onAction(EnkaShowcaseAction.OpenExportSheet) },
-                                onOpenDetail = {
-                                    onOpenCharacterDetail(character.avatarId.toString())
-                                },
-                            )
                         }
                     }
                 }
@@ -872,6 +872,8 @@ private fun EnkaEffectiveRollsLeaderboardCard(
     onSelect: (Int) -> Unit,
 ) {
     val colorScheme = MiuixTheme.colorScheme
+    var expanded by remember(ranked) { mutableStateOf(false) }
+    val topRanks = ranked.indices.filter { it < 3 || ranked[it].first.avatarId == selectedAvatarId }
     GsCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -879,19 +881,24 @@ private fun EnkaEffectiveRollsLeaderboardCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "展柜有效词条排行榜",
+                text = "有效词条排行",
+                modifier = Modifier.weight(1f),
                 style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
                 color = colorScheme.onSurface,
             )
-            Text(
-                text = "按流派有效词条排序",
-                style = MiuixTheme.textStyles.footnote2,
-                color = colorScheme.onSurfaceVariantSummary,
-            )
+            if (ranked.size > topRanks.size || expanded) {
+                TextButton(
+                    text = if (expanded) "收起" else "展开全部",
+                    modifier = Modifier.heightIn(min = 44.dp),
+                    onClick = { expanded = !expanded },
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ranked.take(8).forEachIndexed { idx, (ch, eval) ->
+            val indices = if (expanded) ranked.indices.toList() else topRanks
+            indices.forEach { idx ->
+                val (ch, eval) = ranked[idx]
                 val selected = ch.avatarId == selectedAvatarId
                 Row(
                     modifier = Modifier
@@ -902,6 +909,7 @@ private fun EnkaEffectiveRollsLeaderboardCard(
                             cornerRadius = GsTheme.shapes.tag,
                         )
                         .clickable { onSelect(ch.avatarId) }
+                        .heightIn(min = 44.dp)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -909,7 +917,11 @@ private fun EnkaEffectiveRollsLeaderboardCard(
                     Text(
                         text = "#${idx + 1}",
                         style = GsTheme.typography.numberCaption,
-                        color = if (idx == 0) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+                        color = when {
+                            selected -> colorScheme.onPrimaryContainer
+                            idx == 0 -> colorScheme.primary
+                            else -> colorScheme.onSurfaceVariantSummary
+                        },
                     )
                     Text(
                         text = ch.name,
@@ -922,13 +934,13 @@ private fun EnkaEffectiveRollsLeaderboardCard(
                     Text(
                         text = eval.archetype.displayName,
                         style = MiuixTheme.textStyles.footnote2,
-                        color = colorScheme.onSurfaceVariantSummary,
+                        color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
                     )
                     Text(
                         text = String.format(java.util.Locale.US, "%.1f · %s", eval.totalEffectiveRolls, eval.grade.code),
                         style = GsTheme.typography.numberBody,
-                        color = colorScheme.primary,
+                        color = if (selected) colorScheme.onPrimaryContainer else colorScheme.primary,
                         maxLines = 1,
                     )
                 }
@@ -967,7 +979,7 @@ private fun EnkaCharacterActionsCard(
                 TextButton(
                     text = "查看图鉴",
                     onClick = onOpenDetail,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    colors = ButtonDefaults.textButtonColors(),
                 )
             }
         }
