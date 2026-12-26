@@ -285,6 +285,66 @@ class SurfaceStateStore(
         return result
     }
 
+    /**
+     * Atomically commits user-driven state patches returned by a local L2 `action.functionCall` handler.
+     * Enforces [baseRevision] latest-wins, full patch & data-model budgets, finite numbers, and
+     * increments [GenUiLiveSurfaceState.stateRevision] exactly once for the entire batch.
+     */
+    fun commitHandlerPatch(
+        baseRevision: Long,
+        ops: List<GenUiDataPatchOp>,
+    ): PatchCommitResult {
+        if (ops.isEmpty()) return PatchCommitResult.Committed(_state.value.stateRevision)
+        if (ops.size > budget.maxPatchOps) {
+            return PatchCommitResult.RejectedBudget("事件补丁操作数 ${ops.size} 超出上限 ${budget.maxPatchOps}")
+        }
+        val patchBytes = ops.sumOf { it.path.length + JsonPointer.utf8ByteSize(it.value) }
+        if (patchBytes > budget.maxPatchBytes) {
+            return PatchCommitResult.RejectedBudget("事件补丁体积 ${patchBytes}B 超出上限 ${budget.maxPatchBytes}B")
+        }
+
+        var result: PatchCommitResult = PatchCommitResult.RejectedBudget("未提交")
+        _state.update { current ->
+            if (current.isCircuitBroken || current.phase == SurfaceLifecyclePhase.DELETED) {
+                result = PatchCommitResult.RejectedBudget("Surface 已熔断或已删除")
+                return@update current
+            }
+            if (baseRevision < current.stateRevision) {
+                result = PatchCommitResult.RejectedStale(baseRevision, current.stateRevision)
+                return@update current
+            }
+            var candidate = current.dataModel
+            for (op in ops) {
+                if (!JsonPointer.isValidPointer(op.path)) {
+                    result = PatchCommitResult.RejectedBudget("无效事件补丁路径：${op.path}")
+                    return@update current
+                }
+                if (containsNonFiniteNumber(op.value)) {
+                    result = PatchCommitResult.RejectedBudget("事件补丁包含 NaN/Infinity：${op.path}")
+                    return@update current
+                }
+                val next = JsonPointer.upsert(candidate, op.path, op.value)
+                if (next == null) {
+                    result = PatchCommitResult.RejectedBudget("事件补丁无法写入路径：${op.path}")
+                    return@update current
+                }
+                candidate = next
+            }
+            if (JsonPointer.utf8ByteSize(candidate) > budget.maxDataModelBytes) {
+                result = PatchCommitResult.RejectedBudget("合并后 Data Model 超出上限")
+                return@update current
+            }
+            val nextRev = current.stateRevision + 1L
+            result = PatchCommitResult.Committed(nextRev)
+            current.copy(
+                dataModel = candidate,
+                stateRevision = nextRev,
+                faultCount = 0,
+            )
+        }
+        return result
+    }
+
     fun recordRuntimeFault(reason: String) {
         _state.update { current ->
             val nextFaults = current.faultCount + 1

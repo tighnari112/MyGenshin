@@ -420,7 +420,18 @@ object GenUiValidator {
         surfaceId: String,
         path: String,
         issues: MutableList<GenUiValidationIssue>,
+        depth: Int = 0,
     ) {
+        if (depth > MAX_JSON_DEPTH) {
+            issues += GenUiValidationIssue(
+                code = "JSON_DEPTH_EXCEEDED",
+                surfaceId = surfaceId,
+                path = path,
+                message = "JSON 嵌套深度超过安全上限 ($MAX_JSON_DEPTH)",
+                severity = GenUiValidationSeverity.ERROR,
+            )
+            return
+        }
         when (el) {
             is JsonPrimitive -> {
                 if (!el.isString) {
@@ -461,14 +472,16 @@ object GenUiValidator {
                             )
                         }
                     }
-                    checkNumericSanity(v, surfaceId, "$path/$k", issues)
+                    checkNumericSanity(v, surfaceId, "$path/$k", issues, depth + 1)
                 }
             }
             is JsonArray -> {
                 el.forEachIndexed { i, item ->
-                    checkNumericSanity(item, surfaceId, "$path/$i", issues)
+                    checkNumericSanity(item, surfaceId, "$path/$i", issues, depth + 1)
                 }
             }
         }
     }
+
+    private const val MAX_JSON_DEPTH = 16
 }

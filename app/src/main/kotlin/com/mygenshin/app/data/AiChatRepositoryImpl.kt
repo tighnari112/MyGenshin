@@ -235,6 +235,11 @@ class AiChatRepositoryImpl(
             onUiEnvelope = { env, prov ->
                 val namespacedId = "${assistantMessageId}_${env.surfaceId}"
                 val remapped = remapSurfaceId(env, namespacedId)
+                // Enforce unified message-level surface quota BEFORE creating stores or emitting to UI
+                val isExisting = namespacedId in ptcSurfaceOrder
+                if (remapped !is GenUiEnvelope.DeleteSurface && !isExisting && ptcSurfaceOrder.size >= budget.maxSurfacesPerMessage) {
+                    return@createBridge
+                }
                 ptcLifecycle.applyEnvelope(
                     envelope = remapped,
                     messageId = assistantMessageId,
@@ -244,7 +249,7 @@ class AiChatRepositoryImpl(
                 if (remapped is GenUiEnvelope.DeleteSurface) {
                     ptcSurfaceOrder.remove(namespacedId)
                     preTextBlocks.removeAll { it is AiContentBlock.SurfaceRef && it.surfaceId == namespacedId }
-                } else if (namespacedId !in ptcSurfaceOrder && ptcSurfaceOrder.size < budget.maxSurfacesPerMessage) {
+                } else if (!isExisting) {
                     ptcSurfaceOrder += namespacedId
                     preTextBlocks += AiContentBlock.SurfaceRef(namespacedId)
                 }
@@ -651,6 +656,7 @@ class AiChatRepositoryImpl(
                     finalSurfaces += mdSurface.copy(orderIndex = finalSurfaces.size, updatedAtMillis = completedAt)
                 }
             }
+            val persistedSurfaceIds = finalSurfaces.mapTo(HashSet()) { it.surfaceId }
             val reasoningText = reasoningBuilder.toString().trim()
             val finalBlocks = buildList {
                 if (reasoningText.isNotEmpty()) {
@@ -658,6 +664,8 @@ class AiChatRepositoryImpl(
                 }
                 addAll(preTextBlocks)
                 addAll(mdExtracted.blocks)
+            }.filter { block ->
+                block !is AiContentBlock.SurfaceRef || block.surfaceId in persistedSurfaceIds
             }
 
             val promptTokens = if (hasServerUsage && serverPromptTokens > 0) {

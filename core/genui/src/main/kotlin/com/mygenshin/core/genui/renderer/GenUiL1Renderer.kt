@@ -896,12 +896,16 @@ private fun RenderSlider(
     val pathRaw = (node.props["valuePath"] as? JsonPrimitive)?.contentOrNull ?: return
     val resolvedPath = JsonPointer.resolvePath(pathRaw, scopePrefix)
     val label = DynamicValueEvaluator.resolveString(node.props["label"], ctx.surface.dataModel, scopePrefix)
-    val minVal = (node.props["min"] as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: 0f
-    val maxVal = (node.props["max"] as? JsonPrimitive)?.doubleOrNull?.toFloat()?.coerceAtLeast(minVal + 1f) ?: 100f
-    val step = (node.props["step"] as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: 0f
+    val rawMin = (node.props["min"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.toFloat() ?: 0f
+    val rawMax = (node.props["max"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.toFloat()
+        ?: maxOf(100f, rawMin + 1f)
+    val minVal = rawMin
+    val maxVal = rawMax.coerceAtLeast(minVal + 1f)
+    val step = (node.props["step"] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() && it >= 0.0 }?.toFloat() ?: 0f
     val unit = (node.props["unit"] as? JsonPrimitive)?.contentOrNull.orEmpty()
 
-    val currentVal = ((JsonPointer.get(ctx.surface.dataModel, resolvedPath) as? JsonPrimitive)?.doubleOrNull?.toFloat()
+    val currentVal = ((JsonPointer.get(ctx.surface.dataModel, resolvedPath) as? JsonPrimitive)?.doubleOrNull
+        ?.takeIf { it.isFinite() }?.toFloat()
         ?: minVal).coerceIn(minVal, maxVal)
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1083,10 +1087,12 @@ private fun RenderStepper(
     val resolvedPath = JsonPointer.resolvePath(pathRaw, scopePrefix)
     val label = DynamicValueEvaluator.resolveString(node.props["label"], ctx.surface.dataModel, scopePrefix)
     val minVal = (node.props["min"] as? JsonPrimitive)?.intOrNull ?: 0
-    val maxVal = (node.props["max"] as? JsonPrimitive)?.intOrNull ?: 20
+    val rawMax = (node.props["max"] as? JsonPrimitive)?.intOrNull ?: maxOf(20, minVal)
+    val maxVal = rawMax.coerceAtLeast(minVal)
     val step = (node.props["step"] as? JsonPrimitive)?.intOrNull?.coerceAtLeast(1) ?: 1
     val unit = (node.props["unit"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-    val current = ((JsonPointer.get(ctx.surface.dataModel, resolvedPath) as? JsonPrimitive)?.doubleOrNull?.roundToInt()
+    val current = ((JsonPointer.get(ctx.surface.dataModel, resolvedPath) as? JsonPrimitive)?.doubleOrNull
+        ?.takeIf { it.isFinite() }?.roundToInt()
         ?: minVal).coerceIn(minVal, maxVal)
 
     Row(

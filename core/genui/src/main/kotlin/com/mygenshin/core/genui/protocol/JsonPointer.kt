@@ -18,9 +18,11 @@ import kotlinx.serialization.json.buildJsonObject
  */
 object JsonPointer {
 
+    const val MAX_POINTER_DEPTH = 16
+
     fun isValidPointer(path: String): Boolean {
         if (path.isEmpty() || path == "/") return true
-        return path.startsWith("/")
+        return path.startsWith("/") && parseSegments(path).size <= MAX_POINTER_DEPTH
     }
 
     fun resolvePath(path: String, scopePrefix: String = ""): String {
@@ -47,6 +49,7 @@ object JsonPointer {
     fun get(root: JsonElement, pointer: String, scopePrefix: String = ""): JsonElement? {
         val fullPath = resolvePath(pointer, scopePrefix)
         val segments = parseSegments(fullPath)
+        if (segments.size > MAX_POINTER_DEPTH) return null
         var current: JsonElement = root
         for (segment in segments) {
             current = when (current) {
@@ -74,6 +77,7 @@ object JsonPointer {
         }
         val segments = parseSegments(trimmed)
         if (segments.isEmpty()) return value as? JsonObject
+        if (segments.size > MAX_POINTER_DEPTH) return null
         val updated = upsertRecursive(root, segments, 0, value)
         return updated as? JsonObject
     }
@@ -83,7 +87,7 @@ object JsonPointer {
         segments: List<String>,
         depth: Int,
         value: JsonElement,
-    ): JsonElement {
+    ): JsonElement? {
         if (depth >= segments.size) return value
         val key = segments[depth]
 
@@ -91,27 +95,26 @@ object JsonPointer {
             is JsonArray -> {
                 val idx = key.toIntOrNull()
                 if (idx != null && idx >= 0 && idx < current.size) {
-                    val nextChild = upsertRecursive(current[idx], segments, depth + 1, value)
+                    val nextChild = upsertRecursive(current[idx], segments, depth + 1, value) ?: return null
                     buildJsonArray {
                         current.forEachIndexed { i, el ->
                             add(if (i == idx) nextChild else el)
                         }
                     }
                 } else {
-                    // Replace non-index array slot with object path
-                    val nextChild = upsertRecursive(null, segments, depth + 1, value)
-                    buildJsonObject { put(key, nextChild) }
+                    // Reject invalid array index writes instead of corrupting the array into an object
+                    null
                 }
             }
             is JsonObject -> {
-                val nextChild = upsertRecursive(current[key], segments, depth + 1, value)
+                val nextChild = upsertRecursive(current[key], segments, depth + 1, value) ?: return null
                 buildJsonObject {
                     current.forEach { (k, v) -> if (k != key) put(k, v) }
                     put(key, nextChild)
                 }
             }
             else -> {
-                val nextChild = upsertRecursive(null, segments, depth + 1, value)
+                val nextChild = upsertRecursive(null, segments, depth + 1, value) ?: return null
                 buildJsonObject { put(key, nextChild) }
             }
         }

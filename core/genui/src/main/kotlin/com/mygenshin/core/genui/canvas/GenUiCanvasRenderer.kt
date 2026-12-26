@@ -413,6 +413,10 @@ private class SceneBuilder(
     var primitiveCount = 0
     var truncatedPrimitives = false
     var truncatedPathCommands = false
+    private var visitedNodes = 0
+    private var forEachIterations = 0
+    private val maxVisitedNodes = (budget.maxCanvasPrimitives * 4).coerceAtLeast(1_000)
+    private val maxForEachIterations = (budget.maxCanvasPrimitives * 2).coerceAtLeast(512)
     private var stop = false
 
     fun expandLayers(
@@ -425,6 +429,11 @@ private class SceneBuilder(
         if (depth > 16 || stop) return out
         for (el in layers) {
             if (stop) break
+            if (++visitedNodes > maxVisitedNodes) {
+                truncatedPrimitives = true
+                stop = true
+                break
+            }
             val obj = el as? JsonObject ?: continue
             val type = (obj["type"] as? JsonPrimitive)?.contentOrNull?.trim()?.lowercase() ?: continue
             if (type == "group") {
@@ -441,6 +450,11 @@ private class SceneBuilder(
                         if (arr != null) {
                             for (i in 0 until arr.size) {
                                 if (stop) break
+                                if (++forEachIterations > maxForEachIterations) {
+                                    truncatedPrimitives = true
+                                    stop = true
+                                    break
+                                }
                                 val childScope = "$resolved/$i"
                                 val children = expandLayers(childLayers, childScope, groupAffine, depth + 1)
                                 if (children.isNotEmpty()) {

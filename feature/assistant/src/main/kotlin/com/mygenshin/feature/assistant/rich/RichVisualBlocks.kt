@@ -87,9 +87,18 @@ internal fun isAllowedOfflineRichMainFrame(
  */
 private class OfflineRichAssetWebViewClient(
     private val appContext: Context,
+    private val onProcessGone: () -> Unit = {},
 ) : WebViewClient() {
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
+
+    override fun onRenderProcessGone(
+        view: WebView?,
+        detail: android.webkit.RenderProcessGoneDetail?,
+    ): Boolean {
+        onProcessGone()
+        return true
+    }
 
     override fun shouldInterceptRequest(
         view: WebView?,
@@ -143,16 +152,24 @@ private class RichHeightBridge(
     private val onHeightDp: (Float) -> Unit,
     private val onRenderError: ((String) -> Unit)? = null,
 ) {
+    @Volatile
+    private var lastHeightPostMs: Long = 0L
+
     @JavascriptInterface
     fun postHeight(heightCssPx: Float) {
-        if (heightCssPx.isFinite() && heightCssPx > 0f) {
-            onHeightDp(heightCssPx)
-        }
+        if (!heightCssPx.isFinite() || heightCssPx <= 0f) return
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastHeightPostMs < 32L) return
+        lastHeightPostMs = now
+        onHeightDp(heightCssPx)
     }
 
     @JavascriptInterface
     fun postError(message: String) {
-        onRenderError?.invoke(message)
+        val safeMsg = message.trim().take(240)
+        if (safeMsg.isNotEmpty()) {
+            onRenderError?.invoke(safeMsg)
+        }
     }
 }
 
@@ -205,13 +222,19 @@ private fun OfflineSandboxedWebView(
                     domStorageEnabled = false
                     allowFileAccess = false
                     allowContentAccess = false
+                    blockNetworkLoads = true
+                    javaScriptCanOpenWindowsAutomatically = false
+                    setSupportMultipleWindows(false)
                     cacheMode = WebSettings.LOAD_NO_CACHE
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     setSupportZoom(allowPinchZoom)
                     builtInZoomControls = allowPinchZoom
                     displayZoomControls = false
                 }
-                webViewClient = OfflineRichAssetWebViewClient(appCtx)
+                webViewClient = OfflineRichAssetWebViewClient(
+                    appContext = appCtx,
+                    onProcessGone = { post { currentOnRenderError?.invoke("离线渲染进程已重启") } },
+                )
                 addJavascriptInterface(
                     RichHeightBridge(
                         onHeightDp = { h ->

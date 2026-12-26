@@ -11,6 +11,7 @@ import com.mygenshin.core.model.AiContextChip
 import com.mygenshin.core.model.AiMessageRole
 import com.mygenshin.core.model.AiStreamEvent
 import com.mygenshin.core.model.AiTeamSuggestion
+import com.mygenshin.core.model.GenUiBudgetConfig
 import com.mygenshin.core.model.GenUiEnvelope
 import com.mygenshin.core.model.WikiRepository
 import kotlinx.coroutines.CancellationException
@@ -346,6 +347,13 @@ class AssistantViewModel(
 
             is AiStreamEvent.UiEnvelope -> {
                 val env = event.envelope
+                val alreadyTracked = env.surfaceId in streamingSurfaceOrder
+                if (env !is GenUiEnvelope.DeleteSurface &&
+                    !alreadyTracked &&
+                    streamingSurfaceOrder.size >= GenUiBudgetConfig.DEFAULT.maxSurfacesPerMessage
+                ) {
+                    return
+                }
                 streamingSurfaceLifecycle.applyEnvelope(
                     envelope = env,
                     sessionId = _uiState.value.currentSessionId.orEmpty(),
@@ -353,7 +361,7 @@ class AssistantViewModel(
                 )
                 if (env is GenUiEnvelope.DeleteSurface) {
                     streamingSurfaceOrder.remove(env.surfaceId)
-                } else if (env.surfaceId !in streamingSurfaceOrder) {
+                } else if (!alreadyTracked) {
                     streamingSurfaceOrder += env.surfaceId
                 }
                 val snapshot = streamingSurfaceOrder.mapIndexedNotNull { idx, sid ->

@@ -8,6 +8,8 @@ import com.mygenshin.core.model.GenUiDataPatchOp
 import com.mygenshin.core.model.GenUiReactiveLogic
 import com.mygenshin.core.ptc.GenUiScriptExecutor
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -114,14 +116,20 @@ class SurfaceRuntimeController(
             }
             val ops = parseReturnToPatchOps(eval.valueJson, defaultPrefix = "")
             if (ops.isNotEmpty()) {
-                // Apply handler patches as a user-driven state transition, then recompute derived state
-                var latestRev = baseRev
-                for (op in ops) {
-                    val r = store.applyUserInput(op.path, op.value)
-                    if (r is PatchCommitResult.Committed) latestRev = r.newRevision
-                }
-                if (logic.script.isNotBlank() && !store.state.value.isCircuitBroken) {
-                    executeComputeForRevision(latestRev)
+                when (val committed = store.commitHandlerPatch(baseRevision = baseRev, ops = ops)) {
+                    is PatchCommitResult.Committed -> {
+                        val updated = store.state.value
+                        onStateCommitted(surfaceId, updated.dataModel, updated.stateRevision, updated.computedRevision)
+                        if (logic.script.isNotBlank() && !updated.isCircuitBroken) {
+                            executeComputeForRevision(committed.newRevision)
+                        }
+                    }
+                    is PatchCommitResult.RejectedStale -> {
+                        // Latest-wins: user moved on while handler ran; discard stale patch
+                    }
+                    is PatchCommitResult.RejectedBudget -> {
+                        handleFault(committed.reason)
+                    }
                 }
             }
         }
@@ -234,8 +242,17 @@ class SurfaceRuntimeController(
     fun close() {
         scheduler.cancel()
         sessionReady = false
-        scope.launch {
-            executor.destroySession(surfaceId)
+        // Destroy on an independent supervisor scope so Compose onDispose cancelling `scope` cannot drop VM cleanup
+        CLEANUP_SCOPE.launch {
+            try {
+                executor.destroySession(surfaceId)
+            } catch (_: Throwable) {
+                // Best-effort cleanup; native runtime handles missing sessions cleanly.
+            }
         }
+    }
+
+    companion object {
+        private val CLEANUP_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }
