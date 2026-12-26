@@ -40,5 +40,6 @@ interface AiChatRepository {
         userText: String,
         contextChips: List<AiContextChip>,
         reuseExistingUserMessage: Boolean = false,
+        generationOptions: AiChatGenerationOptions = AiChatGenerationOptions(),
     ): Flow<AiStreamEvent>
 }

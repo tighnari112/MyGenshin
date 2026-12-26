@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -58,9 +59,13 @@ import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.gsBottomSheetSurface
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -75,6 +80,8 @@ fun BoxRoute(
     onOpenLogin: () -> Unit,
     onOpenCharacterDetail: (String) -> Unit,
     onOpenEnka: () -> Unit = {},
+    onOpenBattleChronicle: () -> Unit = {},
+    onOpenGacha: () -> Unit = {},
 ) {
     val viewModel: BoxViewModel = viewModel(
         factory = BoxViewModel.factory(
@@ -96,6 +103,8 @@ fun BoxRoute(
         },
         contentPadding = contentPadding,
         onOpenEnka = onOpenEnka,
+        onOpenBattleChronicle = onOpenBattleChronicle,
+        onOpenGacha = onOpenGacha,
         onStartVerification = { showVerifySheet = true },
     )
 
@@ -116,6 +125,8 @@ fun BoxScreen(
     onAction: (BoxAction) -> Unit,
     contentPadding: PaddingValues,
     onOpenEnka: () -> Unit = {},
+    onOpenBattleChronicle: () -> Unit = {},
+    onOpenGacha: () -> Unit = {},
     onStartVerification: () -> Unit = {},
 ) {
     val filtered = remember(state.characters, state.filter) {
@@ -130,11 +141,6 @@ fun BoxScreen(
         actions = {
             if (state.isLoggedIn) {
                 GsActionIcon(
-                    symbol = GsIcons.Search,
-                    contentDescription = "Enka UID 展柜查询",
-                    onClick = onOpenEnka,
-                )
-                GsActionIcon(
                     symbol = GsIcons.Refresh,
                     contentDescription = "同步角色面板",
                     onClick = { onAction(BoxAction.Refresh) },
@@ -148,27 +154,23 @@ fun BoxScreen(
         },
         contentPadding = contentPadding,
     ) {
+        item(key = "box_quick_hub") {
+            BoxQuickHubRow(
+                onOpenEnka = onOpenEnka,
+                onOpenBattleChronicle = onOpenBattleChronicle,
+                onOpenGacha = onOpenGacha,
+            )
+        }
         if (!state.isLoggedIn) {
             item(key = "box_not_logged_in") {
                 GsCard {
                     GsEmptyState(
                         title = "尚未登录米游社",
-                        description = "登录后同步你已拥有的全部角色与练度",
+                        description = "登录后同步你已拥有的全部角色与练度；上方 Enka 展柜与抽卡统计可免登录直接使用",
                         icon = GsIcons.TabBox,
                         actionText = "去登录",
                         onAction = { onAction(BoxAction.Login) },
                     )
-                    Spacer(Modifier.height(12.dp))
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        TextButton(
-                            text = "免登录 Enka UID 展柜查询",
-                            onClick = onOpenEnka,
-                            colors = ButtonDefaults.textButtonColors(),
-                        )
-                    }
                 }
             }
         } else {
@@ -354,6 +356,85 @@ private fun BoxSyncNoticeCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun BoxQuickHubRow(
+    onOpenEnka: () -> Unit,
+    onOpenBattleChronicle: () -> Unit,
+    onOpenGacha: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = GsTheme.spacing.pageHorizontal),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        BoxQuickHubTile(
+            title = "Enka 展柜",
+            subtitle = "面板与有效词条",
+            symbol = GsIcons.Search,
+            onClick = onOpenEnka,
+            modifier = Modifier.weight(1f),
+        )
+        BoxQuickHubTile(
+            title = "战绩中心",
+            subtitle = "深渊与剧诗",
+            symbol = GsIcons.TabToday,
+            onClick = onOpenBattleChronicle,
+            modifier = Modifier.weight(1f),
+        )
+        BoxQuickHubTile(
+            title = "抽卡统计",
+            subtitle = "记录与走势",
+            symbol = GsIcons.Bookmark,
+            onClick = onOpenGacha,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun BoxQuickHubTile(
+    title: String,
+    subtitle: String,
+    symbol: VariableSymbol,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val shapes = GsTheme.shapes
+    Column(
+        modifier = modifier
+            .squircleClip(shapes.cardInner)
+            .squircleBackground(colorScheme.surfaceContainer, shapes.cardInner)
+            .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), shapes.cardInner)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            painter = rememberSymbolPainter(symbol, weight = SymbolWeights.Medium),
+            contentDescription = title,
+            tint = colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = title,
+            style = GsTheme.emphasized(MiuixTheme.textStyles.body2, FontWeight.SemiBold),
+            color = colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle,
+            style = MiuixTheme.textStyles.footnote2,
+            color = colorScheme.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

@@ -1,10 +1,13 @@
 package com.mygenshin.feature.assistant
 
 import androidx.compose.runtime.Immutable
+import com.mygenshin.core.model.AiChatGenerationOptions
 import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatSession
 import com.mygenshin.core.model.AiContextChip
+import com.mygenshin.core.model.AiDiscoveredModel
 import com.mygenshin.core.model.AiProviderConfig
+import com.mygenshin.core.model.AiReasoningEffort
 import com.mygenshin.core.model.AiTeamSuggestion
 import com.mygenshin.core.model.AiToolCallTrace
 import com.mygenshin.core.model.GenUiSurfaceRecord
@@ -64,6 +67,12 @@ enum class AssistantScenario(
 @Immutable
 data class AssistantUiState(
     val activeConfig: AiProviderConfig? = null,
+    val allConfigs: List<AiProviderConfig> = emptyList(),
+    val generationOptions: AiChatGenerationOptions = AiChatGenerationOptions(),
+    val showQuickParamsSheet: Boolean = false,
+    val discoveredModels: List<AiDiscoveredModel> = emptyList(),
+    val isFetchingModels: Boolean = false,
+    val quickParamsError: String? = null,
     val sessions: List<AiChatSession> = emptyList(),
     val currentSessionId: String? = null,
     val messages: List<AiChatMessage> = emptyList(),
@@ -112,5 +121,16 @@ sealed interface AssistantAction {
         val computedRevision: Long,
     ) : AssistantAction
     data class SendFollowUpPrompt(val prompt: String) : AssistantAction
+    data object ToggleDetailedOutput : AssistantAction
+    data class SetDetailedOutput(val enabled: Boolean) : AssistantAction
+    data class SetReasoningEffort(val effort: AiReasoningEffort) : AssistantAction
+    data object OpenQuickParamsSheet : AssistantAction
+    data object DismissQuickParamsSheet : AssistantAction
+    data class SelectProvider(val configId: String) : AssistantAction
+    data class SelectQuickModel(val model: AiDiscoveredModel) : AssistantAction
+    data object FetchQuickModels : AssistantAction
+    data class SetTemperature(val temperature: Float) : AssistantAction
+    data class SetMaxOutputTokens(val maxTokens: Int?) : AssistantAction
+    data class SetEnableToolCalling(val enabled: Boolean) : AssistantAction
     data object DismissError : AssistantAction
 }

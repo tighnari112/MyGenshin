@@ -177,7 +177,7 @@ fun ProfileScreen(
         contentPadding = contentPadding,
     ) {
         item(key = "account_header") {
-            GsSectionHeader(title = "账号")
+            GsSectionHeader(title = "账号与提醒")
         }
         item(key = "account_card") {
             GsCard(insideMargin = PaddingValues(0.dp)) {
@@ -192,11 +192,6 @@ fun ProfileScreen(
                         title = "${activeAccount.activeRoleNickname} · Lv.${activeAccount.activeRoleLevel}",
                         summary = "UID ${activeAccount.activeGameUid} · ${activeAccount.activeServerName}",
                         onClick = onOpenAccountManage,
-                    )
-                    ArrowPreference(
-                        title = "战绩中心",
-                        summary = "深境螺旋 · 幻想真境剧诗 · 世界探索",
-                        onClick = onOpenBattleChronicle,
                     )
                     SwitchPreference(
                         title = "米游社每日自动签到",
@@ -237,20 +232,10 @@ fun ProfileScreen(
             }
         }
         item(key = "data_header") {
-            GsSectionHeader(title = "养成与数据")
+            GsSectionHeader(title = "离线数据")
         }
         item(key = "data_card") {
             GsCard(insideMargin = PaddingValues(0.dp)) {
-                ArrowPreference(
-                    title = "养成计划",
-                    summary = if (activePlanCount > 0) "进行中 $activePlanCount 项" else "暂无计划",
-                    onClick = onOpenBuildPlans,
-                )
-                ArrowPreference(
-                    title = "AI 服务商配置",
-                    summary = activeAiSummary,
-                    onClick = onOpenAiSettings,
-                )
                 ArrowPreference(
                     title = "离线图鉴数据",
                     summary = wikiSyncSummary(
@@ -258,16 +243,6 @@ fun ProfileScreen(
                         isSyncing = isWikiSyncing,
                     ),
                     onClick = onSyncWiki,
-                )
-                ArrowPreference(
-                    title = "抽卡统计分析",
-                    summary = "导入 / 导出 UIGF v4 记录",
-                    onClick = onOpenGacha,
-                )
-                ArrowPreference(
-                    title = "Enka UID 展柜查询",
-                    summary = "免登录查公开角色面板与圣遗物双暴分",
-                    onClick = onOpenEnka,
                 )
             }
         }

@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.mygenshin.core.model.AiChatGenerationOptions
+import com.mygenshin.core.model.AiReasoningEffort
 import com.mygenshin.core.model.AutoSignInPrefs
 import com.mygenshin.core.model.GameReminderPrefs
 import com.mygenshin.core.model.ReminderKind
@@ -64,6 +66,20 @@ class AppPreferencesStore(context: Context) {
             notifyHomeCoin = prefs[KEY_REMINDER_HOME_COIN] ?: true,
             notifyExpeditions = prefs[KEY_REMINDER_EXPEDITIONS] ?: true,
         )
+    }
+
+    val aiChatOptions: Flow<AiChatGenerationOptions> = dataStore.data.map { prefs ->
+        AiChatGenerationOptions(
+            detailedOutput = prefs[KEY_AI_DETAILED_OUTPUT] ?: false,
+            reasoningEffort = AiReasoningEffort.fromNameOrDefault(prefs[KEY_AI_REASONING_EFFORT]),
+        )
+    }
+
+    suspend fun saveAiChatOptions(options: AiChatGenerationOptions) {
+        dataStore.edit { mutable ->
+            mutable[KEY_AI_DETAILED_OUTPUT] = options.detailedOutput
+            mutable[KEY_AI_REASONING_EFFORT] = options.reasoningEffort.name
+        }
     }
 
     suspend fun saveReminderPrefs(prefs: GameReminderPrefs) {
@@ -168,5 +184,7 @@ class AppPreferencesStore(context: Context) {
         private val KEY_REMINDER_TRANSFORMER = booleanPreferencesKey("game_reminder_transformer")
         private val KEY_REMINDER_HOME_COIN = booleanPreferencesKey("game_reminder_home_coin")
         private val KEY_REMINDER_EXPEDITIONS = booleanPreferencesKey("game_reminder_expeditions")
+        private val KEY_AI_DETAILED_OUTPUT = booleanPreferencesKey("ai_chat_detailed_output")
+        private val KEY_AI_REASONING_EFFORT = stringPreferencesKey("ai_chat_reasoning_effort")
     }
 }

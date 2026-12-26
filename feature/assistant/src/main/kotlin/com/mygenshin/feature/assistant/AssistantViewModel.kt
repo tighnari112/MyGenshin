@@ -4,11 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.mygenshin.core.genui.state.SurfaceLifecycleManager
+import com.mygenshin.core.model.AiChatGenerationOptions
 import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatRepository
 import com.mygenshin.core.model.AiConfigRepository
 import com.mygenshin.core.model.AiContextChip
+import com.mygenshin.core.model.AiDiscoveredModel
 import com.mygenshin.core.model.AiMessageRole
+import com.mygenshin.core.model.AiReasoningEffort
 import com.mygenshin.core.model.AiStreamEvent
 import com.mygenshin.core.model.AiTeamSuggestion
 import com.mygenshin.core.model.GenUiBudgetConfig
@@ -50,6 +53,7 @@ class AssistantViewModel(
 
     init {
         observeActiveConfig()
+        observeAllConfigs()
         observeSessions()
         observeCurrentMessages()
         observeCurrentSurfaces()
@@ -61,8 +65,29 @@ class AssistantViewModel(
     private fun observeActiveConfig() {
         viewModelScope.launch {
             aiConfigRepository.observeActiveConfig().collect { config ->
-                _uiState.update { it.copy(activeConfig = config) }
+                _uiState.update { state ->
+                    val providerChanged = state.activeConfig?.id != config?.id
+                    state.copy(
+                        activeConfig = config,
+                        discoveredModels = if (providerChanged) emptyList() else state.discoveredModels,
+                        quickParamsError = if (providerChanged) null else state.quickParamsError,
+                    )
+                }
             }
+        }
+    }
+
+    private fun observeAllConfigs() {
+        viewModelScope.launch {
+            aiConfigRepository.observeConfigs().collect { configs ->
+                _uiState.update { it.copy(allConfigs = configs) }
+            }
+        }
+    }
+
+    fun syncExternalGenerationOptions(options: AiChatGenerationOptions) {
+        _uiState.update { state ->
+            if (state.generationOptions == options) state else state.copy(generationOptions = options)
         }
     }
 
@@ -230,7 +255,118 @@ class AssistantViewModel(
                 sendMessage(action.prompt, state.selectedContextChips)
             }
 
+            AssistantAction.ToggleDetailedOutput -> _uiState.update { state ->
+                state.copy(
+                    generationOptions = state.generationOptions.copy(
+                        detailedOutput = !state.generationOptions.detailedOutput,
+                    ),
+                )
+            }
+
+            is AssistantAction.SetDetailedOutput -> _uiState.update { state ->
+                state.copy(
+                    generationOptions = state.generationOptions.copy(detailedOutput = action.enabled),
+                )
+            }
+
+            is AssistantAction.SetReasoningEffort -> _uiState.update { state ->
+                state.copy(
+                    generationOptions = state.generationOptions.copy(reasoningEffort = action.effort),
+                )
+            }
+
+            AssistantAction.OpenQuickParamsSheet -> _uiState.update {
+                it.copy(showQuickParamsSheet = true, quickParamsError = null)
+            }
+
+            AssistantAction.DismissQuickParamsSheet -> _uiState.update {
+                it.copy(showQuickParamsSheet = false)
+            }
+
+            is AssistantAction.SelectProvider -> viewModelScope.launch {
+                try {
+                    aiConfigRepository.selectConfig(action.configId)
+                } catch (err: Throwable) {
+                    _uiState.update { it.copy(quickParamsError = err.message ?: "切换服务商失败") }
+                }
+            }
+
+            is AssistantAction.SelectQuickModel -> updateActiveConfig { cfg ->
+                cfg.copy(
+                    model = action.model.id,
+                    contextLength = action.model.contextLength ?: cfg.contextLength,
+                    maxOutputTokens = action.model.maxOutputTokens ?: cfg.maxOutputTokens,
+                    supportsReasoning = action.model.supportsReasoning,
+                    enableToolCalling = action.model.supportsToolCalling ?: cfg.enableToolCalling,
+                    updatedAtMillis = System.currentTimeMillis(),
+                )
+            }
+
+            AssistantAction.FetchQuickModels -> fetchQuickModels()
+
+            is AssistantAction.SetTemperature -> updateActiveConfig { cfg ->
+                cfg.copy(
+                    temperature = action.temperature.coerceIn(0f, 1.5f),
+                    updatedAtMillis = System.currentTimeMillis(),
+                )
+            }
+
+            is AssistantAction.SetMaxOutputTokens -> updateActiveConfig { cfg ->
+                cfg.copy(
+                    maxOutputTokens = action.maxTokens,
+                    updatedAtMillis = System.currentTimeMillis(),
+                )
+            }
+
+            is AssistantAction.SetEnableToolCalling -> updateActiveConfig { cfg ->
+                cfg.copy(
+                    enableToolCalling = action.enabled,
+                    updatedAtMillis = System.currentTimeMillis(),
+                )
+            }
+
             AssistantAction.DismissError -> _uiState.update { it.copy(errorMessage = null) }
+        }
+    }
+
+    private fun updateActiveConfig(transform: (com.mygenshin.core.model.AiProviderConfig) -> com.mygenshin.core.model.AiProviderConfig) {
+        val current = _uiState.value.activeConfig ?: return
+        val updated = transform(current)
+        _uiState.update { it.copy(activeConfig = updated) }
+        viewModelScope.launch {
+            try {
+                aiConfigRepository.saveConfig(updated, apiKey = null)
+            } catch (err: Throwable) {
+                _uiState.update { it.copy(quickParamsError = err.message ?: "保存模型参数失败") }
+            }
+        }
+    }
+
+    private fun fetchQuickModels() {
+        val active = _uiState.value.activeConfig ?: return
+        if (_uiState.value.isFetchingModels) return
+        _uiState.update { it.copy(isFetchingModels = true, quickParamsError = null) }
+        viewModelScope.launch {
+            aiConfigRepository.fetchModels(
+                baseUrl = active.baseUrl,
+                apiKey = null,
+                existingConfigId = active.id,
+            ).onSuccess { models ->
+                _uiState.update {
+                    it.copy(
+                        discoveredModels = models,
+                        isFetchingModels = false,
+                        quickParamsError = if (models.isEmpty()) "服务商未返回可用模型列表" else null,
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isFetchingModels = false,
+                        quickParamsError = err.message ?: "拉取模型列表失败",
+                    )
+                }
+            }
         }
     }
 
@@ -291,6 +427,7 @@ class AssistantViewModel(
         }
 
         val snapshotChips = chips.toList()
+        val snapshotOptions = _uiState.value.generationOptions
         streamJob = viewModelScope.launch {
             try {
                 val sessionId = ensureSession()
@@ -299,6 +436,7 @@ class AssistantViewModel(
                     userText = trimmed,
                     contextChips = snapshotChips,
                     reuseExistingUserMessage = reuseExistingUserMessage,
+                    generationOptions = snapshotOptions,
                 ).collect { event ->
                     if (streamToken == token) {
                         handleStreamEvent(event)

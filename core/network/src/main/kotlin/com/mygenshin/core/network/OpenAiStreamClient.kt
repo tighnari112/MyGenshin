@@ -126,6 +126,7 @@ class OpenAiStreamClient(
         tools: List<OpenAiToolDefinition>,
         maxOutputTokens: Int? = null,
         supportsReasoning: Boolean = false,
+        reasoningEffort: String? = null,
         sessionId: String? = null,
         includeUsage: Boolean = true,
         onReasoningDelta: suspend (String) -> Unit = {},
@@ -141,6 +142,9 @@ class OpenAiStreamClient(
             }
             if (!strictOpenAiReasoning) {
                 put("temperature", temperature.toDouble())
+            }
+            if (!reasoningEffort.isNullOrBlank()) {
+                put("reasoning_effort", reasoningEffort)
             }
             if (maxOutputTokens != null && maxOutputTokens > 0) {
                 if (strictOpenAiReasoning) {

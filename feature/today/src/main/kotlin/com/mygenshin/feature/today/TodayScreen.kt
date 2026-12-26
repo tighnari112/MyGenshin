@@ -169,6 +169,11 @@ fun TodayScreen(
         title = "今日",
         actions = {
             GsActionIcon(
+                symbol = GsIcons.Bookmark,
+                contentDescription = "养成计划",
+                onClick = { onAction(TodayAction.OpenBuildPlans) },
+            )
+            GsActionIcon(
                 symbol = GsIcons.Refresh,
                 contentDescription = "刷新",
                 onClick = { onAction(TodayAction.Refresh) },

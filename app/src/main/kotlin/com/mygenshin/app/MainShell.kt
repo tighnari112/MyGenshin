@@ -100,6 +100,8 @@ fun MainShell(
         .collectAsStateWithLifecycle(initialValue = AutoSignInPrefs())
     val reminderPrefs by container.preferencesStore.reminderPrefs
         .collectAsStateWithLifecycle(initialValue = com.mygenshin.core.model.GameReminderPrefs())
+    val aiChatOptions by container.preferencesStore.aiChatOptions
+        .collectAsStateWithLifecycle(initialValue = com.mygenshin.core.model.AiChatGenerationOptions())
     val activeAiSummary = activeAiConfig?.let { "${it.name} · ${it.model}" } ?: "未配置"
 
     val floatingBarShape = RoundedCornerShape(32.dp)
@@ -156,6 +158,8 @@ fun MainShell(
                         onOpenLogin = onOpenLogin,
                         onOpenCharacterDetail = { id -> onOpenCharacter(id, 4) },
                         onOpenEnka = onOpenEnka,
+                        onOpenBattleChronicle = onOpenBattleChronicle,
+                        onOpenGacha = onOpenGacha,
                     )
                     GsTab.Wiki -> WikiRoute(
                         wikiRepository = container.wikiRepository,
@@ -180,6 +184,12 @@ fun MainShell(
                                 onOpenGacha = onOpenGacha,
                                 onSendFollowUpPrompt = onSendFollowUp,
                             )
+                        },
+                        generationOptions = aiChatOptions,
+                        onSaveGenerationOptions = { updated ->
+                            coroutineScope.launch {
+                                container.preferencesStore.saveAiChatOptions(updated)
+                            }
                         },
                     )
                     GsTab.Profile -> ProfileRoute(

@@ -45,6 +45,31 @@ data class AiDiscoveredModel(
 )
 
 @Serializable
+enum class AiReasoningEffort(
+    val apiValue: String?,
+    val displayName: String,
+) {
+    DEFAULT(null, "默认"),
+    NONE("none", "关闭"),
+    LOW("low", "低"),
+    MEDIUM("medium", "中"),
+    HIGH("high", "高"),
+    ;
+
+    companion object {
+        fun fromNameOrDefault(raw: String?): AiReasoningEffort =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) || it.apiValue.equals(raw, ignoreCase = true) }
+                ?: DEFAULT
+    }
+}
+
+@Serializable
+data class AiChatGenerationOptions(
+    val detailedOutput: Boolean = false,
+    val reasoningEffort: AiReasoningEffort = AiReasoningEffort.DEFAULT,
+)
+
+@Serializable
 data class AiProviderConfig(
     val id: String,
     val name: String,

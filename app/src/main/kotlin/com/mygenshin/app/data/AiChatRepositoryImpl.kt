@@ -7,6 +7,7 @@ import com.mygenshin.core.database.security.SecureCredentialStore
 import com.mygenshin.core.genui.protocol.GenUiMarkdownExtractor
 import com.mygenshin.core.genui.state.SurfaceLifecycleManager
 import com.mygenshin.core.genui.validation.GenUiValidator
+import com.mygenshin.core.model.AiChatGenerationOptions
 import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatRepository
 import com.mygenshin.core.model.AiChatSession
@@ -155,6 +156,7 @@ class AiChatRepositoryImpl(
         userText: String,
         contextChips: List<AiContextChip>,
         reuseExistingUserMessage: Boolean,
+        generationOptions: AiChatGenerationOptions,
     ): Flow<AiStreamEvent> = channelFlow {
         val config = aiDao.getActiveConfig()?.toDomain()
         if (config == null) {
@@ -216,6 +218,20 @@ class AiChatRepositoryImpl(
 
         val systemPrompt = buildString {
             append(DEFAULT_GENSHIN_SYSTEM_PROMPT)
+            append("\n\n")
+            if (generationOptions.detailedOutput) {
+                append(
+                    "输出篇幅策略【详尽解析模式】：请在完整推理与本地工具查询的基础上，输出详尽、具体的结构化分析报告，" +
+                        "包含关键数据依据、乘区/公式拆解、配队循环手法、替代方案对比与边界前提，确保细节充分。",
+                )
+            } else {
+                append(
+                    "输出篇幅策略【简洁结论模式】：请依然在内部完成完整推理与必要的本地工具查询，但最终给用户的可见正文必须极度精炼：\n" +
+                        "1. 开头 1–2 句直接给出明确结论/推荐；\n" +
+                        "2. 用紧凑要点或极简表格列出核心数字、配装与行动建议，正文原则上控制在 220–380 字以内；\n" +
+                        "3. 不铺陈冗长推导、不复述已知前提与客套话；若已通过 gs.ui.emit() 输出交互卡片，正文只需 2–3 句总结重点即可。",
+                )
+            }
             append("\n\n")
             append(turnIntent.routingDirective)
             append("\n\n当前本地写入权限：")
@@ -299,6 +315,7 @@ class AiChatRepositoryImpl(
         val reasoningBuilder = StringBuilder()
         var useTools = config.enableToolCalling
         var includeUsage = true
+        var activeReasoningEffort: String? = generationOptions.reasoningEffort.apiValue
         val toolDefs = if (useTools) ptcToolDefinitions() else emptyList()
         val ptcBridge = ptcToolHost.createBridge(
             authorization = writeAuth,
@@ -359,6 +376,7 @@ class AiChatRepositoryImpl(
                         tools = reqTools,
                         maxOutputTokens = config.maxOutputTokens,
                         supportsReasoning = config.supportsReasoning,
+                        reasoningEffort = activeReasoningEffort,
                         sessionId = sessionId,
                         includeUsage = includeUsage,
                         onReasoningDelta = { d ->
@@ -461,9 +479,19 @@ class AiChatRepositoryImpl(
                         onDeltaCb = onDelta,
                     )
                 } catch (httpErr: OpenAiHttpException) {
-                    // Graceful fallback if provider rejects stream_options, tools, or reasoning_content (HTTP 400)
+                    // Graceful fallback if provider rejects reasoning_effort, stream_options, tools, or reasoning_content (HTTP 400)
+                    val mentionsReasoningEffort = httpErr.message.contains("reasoning_effort", ignoreCase = true)
                     val mentionsReasoning = httpErr.message.contains("reasoning_content", ignoreCase = true)
-                    if (httpErr.statusCode == 400 && mentionsReasoning && currentTurnMessages.any { it.reasoningContent != null }) {
+                    if (httpErr.statusCode == 400 && mentionsReasoningEffort && activeReasoningEffort != null) {
+                        activeReasoningEffort = null
+                        lastRoundStartNanos = System.nanoTime()
+                        runStreamWithRetry(
+                            reqMessages = buildBudgetedRequestMessages(),
+                            reqTools = if (useTools) toolDefs else emptyList(),
+                            onReasoningCb = onReasoning,
+                            onDeltaCb = onDelta,
+                        )
+                    } else if (httpErr.statusCode == 400 && mentionsReasoning && currentTurnMessages.any { it.reasoningContent != null }) {
                         stripReasoningFromTurn = true
                         lastRoundStartNanos = System.nanoTime()
                         runStreamWithRetry(

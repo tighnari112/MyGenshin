@@ -32,6 +32,7 @@ import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.genui.action.GenUiActionDispatcher
+import com.mygenshin.core.model.AiChatGenerationOptions
 import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatRepository
 import com.mygenshin.core.model.AiConfigRepository
@@ -63,6 +64,8 @@ fun AssistantRoute(
     onOpenAiSettings: () -> Unit,
     onOpenCharacterDetail: (characterId: String) -> Unit,
     genUiActionDispatcherFactory: ((onSendFollowUpPrompt: (String) -> Unit) -> GenUiActionDispatcher)? = null,
+    generationOptions: AiChatGenerationOptions = AiChatGenerationOptions(),
+    onSaveGenerationOptions: (AiChatGenerationOptions) -> Unit = {},
 ) {
     val viewModel: AssistantViewModel = viewModel(
         factory = AssistantViewModel.factory(
@@ -78,6 +81,10 @@ fun AssistantRoute(
         }
     }
 
+    LaunchedEffect(generationOptions) {
+        viewModel.syncExternalGenerationOptions(generationOptions)
+    }
+
     LaunchedEffect(pendingCharacterContext) {
         val pending = pendingCharacterContext ?: return@LaunchedEffect
         viewModel.onAction(AssistantAction.AddCharacterContext(pending.first, pending.second))
@@ -86,7 +93,21 @@ fun AssistantRoute(
 
     AssistantScreen(
         state = state,
-        onAction = viewModel::onAction,
+        onAction = { action ->
+            viewModel.onAction(action)
+            when (action) {
+                AssistantAction.ToggleDetailedOutput -> onSaveGenerationOptions(
+                    state.generationOptions.copy(detailedOutput = !state.generationOptions.detailedOutput),
+                )
+                is AssistantAction.SetDetailedOutput -> onSaveGenerationOptions(
+                    state.generationOptions.copy(detailedOutput = action.enabled),
+                )
+                is AssistantAction.SetReasoningEffort -> onSaveGenerationOptions(
+                    state.generationOptions.copy(reasoningEffort = action.effort),
+                )
+                else -> Unit
+            }
+        },
         contentPadding = contentPadding,
         onOpenAiSettings = onOpenAiSettings,
         onOpenCharacterDetail = onOpenCharacterDetail,
@@ -287,6 +308,11 @@ fun AssistantScreen(
         state = state,
         onAction = onAction,
         onOpenCharacterDetail = onOpenCharacterDetail,
+    )
+    AssistantQuickParamsSheet(
+        state = state,
+        onAction = onAction,
+        onOpenAiSettings = onOpenAiSettings,
     )
 }
 

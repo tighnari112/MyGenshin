@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1251,6 +1252,33 @@ internal fun AssistantInputBar(
                     maxLines = 4,
                 )
             }
+            val hasCustomQuickParams = state.generationOptions.detailedOutput ||
+                state.generationOptions.reasoningEffort != com.mygenshin.core.model.AiReasoningEffort.DEFAULT
+            Box(
+                modifier = Modifier
+                    .height(sendButtonHeight)
+                    .width(46.dp)
+                    .gsFrostedSurface(backdrop, glassShape)
+                    .border(
+                        width = if (hasCustomQuickParams) 1.25.dp else 0.75.dp,
+                        color = if (hasCustomQuickParams) {
+                            colorScheme.primary.copy(alpha = 0.75f)
+                        } else {
+                            colorScheme.outline.copy(alpha = 0.45f)
+                        },
+                        shape = glassShape,
+                    )
+                    .squircleClip(actionCorner)
+                    .clickable { onAction(AssistantAction.OpenQuickParamsSheet) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = rememberSymbolPainter(GsIcons.Filter, weight = SymbolWeights.Medium),
+                    contentDescription = "快捷调整模型与参数",
+                    tint = if (hasCustomQuickParams) colorScheme.primary else colorScheme.onSurface,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
             val buttonFg = when {
                 state.isStreaming -> colorScheme.onErrorContainer
                 hasInput -> colorScheme.onPrimary
@@ -1315,6 +1343,12 @@ private fun ContextChipRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        ContextChipPill(
+            label = if (state.generationOptions.detailedOutput) "详尽解析" else "简洁输出",
+            selected = state.generationOptions.detailedOutput,
+            backdrop = backdrop,
+            onClick = { onAction(AssistantAction.ToggleDetailedOutput) },
+        )
         BaseContextChips.forEach { chip ->
             val selected = state.selectedContextChips.any {
                 contextChipKey(it) == contextChipKey(chip)
