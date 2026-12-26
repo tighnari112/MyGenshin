@@ -48,6 +48,9 @@ internal class PtcCalcAndWriteTools(
     fun reactionTable(args: JsonObject?) =
         PtcHostToolOutcome(GsPtcCalculators.getReactionTable(args).toString(), "查询等级与反应系数表")
 
+    fun wishPlan(args: JsonObject?) =
+        PtcHostToolOutcome(GsPtcCalculators.computeWishPlan(args).toString(), "精确 DP 抽卡概率规划")
+
     suspend fun characterStats(args: JsonObject?): PtcHostToolOutcome {
         val query = args.str("query", "name", "id")
         val level = (args.int("level") ?: 90).coerceIn(1, 90)

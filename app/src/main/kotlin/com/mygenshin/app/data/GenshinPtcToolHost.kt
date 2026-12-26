@@ -123,6 +123,7 @@ class GenshinPtcToolHost(
                     "calc.damageExpectation" -> calc.damageExpectation(args)
                     "calc.compareBuilds" -> calc.compareBuilds(args)
                     "calc.reactionTable" -> calc.reactionTable(args)
+                    "calc.wishPlan" -> calc.wishPlan(args)
                     "chronicle.getOverview" -> accountTools.chronicleGetOverview()
                     "chronicle.getAbyss" -> accountTools.chronicleGetAbyss(args)
                     "plan.list" -> calc.planList()

@@ -8,6 +8,9 @@ import com.mygenshin.core.model.DamageCalcInput
 import com.mygenshin.core.model.GenshinDamageEngine
 import com.mygenshin.core.model.GenshinReactionKind
 import com.mygenshin.core.model.SubstatKind
+import com.mygenshin.core.model.WishIncomeInput
+import com.mygenshin.core.model.WishPlanTarget
+import com.mygenshin.core.model.WishPlannerEngine
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -116,6 +119,59 @@ object GsPtcCalculators {
                                 put("coeff", kind.defaultCoeff)
                                 put("ignores_def", kind.ignoresDef)
                                 put("can_crit", kind.defaultCanCrit)
+                            },
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun computeWishPlan(args: JsonObject?): JsonObject {
+        val explicitPulls = args.int("budget_pulls", "budgetPulls", "pulls", default = -1)
+        val incomeInput = WishIncomeInput(
+            currentPrimogems = args.int("current_primogems", "primogems", default = 0).coerceAtLeast(0),
+            currentIntertwinedFates = args.int("current_fates", "fates", default = 0).coerceAtLeast(0),
+            daysRemaining = args.int("days_remaining", "days", default = 21).coerceAtLeast(0),
+            hasWelkin = args.bool("has_welkin", "welkin", default = false),
+            hasBattlePass = args.bool("has_battle_pass", "battle_pass", "bp", default = false),
+            abyssStarsPerCycle = args.int("abyss_stars", default = 36).coerceIn(0, 36),
+            theaterActsPerCycle = args.int("theater_acts", default = 8).coerceIn(0, 10),
+            extraPrimogems = args.int("extra_primogems", default = 0).coerceAtLeast(0),
+            includeEventsEstimate = args.bool("include_events", default = true),
+        )
+        val budget = WishPlannerEngine.estimateBudget(incomeInput)
+        val effectivePulls = if (explicitPulls >= 0) explicitPulls else budget.totalPulls
+        val target = WishPlanTarget(
+            targetCharCopies = args.int("target_char_copies", "char_copies", default = 1).coerceIn(0, 7),
+            targetWeaponCopies = args.int("target_weapon_copies", "weapon_copies", default = 0).coerceIn(0, 5),
+            charPity = args.int("char_pity", "pity", default = 0).coerceIn(0, 89),
+            charGuaranteed = args.bool("char_guaranteed", "guaranteed", default = false),
+            charRadianceCounter = args.int("char_radiance", "radiance", default = 0).coerceIn(0, 3),
+            weaponPity = args.int("weapon_pity", default = 0).coerceIn(0, 79),
+            weaponFatePoints = args.int("weapon_fate_points", "fate_points", default = 0).coerceIn(0, 1),
+        )
+        val result = WishPlannerEngine.computePlan(effectivePulls, target)
+        return buildJsonObject {
+            put("budget_pulls", result.budgetPulls)
+            put("estimated_primogems", budget.totalPrimogems)
+            put("estimated_fates", budget.totalIntertwinedFates)
+            put("success_probability", round(result.successProbability * 10000.0) / 10000.0)
+            put("success_pct", round1(result.successProbability * 100.0))
+            put("expected_pulls", round1(result.expectedPulls))
+            put("p25_pulls", result.p25Pulls)
+            put("p50_pulls", result.p50Pulls)
+            put("p75_pulls", result.p75Pulls)
+            put("p90_pulls", result.p90Pulls)
+            put("worst_case_pulls", result.worstCasePulls)
+            put(
+                "curve_points",
+                buildJsonArray {
+                    result.curvePoints.forEach { pt ->
+                        add(
+                            buildJsonObject {
+                                put("pulls", pt.pulls)
+                                put("probability", round(pt.probability * 10000.0) / 10000.0)
                             },
                         )
                     }

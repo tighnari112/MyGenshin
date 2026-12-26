@@ -252,11 +252,13 @@ internal fun UserMessageBubble(message: AiChatMessage) {
 internal fun AssistantMessageCard(
     message: AiChatMessage,
     surfacesById: Map<String, GenUiSurfaceRecord> = emptyMap(),
+    pinnedSourceIds: Set<String> = emptySet(),
     wikiCharacters: List<WikiCharacter>,
     wikiWeapons: List<WikiWeapon> = emptyList(),
     savedTeamKeys: Set<String>,
     genUiActionDispatcher: GenUiActionDispatcher? = null,
     onSaveTeam: (AiTeamSuggestion) -> Unit,
+    onPinSurface: (title: String, category: String, surface: GenUiSurfaceRecord) -> Unit = { _, _, _ -> },
     onPersistSurfaceState: (String, JsonObject, Long, Long) -> Unit = { _, _, _, _ -> },
     onRegenerate: () -> Unit,
     onOpenCharacterDetail: (String) -> Unit,
@@ -387,13 +389,71 @@ internal fun AssistantMessageCard(
                         is AiContentBlock.SurfaceRef -> {
                             val surfaceRecord = resolvedSurfaces[block.surfaceId]
                             if (surfaceRecord != null) {
-                                GenUiSurfaceHost(
-                                    surface = surfaceRecord,
-                                    wikiIndex = wikiIndex,
-                                    actionDispatcher = effectiveDispatcher,
-                                    completedActionKeys = completedWriteKeys,
-                                    onPersistUserState = onPersistSurfaceState,
-                                )
+                                val isPinned = surfaceRecord.surfaceId in pinnedSourceIds
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .squircleClip(GsTheme.shapes.tag)
+                                                .squircleBackground(
+                                                    color = if (isPinned) {
+                                                        colorScheme.primaryContainer
+                                                    } else {
+                                                        colorScheme.surfaceContainerHigh
+                                                    },
+                                                    cornerRadius = GsTheme.shapes.tag,
+                                                )
+                                                .clickable(enabled = !isPinned) {
+                                                    onPinSurface(
+                                                        inferDefaultToolTitle(surfaceRecord),
+                                                        inferDefaultToolCategory(surfaceRecord),
+                                                        surfaceRecord,
+                                                    )
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                painter = rememberSymbolPainter(
+                                                    symbol = if (isPinned) GsIcons.Favorite else GsIcons.Unfavorite,
+                                                    weight = SymbolWeights.Regular,
+                                                ),
+                                                contentDescription = if (isPinned) "已钉选到工具箱" else "钉选到工具箱",
+                                                modifier = Modifier.size(13.dp),
+                                                tint = if (isPinned) {
+                                                    colorScheme.onPrimaryContainer
+                                                } else {
+                                                    colorScheme.onSurfaceVariantSummary
+                                                },
+                                            )
+                                            Text(
+                                                text = if (isPinned) "已钉选" else "钉选到工具箱",
+                                                style = MiuixTheme.textStyles.footnote2,
+                                                color = if (isPinned) {
+                                                    colorScheme.onPrimaryContainer
+                                                } else {
+                                                    colorScheme.onSurfaceVariantSummary
+                                                },
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    GenUiSurfaceHost(
+                                        surface = surfaceRecord,
+                                        wikiIndex = wikiIndex,
+                                        actionDispatcher = effectiveDispatcher,
+                                        completedActionKeys = completedWriteKeys,
+                                        onPersistUserState = onPersistSurfaceState,
+                                    )
+                                }
                             }
                         }
                         is AiContentBlock.ArtifactRef -> {

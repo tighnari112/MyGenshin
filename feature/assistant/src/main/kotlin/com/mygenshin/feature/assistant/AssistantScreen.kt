@@ -42,6 +42,7 @@ import com.mygenshin.core.model.AiProviderConfig
 import com.mygenshin.core.model.AiProviderPreset
 import com.mygenshin.core.model.AiToolCallTrace
 import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.PinnedGenUiToolRepository
 import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.model.WikiCharacter
@@ -58,6 +59,7 @@ fun AssistantRoute(
     aiConfigRepository: AiConfigRepository,
     aiChatRepository: AiChatRepository,
     wikiRepository: WikiRepository,
+    pinnedToolRepository: PinnedGenUiToolRepository? = null,
     contentPadding: PaddingValues,
     pendingCharacterContext: Pair<String, String>? = null,
     onConsumeCharacterContext: () -> Unit = {},
@@ -72,6 +74,7 @@ fun AssistantRoute(
             aiConfigRepository = aiConfigRepository,
             aiChatRepository = aiChatRepository,
             wikiRepository = wikiRepository,
+            pinnedToolRepository = pinnedToolRepository,
         ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -226,11 +229,17 @@ fun AssistantScreen(
                     AiMessageRole.ASSISTANT -> AssistantMessageCard(
                         message = message,
                         surfacesById = state.surfacesById,
+                        pinnedSourceIds = remember(state.pinnedTools) {
+                            state.pinnedTools.mapTo(HashSet()) { it.sourceMessageId }
+                        },
                         wikiCharacters = state.wikiCharacters,
                         wikiWeapons = state.wikiWeapons,
                         savedTeamKeys = state.savedTeamKeys,
                         genUiActionDispatcher = genUiActionDispatcher,
                         onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
+                        onPinSurface = { title, category, surface ->
+                            onAction(AssistantAction.PinSurface(title, category, surface))
+                        },
                         onPersistSurfaceState = { sid, model, rev, compRev ->
                             onAction(AssistantAction.PersistSurfaceState(sid, model, rev, compRev))
                         },
@@ -274,6 +283,11 @@ fun AssistantScreen(
             alwaysCollapsed = true,
             actions = {
                 GsActionIcon(
+                    symbol = GsIcons.TabBox,
+                    contentDescription = "我的工具箱",
+                    onClick = { onAction(AssistantAction.OpenPinnedToolsSheet) },
+                )
+                GsActionIcon(
                     symbol = GsIcons.Add,
                     contentDescription = "历史会话与新建对话",
                     onClick = { onAction(AssistantAction.OpenHistorySheet) },
@@ -307,6 +321,12 @@ fun AssistantScreen(
     SavedTeamsSheet(
         state = state,
         onAction = onAction,
+        onOpenCharacterDetail = onOpenCharacterDetail,
+    )
+    AssistantPinnedToolsSheet(
+        state = state,
+        onAction = onAction,
+        genUiActionDispatcher = genUiActionDispatcher,
         onOpenCharacterDetail = onOpenCharacterDetail,
     )
     AssistantQuickParamsSheet(

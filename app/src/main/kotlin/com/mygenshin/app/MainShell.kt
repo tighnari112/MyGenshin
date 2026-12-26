@@ -171,6 +171,7 @@ fun MainShell(
                         aiConfigRepository = container.aiConfigRepository,
                         aiChatRepository = container.aiChatRepository,
                         wikiRepository = container.wikiRepository,
+                        pinnedToolRepository = container.pinnedGenUiToolRepository,
                         contentPadding = innerPadding,
                         pendingCharacterContext = pendingCharacterContext,
                         onConsumeCharacterContext = onConsumeCharacterContext,

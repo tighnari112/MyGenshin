@@ -103,6 +103,7 @@ object GsPtcBootstrap {
             damageExpectation: (params) => __call('calc.damageExpectation', params || {}),
             compareBuilds: (params) => __call('calc.compareBuilds', params || {}),
             reactionTable: (level) => __call('calc.reactionTable', { char_level: level ?? 90 }),
+            wishPlan: (params) => __call('calc.wishPlan', params || {}),
           }),
           chronicle: Object.freeze({
             getOverview: () => __call('chronicle.getOverview', {}),

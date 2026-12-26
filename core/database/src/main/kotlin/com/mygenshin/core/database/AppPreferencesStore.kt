@@ -75,6 +75,38 @@ class AppPreferencesStore(context: Context) {
         )
     }
 
+    val materialInventory: Flow<Map<Int, Int>> = dataStore.data.map { prefs ->
+        parseMaterialInventory(prefs[KEY_MATERIAL_INVENTORY].orEmpty())
+    }
+
+    suspend fun saveMaterialInventory(inventory: Map<Int, Int>) {
+        val cleaned = inventory.filterValues { it > 0 }
+        dataStore.edit { mutable ->
+            if (cleaned.isEmpty()) {
+                mutable.remove(KEY_MATERIAL_INVENTORY)
+            } else {
+                mutable[KEY_MATERIAL_INVENTORY] = encodeMaterialInventory(cleaned)
+            }
+        }
+    }
+
+    suspend fun updateMaterialOwnedCount(materialId: Int, count: Int) {
+        dataStore.edit { mutable ->
+            val current = parseMaterialInventory(mutable[KEY_MATERIAL_INVENTORY].orEmpty()).toMutableMap()
+            val clamped = count.coerceIn(0, 99_999_999)
+            if (clamped == 0) {
+                current.remove(materialId)
+            } else {
+                current[materialId] = clamped
+            }
+            if (current.isEmpty()) {
+                mutable.remove(KEY_MATERIAL_INVENTORY)
+            } else {
+                mutable[KEY_MATERIAL_INVENTORY] = encodeMaterialInventory(current)
+            }
+        }
+    }
+
     suspend fun saveAiChatOptions(options: AiChatGenerationOptions) {
         dataStore.edit { mutable ->
             mutable[KEY_AI_DETAILED_OUTPUT] = options.detailedOutput
@@ -186,5 +218,26 @@ class AppPreferencesStore(context: Context) {
         private val KEY_REMINDER_EXPEDITIONS = booleanPreferencesKey("game_reminder_expeditions")
         private val KEY_AI_DETAILED_OUTPUT = booleanPreferencesKey("ai_chat_detailed_output")
         private val KEY_AI_REASONING_EFFORT = stringPreferencesKey("ai_chat_reasoning_effort")
+        private val KEY_MATERIAL_INVENTORY = stringPreferencesKey("material_inventory_v1")
+
+        private fun parseMaterialInventory(raw: String): Map<Int, Int> {
+            if (raw.isBlank()) return emptyMap()
+            val out = LinkedHashMap<Int, Int>()
+            raw.split(',').forEach { entry ->
+                val idx = entry.indexOf('=')
+                if (idx <= 0) return@forEach
+                val id = entry.substring(0, idx).toIntOrNull() ?: return@forEach
+                val count = entry.substring(idx + 1).toIntOrNull()?.coerceAtLeast(0) ?: return@forEach
+                if (count > 0) out[id] = count
+            }
+            return out
+        }
+
+        private fun encodeMaterialInventory(map: Map<Int, Int>): String =
+            map.entries
+                .asSequence()
+                .filter { it.value > 0 }
+                .sortedBy { it.key }
+                .joinToString(",") { "${it.key}=${it.value}" }
     }
 }

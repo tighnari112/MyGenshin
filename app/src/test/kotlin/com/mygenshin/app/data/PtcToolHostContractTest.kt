@@ -80,6 +80,21 @@ class PtcToolHostContractTest {
         val reactionTable = bridge.call("calc.reactionTable", """{"char_level":90}""")
         assertEquals(true, reactionTable.containsKey("level_multiplier"))
         assertEquals(true, reactionTable.containsKey("supported_reactions"))
+        val wishPlan = bridge.call("calc.wishPlan", """{"budget_pulls":180,"target_char_copies":1}""")
+        wishPlan.fields(
+            "budget_pulls",
+            "estimated_primogems",
+            "estimated_fates",
+            "success_probability",
+            "success_pct",
+            "expected_pulls",
+            "p25_pulls",
+            "p50_pulls",
+            "p75_pulls",
+            "p90_pulls",
+            "worst_case_pulls",
+            "curve_points",
+        )
         val chars = bridge.call("wiki.search", """{"query":"神里","category":"character"}""")
         chars.fields("query", "count", "items")
         assertEquals(JsonPrimitive(2), chars["count"])

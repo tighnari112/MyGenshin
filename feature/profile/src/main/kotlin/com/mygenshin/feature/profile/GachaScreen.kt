@@ -73,6 +73,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun GachaRoute(
     gachaRepository: GachaRepository,
     onBack: () -> Unit,
+    onOpenWishPlanner: () -> Unit = {},
 ) {
     val viewModel: GachaViewModel = viewModel(
         factory = GachaViewModel.factory(gachaRepository),
@@ -155,6 +156,7 @@ fun GachaRoute(
                 else -> viewModel.onAction(action)
             }
         },
+        onOpenWishPlanner = onOpenWishPlanner,
     )
 }
 
@@ -180,6 +182,7 @@ private fun readBoundedUtf8Text(input: java.io.InputStream, maxBytes: Int): Stri
 fun GachaScreen(
     state: GachaUiState,
     onAction: (GachaAction) -> Unit,
+    onOpenWishPlanner: () -> Unit = {},
 ) {
     val spacing = GsTheme.spacing
     val colorScheme = MiuixTheme.colorScheme
@@ -189,6 +192,11 @@ fun GachaScreen(
         GsPage(
             title = "抽卡分析",
             actions = {
+                GsActionIcon(
+                    symbol = GsIcons.Expedition,
+                    contentDescription = "抽卡概率规划",
+                    onClick = onOpenWishPlanner,
+                )
                 GsActionIcon(
                     symbol = GsIcons.Add,
                     contentDescription = "导入 UIGF JSON",
@@ -219,6 +227,34 @@ fun GachaScreen(
                         message = state.message,
                         onDismiss = { onAction(GachaAction.DismissMessage) },
                     )
+                }
+            }
+
+            item(key = "wish_planner_banner") {
+                GsCard(onClick = onOpenWishPlanner) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "精确 DP 抽卡概率与原石规划",
+                                style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
+                                color = colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "自动读取垫抽与大保底 · 含捕获明光与概率曲线",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        Text(
+                            text = "打开 ›",
+                            style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold),
+                            color = colorScheme.primary,
+                        )
+                    }
                 }
             }
 

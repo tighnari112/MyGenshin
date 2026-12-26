@@ -11,6 +11,7 @@ import com.mygenshin.core.model.AiReasoningEffort
 import com.mygenshin.core.model.AiTeamSuggestion
 import com.mygenshin.core.model.AiToolCallTrace
 import com.mygenshin.core.model.GenUiSurfaceRecord
+import com.mygenshin.core.model.PinnedGenUiTool
 import com.mygenshin.core.model.SavedTeamPlan
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiWeapon
@@ -94,6 +95,9 @@ data class AssistantUiState(
     val errorMessage: String? = null,
     val showHistorySheet: Boolean = false,
     val showSavedTeamsSheet: Boolean = false,
+    val pinnedTools: List<PinnedGenUiTool> = emptyList(),
+    val showPinnedToolsSheet: Boolean = false,
+    val activePinnedToolId: String? = null,
 )
 
 sealed interface AssistantAction {
@@ -132,5 +136,21 @@ sealed interface AssistantAction {
     data class SetTemperature(val temperature: Float) : AssistantAction
     data class SetMaxOutputTokens(val maxTokens: Int?) : AssistantAction
     data class SetEnableToolCalling(val enabled: Boolean) : AssistantAction
+    data object OpenPinnedToolsSheet : AssistantAction
+    data object DismissPinnedToolsSheet : AssistantAction
+    data class SelectPinnedTool(val toolId: String?) : AssistantAction
+    data class PinSurface(
+        val title: String,
+        val category: String,
+        val surface: GenUiSurfaceRecord,
+    ) : AssistantAction
+    data class UpdatePinnedToolState(
+        val toolId: String,
+        val userDataModel: JsonObject,
+        val stateRevision: Long,
+        val computedRevision: Long,
+    ) : AssistantAction
+    data class RenamePinnedTool(val toolId: String, val newTitle: String) : AssistantAction
+    data class DeletePinnedTool(val toolId: String) : AssistantAction
     data object DismissError : AssistantAction
 }

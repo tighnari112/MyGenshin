@@ -23,6 +23,7 @@ import com.mygenshin.app.data.LocalGenshinToolExecutor
 import com.mygenshin.app.data.MiyousheAccountRepositoryImpl
 import com.mygenshin.app.data.MiyoushePlayerDataRepositoryImpl
 import com.mygenshin.app.data.OfflineFirstWikiRepository
+import com.mygenshin.app.data.PinnedGenUiToolRepositoryImpl
 import com.mygenshin.app.data.RoomBuildPlanRepository
 import com.mygenshin.core.database.AppPreferencesStore
 import com.mygenshin.core.database.MyGenshinDatabase
@@ -33,6 +34,7 @@ import com.mygenshin.core.model.AiConfigRepository
 import com.mygenshin.core.model.BuildPlanRepository
 import com.mygenshin.core.model.EnkaRepository
 import com.mygenshin.core.model.GachaRepository
+import com.mygenshin.core.model.PinnedGenUiToolRepository
 import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.network.BwikiApiClient
@@ -124,6 +126,10 @@ class AppContainer(context: Context) {
 
     val gachaRepository: GachaRepository = GachaRepositoryImpl(
         gachaDao = database.gachaDao(),
+    )
+
+    val pinnedGenUiToolRepository: PinnedGenUiToolRepository = PinnedGenUiToolRepositoryImpl(
+        dao = database.pinnedGenUiToolDao(),
     )
 
     val enkaRepository: EnkaRepository = EnkaRepositoryImpl(

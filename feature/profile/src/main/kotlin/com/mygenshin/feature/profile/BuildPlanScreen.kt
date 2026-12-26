@@ -1,9 +1,13 @@
 package com.mygenshin.feature.profile
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -32,25 +37,34 @@ import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.model.BuildPlan
 import com.mygenshin.core.model.BuildPlanCalculator
 import com.mygenshin.core.model.BuildPlanRepository
+import com.mygenshin.core.model.BuildPlanResinSchedule
+import com.mygenshin.core.model.BuildPlanResinScheduler
 import com.mygenshin.core.model.BuildPlanTargetType
+import com.mygenshin.core.model.DayOfWeekKey
 import com.mygenshin.core.model.ElementType
+import com.mygenshin.core.model.MaterialDeficit
 import com.mygenshin.core.model.MaterialRequirement
 import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.gsDialogSurface
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.NumberFormat
@@ -62,9 +76,19 @@ fun BuildPlanRoute(
     onBack: () -> Unit,
     onOpenCharacter: (String) -> Unit,
     onOpenWeapon: (Int) -> Unit,
+    wikiRepository: WikiRepository? = null,
+    ownedInventoryFlow: Flow<Map<Int, Int>> = flowOf(emptyMap()),
+    onUpdateOwnedCount: suspend (materialId: Int, count: Int) -> Unit = { _, _ -> },
+    onClearInventory: suspend () -> Unit = {},
 ) {
     val viewModel: BuildPlanViewModel = viewModel(
-        factory = BuildPlanViewModel.factory(buildPlanRepository),
+        factory = BuildPlanViewModel.factory(
+            buildPlanRepository = buildPlanRepository,
+            wikiRepository = wikiRepository,
+            ownedInventoryFlow = ownedInventoryFlow,
+            onUpdateOwnedCount = onUpdateOwnedCount,
+            onClearInventory = onClearInventory,
+        ),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     BuildPlanScreen(
@@ -85,8 +109,17 @@ fun BuildPlanScreen(
     state: BuildPlanUiState,
     onAction: (BuildPlanAction) -> Unit,
 ) {
-    val aggregated = remember(state.plans) {
-        BuildPlanCalculator.aggregatePlans(state.plans)
+    val schedule = remember(state.plans, state.schedule, state.ownedInventory) {
+        state.schedule ?: if (state.plans.isEmpty()) {
+            null
+        } else {
+            BuildPlanResinScheduler.computeSchedule(
+                plans = state.plans,
+                dailyDomains = emptyList(),
+                materialsById = emptyMap(),
+                ownedInventory = state.ownedInventory,
+            )
+        }
     }
     Scaffold(containerColor = MiuixTheme.colorScheme.surface) { inner ->
         GsPage(
@@ -104,19 +137,56 @@ fun BuildPlanScreen(
                     }
                 }
             } else {
+                if (schedule != null) {
+                    item(key = "resin_summary") {
+                        ResinScheduleSummaryCard(schedule = schedule)
+                    }
+                    item(key = "weekly_roadmap_header") {
+                        GsSectionHeader(title = "每周清体路线图")
+                    }
+                    item(key = "weekly_roadmap_card") {
+                        WeeklyResinRoadmapCard(
+                            schedule = schedule,
+                            selectedDay = state.selectedDay,
+                            onSelectDay = { onAction(BuildPlanAction.SelectDay(it)) },
+                        )
+                    }
+                }
                 item(key = "materials_header") {
-                    GsSectionHeader(title = "材料需求总计")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = GsTheme.spacing.pageHorizontal),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            GsSectionHeader(title = "材料缺口与 3合1 合成")
+                        }
+                        if (state.ownedInventory.isNotEmpty()) {
+                            Text(
+                                text = "清空库存",
+                                modifier = Modifier
+                                    .squircleClip(GsTheme.shapes.tag)
+                                    .clickable { onAction(BuildPlanAction.ClearInventory) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.primary,
+                            )
+                        }
+                    }
                 }
                 item(key = "materials_card") {
                     GsCard {
-                        if (aggregated.isEmpty()) {
+                        val deficits = schedule?.materials.orEmpty()
+                        if (deficits.isEmpty()) {
                             Text(
                                 text = "当前计划暂无材料需求",
                                 style = MiuixTheme.textStyles.body2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         } else {
-                            aggregated.forEachIndexed { index, requirement ->
+                            deficits.forEachIndexed { index, deficit ->
                                 if (index > 0) {
                                     Box(
                                         modifier = Modifier
@@ -126,7 +196,17 @@ fun BuildPlanScreen(
                                             .background(MiuixTheme.colorScheme.dividerLine),
                                     )
                                 }
-                                AggregatedMaterialRow(requirement = requirement)
+                                MaterialDeficitRow(
+                                    deficit = deficit,
+                                    onUpdateOwned = { nextCount ->
+                                        onAction(
+                                            BuildPlanAction.UpdateOwnedCount(
+                                                materialId = deficit.materialId,
+                                                count = nextCount,
+                                            ),
+                                        )
+                                    },
+                                )
                             }
                         }
                     }
@@ -186,45 +266,301 @@ fun BuildPlanScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AggregatedMaterialRow(requirement: MaterialRequirement) {
+private fun ResinScheduleSummaryCard(schedule: BuildPlanResinSchedule) {
+    val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BuildPlanMaterialSwatch(
-            icon = requirement.icon,
-            rarity = requirement.rarity,
-            name = requirement.name,
-            size = 40.dp,
-        )
-        Spacer(Modifier.width(spacing.md))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = requirement.name,
-                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                color = MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (requirement.category.isNotBlank()) {
+    GsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = requirement.category,
+                    text = "剩余体力与清体估算",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = colorScheme.onSurfaceVariantSummary,
+                )
+                Text(
+                    text = if (schedule.totalResinNeeded == 0) {
+                        "已全部凑齐"
+                    } else {
+                        "${formatPlanMaterialCount(schedule.totalResinNeeded)} 树脂 · 约 ${schedule.estimatedDays} 天"
+                    },
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.Bold).copy(
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = if (schedule.totalResinNeeded == 0) colorScheme.primary else colorScheme.onSurface,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .squircleBackground(colorScheme.primaryContainer, GsTheme.shapes.tag)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = "180 体力/天",
                     style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    color = colorScheme.onPrimaryContainer,
                 )
             }
         }
-        Spacer(Modifier.width(spacing.sm))
+        if (schedule.resinBreakdown.isNotEmpty()) {
+            Spacer(Modifier.height(spacing.sm))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                schedule.resinBreakdown.forEach { item ->
+                    Box(
+                        modifier = Modifier
+                            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "${item.source.displayName} ${formatPlanMaterialCount(item.resin)}",
+                            style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                            color = colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyResinRoadmapCard(
+    schedule: BuildPlanResinSchedule,
+    selectedDay: DayOfWeekKey,
+    onSelectDay: (DayOfWeekKey) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val spacing = GsTheme.spacing
+    val today = remember { currentGenshinDayOfWeek() }
+    val dayPlan = remember(schedule, selectedDay) {
+        schedule.weeklySchedule.firstOrNull { it.dayOfWeek == selectedDay }
+    }
+
+    GsCard {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DayOfWeekKey.entries.forEach { day ->
+                val count = schedule.weeklySchedule
+                    .firstOrNull { it.dayOfWeek == day }
+                    ?.domains
+                    ?.size
+                    ?: 0
+                val label = buildString {
+                    append(day.displayName)
+                    if (day == today) append("·今")
+                    if (count > 0) append(" ($count)")
+                }
+                GsChip(
+                    label = label,
+                    selected = day == selectedDay,
+                    onClick = { onSelectDay(day) },
+                )
+            }
+        }
+        Spacer(Modifier.height(spacing.md))
+        val domains = dayPlan?.domains.orEmpty()
+        if (domains.isEmpty()) {
+            Text(
+                text = dayPlan?.fallback?.ifBlank { "当日无必刷秘境，建议优先清理世界 Boss、周本或地脉花。" }
+                    ?: "当日无必刷秘境，建议优先清理世界 Boss、周本或地脉花。",
+                style = MiuixTheme.textStyles.body2,
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                domains.forEach { domain ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = domain.domainName,
+                                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.SemiBold),
+                                color = colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = domain.targetNames.joinToString(" · "),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text(
+                            text = domain.deficits.joinToString("  ·  ") {
+                                "${it.name} 缺 ${formatPlanMaterialCount(it.remainingDeficit)}"
+                            },
+                            style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                            color = colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MaterialDeficitRow(
+    deficit: MaterialDeficit,
+    onUpdateOwned: (Int) -> Unit,
+) {
+    val spacing = GsTheme.spacing
+    val colorScheme = MiuixTheme.colorScheme
+    val step = when {
+        deficit.materialId == BuildPlanCalculator.MORA_ITEM_ID -> 50_000
+        deficit.requiredCount >= 100 -> 10
+        else -> 1
+    }
+    val done = deficit.remainingDeficit == 0
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BuildPlanMaterialSwatch(
+                icon = deficit.icon,
+                rarity = deficit.rarity,
+                name = deficit.name,
+                size = 40.dp,
+            )
+            Spacer(Modifier.width(spacing.md))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = deficit.name,
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    color = if (done) colorScheme.onSurfaceVariantSummary else colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "需 ${formatPlanMaterialCount(deficit.requiredCount)}",
+                        style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                        color = colorScheme.onSurfaceVariantSummary,
+                    )
+                    if (deficit.craftedFromLowerCount > 0) {
+                        Text(
+                            text = "3合1 +${formatPlanMaterialCount(deficit.craftedFromLowerCount)}",
+                            style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                            color = colorScheme.primary,
+                        )
+                    }
+                    if (deficit.targetNames.isNotEmpty()) {
+                        Text(
+                            text = deficit.targetNames.take(2).joinToString("·"),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = colorScheme.onSurfaceVariantSummary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(spacing.sm))
+            Text(
+                text = if (done) "已齐" else "缺 ${formatPlanMaterialCount(deficit.remainingDeficit)}",
+                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold).copy(
+                    fontFeatureSettings = "tnum",
+                ),
+                color = if (done) colorScheme.primary else colorScheme.onSurface,
+                maxLines = 1,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "已有 ${formatPlanMaterialCount(deficit.ownedCount)}",
+                style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                color = colorScheme.onSurfaceVariantSummary,
+            )
+            InventoryActionPill(
+                label = "−${if (step >= 10_000) "${step / 10_000}万" else "$step"}",
+                enabled = deficit.ownedCount > 0,
+                onClick = { onUpdateOwned((deficit.ownedCount - step).coerceAtLeast(0)) },
+            )
+            InventoryActionPill(
+                label = "+${if (step >= 10_000) "${step / 10_000}万" else "$step"}",
+                enabled = true,
+                onClick = { onUpdateOwned(deficit.ownedCount + step) },
+            )
+            if (!done) {
+                InventoryActionPill(
+                    label = "凑齐",
+                    highlighted = true,
+                    enabled = true,
+                    onClick = {
+                        val neededOwned = (deficit.requiredCount - deficit.craftedFromLowerCount).coerceAtLeast(0)
+                        onUpdateOwned(neededOwned)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InventoryActionPill(
+    label: String,
+    enabled: Boolean,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .squircleClip(GsTheme.shapes.tag)
+            .squircleBackground(
+                color = if (highlighted) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
+                cornerRadius = GsTheme.shapes.tag,
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(
-            text = "× ${formatPlanMaterialCount(requirement.count)}",
-            style = GsTheme.typography.numberBody,
-            color = MiuixTheme.colorScheme.onSurface,
+            text = label,
+            style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+            color = when {
+                !enabled -> colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+                highlighted -> colorScheme.onPrimaryContainer
+                else -> colorScheme.onSurface
+            },
             maxLines = 1,
         )
     }

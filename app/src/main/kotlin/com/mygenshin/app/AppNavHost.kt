@@ -37,6 +37,7 @@ import com.mygenshin.feature.profile.BattleChronicleRoute
 import com.mygenshin.feature.profile.BuildPlanRoute
 import com.mygenshin.feature.profile.CatalogRoute
 import com.mygenshin.feature.profile.GachaRoute
+import com.mygenshin.feature.profile.WishPlannerRoute
 import com.mygenshin.feature.wiki.CharacterDetailRoute
 import com.mygenshin.feature.wiki.WeaponDetailRoute
 import kotlinx.serialization.Serializable
@@ -66,6 +67,9 @@ data object AiSettingsDestination
 
 @Serializable
 data object GachaDestination
+
+@Serializable
+data object WishPlannerDestination
 
 @Serializable
 data object EnkaShowcaseDestination
@@ -208,6 +212,14 @@ fun AppNavHost(
                 SecondaryScreenContainer {
                     BuildPlanRoute(
                         buildPlanRepository = container.buildPlanRepository,
+                        wikiRepository = container.wikiRepository,
+                        ownedInventoryFlow = container.preferencesStore.materialInventory,
+                        onUpdateOwnedCount = { materialId, count ->
+                            container.preferencesStore.updateMaterialOwnedCount(materialId, count)
+                        },
+                        onClearInventory = {
+                            container.preferencesStore.saveMaterialInventory(emptyMap())
+                        },
                         onBack = { navController.popBackStack() },
                         onOpenCharacter = { characterId ->
                             navController.navigate(CharacterDetailDestination(characterId = characterId))
@@ -257,6 +269,15 @@ fun AppNavHost(
             composable<GachaDestination> {
                 SecondaryScreenContainer {
                     GachaRoute(
+                        gachaRepository = container.gachaRepository,
+                        onBack = { navController.popBackStack() },
+                        onOpenWishPlanner = { navController.navigate(WishPlannerDestination) },
+                    )
+                }
+            }
+            composable<WishPlannerDestination> {
+                SecondaryScreenContainer {
+                    WishPlannerRoute(
                         gachaRepository = container.gachaRepository,
                         onBack = { navController.popBackStack() },
                     )

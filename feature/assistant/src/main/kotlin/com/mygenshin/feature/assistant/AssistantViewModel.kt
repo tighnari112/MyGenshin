@@ -16,6 +16,7 @@ import com.mygenshin.core.model.AiStreamEvent
 import com.mygenshin.core.model.AiTeamSuggestion
 import com.mygenshin.core.model.GenUiBudgetConfig
 import com.mygenshin.core.model.GenUiEnvelope
+import com.mygenshin.core.model.PinnedGenUiToolRepository
 import com.mygenshin.core.model.WikiRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,6 +37,7 @@ class AssistantViewModel(
     private val aiConfigRepository: AiConfigRepository,
     private val aiChatRepository: AiChatRepository,
     private val wikiRepository: WikiRepository,
+    private val pinnedToolRepository: PinnedGenUiToolRepository? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AssistantUiState(isLoadingMessages = true))
@@ -58,8 +60,25 @@ class AssistantViewModel(
         observeCurrentMessages()
         observeCurrentSurfaces()
         observeSavedTeams()
+        observePinnedTools()
         observeWikiCharacters()
         observeWikiWeapons()
+    }
+
+    private fun observePinnedTools() {
+        val repo = pinnedToolRepository ?: return
+        viewModelScope.launch {
+            repo.observeTools().collect { tools ->
+                _uiState.update { state ->
+                    val activeStillExists = state.activePinnedToolId != null &&
+                        tools.any { it.id == state.activePinnedToolId }
+                    state.copy(
+                        pinnedTools = tools,
+                        activePinnedToolId = if (activeStillExists) state.activePinnedToolId else null,
+                    )
+                }
+            }
+        }
     }
 
     private fun observeActiveConfig() {
@@ -323,6 +342,71 @@ class AssistantViewModel(
                     enableToolCalling = action.enabled,
                     updatedAtMillis = System.currentTimeMillis(),
                 )
+            }
+
+            AssistantAction.OpenPinnedToolsSheet -> _uiState.update {
+                it.copy(showPinnedToolsSheet = true)
+            }
+
+            AssistantAction.DismissPinnedToolsSheet -> _uiState.update {
+                it.copy(showPinnedToolsSheet = false, activePinnedToolId = null)
+            }
+
+            is AssistantAction.SelectPinnedTool -> _uiState.update {
+                it.copy(activePinnedToolId = action.toolId)
+            }
+
+            is AssistantAction.PinSurface -> {
+                val repo = pinnedToolRepository ?: return
+                viewModelScope.launch {
+                    try {
+                        repo.pinSurface(
+                            title = action.title,
+                            category = action.category,
+                            surface = action.surface,
+                        )
+                    } catch (err: Throwable) {
+                        _uiState.update { it.copy(errorMessage = err.message ?: "钉选工具失败") }
+                    }
+                }
+            }
+
+            is AssistantAction.UpdatePinnedToolState -> {
+                val repo = pinnedToolRepository ?: return
+                viewModelScope.launch {
+                    try {
+                        repo.updateToolState(
+                            id = action.toolId,
+                            userDataModel = action.userDataModel,
+                            stateRevision = action.stateRevision,
+                            computedRevision = action.computedRevision,
+                        )
+                    } catch (_: Throwable) {
+                        // Non-fatal state persist failure; in-memory state stays intact.
+                    }
+                }
+            }
+
+            is AssistantAction.RenamePinnedTool -> {
+                val repo = pinnedToolRepository ?: return
+                viewModelScope.launch {
+                    try {
+                        repo.renameTool(action.toolId, action.newTitle)
+                    } catch (err: Throwable) {
+                        _uiState.update { it.copy(errorMessage = err.message ?: "重命名工具失败") }
+                    }
+                }
+            }
+
+            is AssistantAction.DeletePinnedTool -> {
+                val repo = pinnedToolRepository ?: return
+                viewModelScope.launch {
+                    try {
+                        repo.deleteTool(action.toolId)
+                    } catch (err: Throwable) {
+                        _uiState.update { it.copy(errorMessage = err.message ?: "删除工具失败") }
+                    }
+                }
             }
 
             AssistantAction.DismissError -> _uiState.update { it.copy(errorMessage = null) }
@@ -794,6 +878,7 @@ class AssistantViewModel(
             aiConfigRepository: AiConfigRepository,
             aiChatRepository: AiChatRepository,
             wikiRepository: WikiRepository,
+            pinnedToolRepository: PinnedGenUiToolRepository? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -804,6 +889,7 @@ class AssistantViewModel(
                     aiConfigRepository = aiConfigRepository,
                     aiChatRepository = aiChatRepository,
                     wikiRepository = wikiRepository,
+                    pinnedToolRepository = pinnedToolRepository,
                 ) as T
             }
         }
