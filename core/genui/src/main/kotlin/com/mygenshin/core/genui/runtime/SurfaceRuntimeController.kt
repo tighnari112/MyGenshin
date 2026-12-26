@@ -8,8 +8,6 @@ import com.mygenshin.core.model.GenUiDataPatchOp
 import com.mygenshin.core.model.GenUiReactiveLogic
 import com.mygenshin.core.ptc.GenUiScriptExecutor
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -48,15 +46,37 @@ class SurfaceRuntimeController(
     @Volatile
     private var sessionReady: Boolean = false
 
+    @Volatile
+    private var sessionGeneration: Long = 0L
+
+    @Volatile
+    private var closed: Boolean = false
+
+    private suspend fun ensureRuntimeSession(): Boolean {
+        if (closed) return false
+        if (sessionReady) return true
+        val init = executor.ensureSession(surfaceId, logic, budget)
+        if (!init.ok) {
+            handleFault(init.error ?: "L2 UI 运行时初始化失败")
+            return false
+        }
+        if (closed) {
+            if (init.generation > 0L) {
+                executor.closeSession(surfaceId, init.generation)
+            } else {
+                executor.destroySession(surfaceId)
+            }
+            return false
+        }
+        sessionGeneration = init.generation
+        sessionReady = true
+        return true
+    }
+
     fun initializeAndCompute() {
         if (logic.script.isBlank() && logic.handlers.isEmpty()) return
         scope.launch {
-            val init = executor.ensureSession(surfaceId, logic, budget)
-            if (!init.ok) {
-                store.recordRuntimeFault(init.error ?: "L2 UI 运行时初始化失败")
-                return@launch
-            }
-            sessionReady = true
+            if (!ensureRuntimeSession()) return@launch
             val rev = store.state.value.stateRevision
             executeComputeForRevision(rev)
         }
@@ -93,14 +113,7 @@ class SurfaceRuntimeController(
         if (store.state.value.isCircuitBroken) return
         if (handlerName !in logic.handlers && logic.script.isBlank()) return
         scope.launch {
-            if (!sessionReady) {
-                val init = executor.ensureSession(surfaceId, logic, budget)
-                if (!init.ok) {
-                    store.recordRuntimeFault(init.error ?: "UI 会话初始化失败")
-                    return@launch
-                }
-                sessionReady = true
-            }
+            if (!ensureRuntimeSession()) return@launch
             val current = store.state.value
             val baseRev = current.stateRevision
             val eval = executor.dispatchEvent(
@@ -141,14 +154,7 @@ class SurfaceRuntimeController(
         // Stale before we even start
         if (targetRev < current.stateRevision) return 0L
 
-        if (!sessionReady) {
-            val init = executor.ensureSession(surfaceId, logic, budget)
-            if (!init.ok) {
-                handleFault(init.error ?: "UI 会话初始化失败")
-                return init.durationMs
-            }
-            sessionReady = true
-        }
+        if (!ensureRuntimeSession()) return 0L
 
         val eval = executor.compute(
             surfaceId = surfaceId,
@@ -184,7 +190,12 @@ class SurfaceRuntimeController(
         if (store.state.value.isCircuitBroken) {
             scheduler.cancel()
             sessionReady = false
-            executor.destroySession(surfaceId)
+            val gen = sessionGeneration
+            if (gen > 0L) {
+                executor.closeSession(surfaceId, gen)
+            } else {
+                executor.destroySession(surfaceId)
+            }
         }
     }
 
@@ -240,19 +251,12 @@ class SurfaceRuntimeController(
     }
 
     fun close() {
+        closed = true
         scheduler.cancel()
         sessionReady = false
-        // Destroy on an independent supervisor scope so Compose onDispose cancelling `scope` cannot drop VM cleanup
-        CLEANUP_SCOPE.launch {
-            try {
-                executor.destroySession(surfaceId)
-            } catch (_: Throwable) {
-                // Best-effort cleanup; native runtime handles missing sessions cleanly.
-            }
+        val gen = sessionGeneration
+        if (gen > 0L) {
+            executor.closeSession(surfaceId, gen)
         }
-    }
-
-    companion object {
-        private val CLEANUP_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }
