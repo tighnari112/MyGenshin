@@ -48,6 +48,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 class AiChatRepositoryImpl(
     private val aiDao: AiDao,
@@ -123,6 +124,7 @@ class AiChatRepositoryImpl(
         sessionId: String,
         userText: String,
         contextChips: List<AiContextChip>,
+        reuseExistingUserMessage: Boolean,
     ): Flow<AiStreamEvent> = channelFlow {
         val config = aiDao.getActiveConfig()?.toDomain()
         if (config == null) {
@@ -143,26 +145,41 @@ class AiChatRepositoryImpl(
             existingSession.title
         }
 
-        val userMessage = AiChatMessage(
-            id = UUID.randomUUID().toString(),
-            sessionId = sessionId,
-            role = AiMessageRole.USER,
-            content = userText,
-            contextLabels = contextChips.map { it.label },
-            createdAtMillis = now,
-        )
-        aiDao.upsertSession(
-            AiChatSession(
-                id = sessionId,
-                title = sessionTitle,
-                lastMessagePreview = userText.take(40),
-                updatedAtMillis = now,
-            ).toEntity(),
-        )
-        aiDao.upsertMessage(userMessage.toEntity())
+        val sessionEntity = AiChatSession(
+            id = sessionId,
+            title = sessionTitle,
+            lastMessagePreview = userText.take(40),
+            updatedAtMillis = now,
+        ).toEntity()
+        if (reuseExistingUserMessage) {
+            // Remove trailing assistant reply after the last user message so regeneration is clean and idempotent
+            val recentDesc = aiDao.getRecentMessagesDesc(sessionId, 4)
+            for (msgEntity in recentDesc) {
+                if (msgEntity.role == AiMessageRole.USER.name) break
+                aiDao.deleteMessageWithSurfaces(msgEntity.id)
+            }
+            if (existingSession == null) {
+                aiDao.upsertSession(sessionEntity)
+            }
+        } else {
+            val userMessage = AiChatMessage(
+                id = UUID.randomUUID().toString(),
+                sessionId = sessionId,
+                role = AiMessageRole.USER,
+                content = userText,
+                contextLabels = contextChips.map { it.label },
+                createdAtMillis = now,
+            )
+            aiDao.commitUserTurn(
+                session = sessionEntity,
+                userMessage = userMessage.toEntity(),
+            )
+        }
 
-        // Build conversation history (keep recent 14 messages to control token budget)
-        val history = aiDao.getMessages(sessionId).map { it.toDomain() }.takeLast(14)
+        // Build conversation history using indexed SQL LIMIT 14 instead of full-session scan
+        val history = aiDao.getRecentMessagesDesc(sessionId, 14)
+            .asReversed()
+            .map { it.toDomain() }
         val attachedContext = toolExecutor.buildAttachedContextSummary(contextChips)
         val turnIntent = GsIntentRouter.analyze(userText, contextChips)
         val allowWrite = turnIntent.allowDirectWrite
@@ -199,6 +216,7 @@ class AiChatRepositoryImpl(
         }
 
         val assistantMessageId = UUID.randomUUID().toString()
+        val turnCommitted = AtomicBoolean(false)
         val budget = GenUiBudgetConfig.DEFAULT
         val allTraces = mutableListOf<AiToolCallTrace>()
         val preTextBlocks = mutableListOf<AiContentBlock>()
@@ -685,24 +703,27 @@ class AiChatRepositoryImpl(
                 tokensPerSecond = tokensPerSecond,
                 createdAtMillis = completedAt,
             )
-            aiDao.upsertMessage(assistantMsg.toEntity())
-            if (finalSurfaces.isNotEmpty()) {
-                aiDao.upsertSurfaces(finalSurfaces.map { it.toEntity() })
+            if (turnCommitted.compareAndSet(false, true)) {
+                val committed = aiDao.commitAssistantTurnIfSessionExists(
+                    session = AiChatSession(
+                        id = sessionId,
+                        title = sessionTitle,
+                        lastMessagePreview = assistantText.ifBlank { "生成交互视图" }.replace("\n", " ").take(45),
+                        updatedAtMillis = completedAt,
+                    ).toEntity(),
+                    assistantMessage = assistantMsg.toEntity().copy(status = "COMPLETED"),
+                    surfaces = finalSurfaces.map { it.toEntity() },
+                )
+                if (committed) {
+                    send(AiStreamEvent.Completed(assistantMsg, finalSurfaces))
+                }
             }
-            aiDao.upsertSession(
-                AiChatSession(
-                    id = sessionId,
-                    title = sessionTitle,
-                    lastMessagePreview = assistantText.ifBlank { "生成交互视图" }.replace("\n", " ").take(45),
-                    updatedAtMillis = completedAt,
-                ).toEntity(),
-            )
-            send(AiStreamEvent.Completed(assistantMsg, finalSurfaces))
         } catch (cancel: CancellationException) {
-            // Persist partial response if user manually stopped generation mid-stream
+            // Persist partial response using the SAME assistantMessageId only if not already committed
+            // and only if the parent session still exists (prevents duplicate messages & deleted-session orphans).
             val partial = finalTextBuilder.toString().trim()
             val partialReasoning = reasoningBuilder.toString().trim()
-            if (partial.isNotEmpty() || partialReasoning.isNotEmpty()) {
+            if ((partial.isNotEmpty() || partialReasoning.isNotEmpty()) && turnCommitted.compareAndSet(false, true)) {
                 val estPrompt = AiTokenMeter.estimatePromptTokens(apiMessages.mapNotNull { it.content })
                 val estCompletion = AiTokenMeter.estimateTokens(partial) + AiTokenMeter.estimateTokens(partialReasoning)
                 val decodeMs = if (firstTextTokenNanos > 0L && lastTextTokenNanos > firstTextTokenNanos) {
@@ -710,6 +731,7 @@ class AiChatRepositoryImpl(
                 } else {
                     (System.nanoTime() - lastRoundStartNanos) / 1_000_000L
                 }
+                val stoppedAt = System.currentTimeMillis()
                 val contentText = if (partial.isNotEmpty()) "$partial\n\n（已停止生成）" else "（已停止生成）"
                 val partialBlocks = buildList {
                     if (partialReasoning.isNotEmpty()) {
@@ -718,7 +740,7 @@ class AiChatRepositoryImpl(
                     add(AiContentBlock.Markdown(contentText))
                 }
                 val partialMsg = AiChatMessage(
-                    id = UUID.randomUUID().toString(),
+                    id = assistantMessageId,
                     sessionId = sessionId,
                     role = AiMessageRole.ASSISTANT,
                     content = contentText,
@@ -729,10 +751,19 @@ class AiChatRepositoryImpl(
                     totalTokens = estPrompt + estCompletion,
                     isUsageEstimated = true,
                     tokensPerSecond = AiTokenMeter.computeTokensPerSecond(estCompletion, decodeMs),
-                    createdAtMillis = System.currentTimeMillis(),
+                    createdAtMillis = stoppedAt,
                 )
                 withContext(NonCancellable) {
-                    aiDao.upsertMessage(partialMsg.toEntity())
+                    aiDao.commitAssistantTurnIfSessionExists(
+                        session = AiChatSession(
+                            id = sessionId,
+                            title = sessionTitle,
+                            lastMessagePreview = contentText.replace("\n", " ").take(45),
+                            updatedAtMillis = stoppedAt,
+                        ).toEntity(),
+                        assistantMessage = partialMsg.toEntity().copy(status = "STOPPED"),
+                        surfaces = emptyList(),
+                    )
                 }
             }
             throw cancel

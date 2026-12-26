@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="mygenshin_secure_creds.xml" />
+        <exclude domain="database" path="mygenshin.db" />
+        <exclude domain="database" path="mygenshin.db-wal" />
+        <exclude domain="database" path="mygenshin.db-shm" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="mygenshin_secure_creds.xml" />
+    </device-transfer>
+</data-extraction-rules>

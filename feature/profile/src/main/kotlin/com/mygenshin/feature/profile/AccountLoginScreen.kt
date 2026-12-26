@@ -443,6 +443,24 @@ private val MIYOUSHE_COOKIE_URLS = listOf(
     "https://act.mihoyo.com/",
 )
 
+private val ALLOWED_LOGIN_HOST_SUFFIXES = listOf(
+    "mihoyo.com",
+    "miyoushe.com",
+    "geetest.com",
+    "geevisit.com",
+)
+
+internal fun isAllowedMiyousheLoginUrl(url: String?): Boolean {
+    if (url.isNullOrBlank()) return false
+    val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    val host = uri.host?.lowercase()?.trimEnd('.').orEmpty()
+    if (host.isEmpty()) return false
+    return ALLOWED_LOGIN_HOST_SUFFIXES.any { suffix ->
+        host == suffix || host.endsWith(".$suffix")
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 private fun MiuixWebLoginView(
@@ -458,9 +476,11 @@ private fun MiuixWebLoginView(
                 settings.domStorageEnabled = true
                 @Suppress("DEPRECATION")
                 settings.databaseEnabled = true
-                settings.javaScriptCanOpenWindowsAutomatically = true
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.javaScriptCanOpenWindowsAutomatically = false
                 settings.setSupportMultipleWindows(false)
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.userAgentString = settings.userAgentString.replace("; wv", "")
                 val cookieManager = CookieManager.getInstance()
                 cookieManager.setAcceptCookie(true)
@@ -475,19 +495,24 @@ private fun MiuixWebLoginView(
                         view: WebView?,
                         request: WebResourceRequest?,
                     ): Boolean {
+                        val urlStr = request?.url?.toString()
+                        val isMainFrame = request?.isForMainFrame != false
+                        if (isMainFrame) {
+                            // Strictly confine top-level login navigation to official HTTPS MiHoYo/Miyoushe/Geetest origins
+                            return !isAllowedMiyousheLoginUrl(urlStr)
+                        }
                         val scheme = request?.url?.scheme?.lowercase().orEmpty()
-                        // Block custom app scheme hijacks (mihoyobbs://, miyoushe://, intent://)
-                        // so login stays cleanly inside the WebView (critical on Zhuoyitong/HarmonyOS).
-                        return scheme != "http" && scheme != "https"
+                        return scheme != "https"
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         runCatching { CookieManager.getInstance().flush() }
-                        val cmCookies = readMiyousheCookies(url)
+                        val safeUrl = url?.takeIf { isAllowedMiyousheLoginUrl(it) }
+                        val cmCookies = readMiyousheCookies(safeUrl)
                         if (hasMiyousheAuthCookie(cmCookies)) {
                             onAuthCookieDetected(true)
-                        } else if (view != null) {
+                        } else if (view != null && safeUrl != null) {
                             view.evaluateJavascript("document.cookie") { jsRaw ->
                                 val jsCookie = decodeJsCookieString(jsRaw)
                                 val combined = mergeCookieStrings(cmCookies, jsCookie)
@@ -514,7 +539,7 @@ private fun readMiyousheCookies(currentUrl: String? = null): String {
     val cookieManager = CookieManager.getInstance()
     runCatching { cookieManager.flush() }
     val collected = mutableListOf<String>()
-    if (!currentUrl.isNullOrBlank()) {
+    if (!currentUrl.isNullOrBlank() && isAllowedMiyousheLoginUrl(currentUrl)) {
         cookieManager.getCookie(currentUrl)?.takeIf { it.isNotBlank() }?.let { collected += it }
     }
     for (url in MIYOUSHE_COOKIE_URLS) {
@@ -527,9 +552,9 @@ private fun extractMiyousheCookies(
     webView: WebView?,
     onResult: (String) -> Unit,
 ) {
-    val currentUrl = webView?.url
+    val currentUrl = webView?.url?.takeIf { isAllowedMiyousheLoginUrl(it) }
     val cmCookies = readMiyousheCookies(currentUrl)
-    if (webView == null) {
+    if (webView == null || currentUrl == null) {
         onResult(cmCookies)
         return
     }

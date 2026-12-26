@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude Android Keystore-backed encrypted credentials (cannot decrypt across devices) and sensitive caches -->
+    <exclude domain="sharedpref" path="mygenshin_secure_creds.xml" />
+    <exclude domain="database" path="mygenshin.db" />
+    <exclude domain="database" path="mygenshin.db-wal" />
+    <exclude domain="database" path="mygenshin.db-shm" />
+</full-backup-content>

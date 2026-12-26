@@ -56,23 +56,69 @@ interface AiDao {
     @Query("SELECT * FROM ai_chat_sessions WHERE id = :sessionId LIMIT 1")
     suspend fun getSession(sessionId: String): AiChatSessionEntity?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM ai_chat_sessions WHERE id = :sessionId)")
+    suspend fun sessionExists(sessionId: String): Boolean
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSession(entity: AiChatSessionEntity)
 
     @Query("DELETE FROM ai_chat_sessions WHERE id = :sessionId")
     suspend fun deleteSessionById(sessionId: String)
 
-    @Query("SELECT * FROM ai_chat_messages WHERE sessionId = :sessionId ORDER BY createdAtMillis ASC")
+    @Query("SELECT * FROM ai_chat_messages WHERE sessionId = :sessionId ORDER BY createdAtMillis ASC, id ASC")
     fun observeMessages(sessionId: String): Flow<List<AiChatMessageEntity>>
 
-    @Query("SELECT * FROM ai_chat_messages WHERE sessionId = :sessionId ORDER BY createdAtMillis ASC")
+    @Query("SELECT * FROM ai_chat_messages WHERE sessionId = :sessionId ORDER BY createdAtMillis ASC, id ASC")
     suspend fun getMessages(sessionId: String): List<AiChatMessageEntity>
+
+    @Query("SELECT * FROM ai_chat_messages WHERE sessionId = :sessionId ORDER BY createdAtMillis DESC, id DESC LIMIT :limit")
+    suspend fun getRecentMessagesDesc(sessionId: String, limit: Int): List<AiChatMessageEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMessage(entity: AiChatMessageEntity)
 
+    @Query("DELETE FROM ai_chat_messages WHERE id = :messageId")
+    suspend fun deleteMessageById(messageId: String)
+
     @Query("DELETE FROM ai_chat_messages WHERE sessionId = :sessionId")
     suspend fun deleteMessagesForSession(sessionId: String)
+
+    @Query("DELETE FROM ai_ui_surfaces WHERE messageId = :messageId")
+    suspend fun deleteSurfacesForMessage(messageId: String)
+
+    @Transaction
+    suspend fun deleteMessageWithSurfaces(messageId: String) {
+        deleteSurfacesForMessage(messageId)
+        deleteMessageById(messageId)
+    }
+
+    @Transaction
+    suspend fun commitUserTurn(
+        session: AiChatSessionEntity,
+        userMessage: AiChatMessageEntity,
+    ) {
+        upsertSession(session)
+        upsertMessage(userMessage)
+    }
+
+    /**
+     * Atomically commits the assistant message, its GenUI surfaces, and updated session preview
+     * ONLY if the session has not been deleted concurrently.
+     */
+    @Transaction
+    suspend fun commitAssistantTurnIfSessionExists(
+        session: AiChatSessionEntity,
+        assistantMessage: AiChatMessageEntity,
+        surfaces: List<AiUiSurfaceEntity>,
+    ): Boolean {
+        if (!sessionExists(session.id)) return false
+        upsertMessage(assistantMessage)
+        if (surfaces.isNotEmpty()) {
+            upsertSurfaces(surfaces)
+        }
+        upsertSession(session)
+        return true
+    }
 
     @Query("SELECT * FROM ai_ui_surfaces WHERE sessionId = :sessionId ORDER BY orderIndex ASC, updatedAtMillis ASC")
     fun observeSurfaces(sessionId: String): Flow<List<AiUiSurfaceEntity>>
@@ -94,6 +140,7 @@ interface AiDao {
             computedRevision = :computedRevision,
             updatedAtMillis = :updatedAtMillis
         WHERE surfaceId = :surfaceId
+          AND stateRevision <= :stateRevision
         """,
     )
     suspend fun updateSurfaceUserState(

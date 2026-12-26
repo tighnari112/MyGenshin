@@ -1,9 +1,16 @@
 package com.mygenshin.core.database.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "gacha_records", primaryKeys = ["uid", "id"])
+@Entity(
+    tableName = "gacha_records",
+    primaryKeys = ["uid", "id"],
+    indices = [
+        Index(value = ["uid", "uigfGachaType"]),
+    ],
+)
 data class GachaRecordEntity(
     val uid: String,
     val id: String,

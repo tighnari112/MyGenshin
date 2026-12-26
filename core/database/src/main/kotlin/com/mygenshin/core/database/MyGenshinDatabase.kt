@@ -53,8 +53,8 @@ import com.mygenshin.core.database.entity.WeaponEntity
         GachaRecordEntity::class,
         EnkaProfileEntity::class,
     ],
-    version = 7,
-    exportSchema = false,
+    version = 8,
+    exportSchema = true,
 )
 abstract class MyGenshinDatabase : RoomDatabase() {
     abstract fun wikiDao(): WikiDao
@@ -66,7 +66,156 @@ abstract class MyGenshinDatabase : RoomDatabase() {
     abstract fun enkaDao(): EnkaDao
 
     companion object {
-        private val MIGRATION_4_5 = object : Migration(4, 5) {
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS miyoushe_accounts (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        mid TEXT NOT NULL,
+                        nickname TEXT NOT NULL,
+                        activeGameUid TEXT NOT NULL,
+                        activeServer TEXT NOT NULL,
+                        activeServerName TEXT NOT NULL,
+                        activeRoleNickname TEXT NOT NULL,
+                        activeRoleLevel INTEGER NOT NULL,
+                        rolesJson TEXT NOT NULL,
+                        isSelected INTEGER NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS daily_note_cache (
+                        gameUid TEXT NOT NULL PRIMARY KEY,
+                        noteJson TEXT NOT NULL,
+                        fetchedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS owned_characters (
+                        gameUid TEXT NOT NULL,
+                        characterId INTEGER NOT NULL,
+                        name TEXT NOT NULL,
+                        element TEXT,
+                        rarity INTEGER NOT NULL,
+                        level INTEGER NOT NULL,
+                        constellation INTEGER NOT NULL,
+                        fetter INTEGER NOT NULL,
+                        characterJson TEXT NOT NULL,
+                        hasFullDetail INTEGER NOT NULL,
+                        fetchedAtMillis INTEGER NOT NULL,
+                        PRIMARY KEY(gameUid, characterId)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS battle_chronicle_cache (
+                        gameUid TEXT NOT NULL PRIMARY KEY,
+                        chronicleJson TEXT NOT NULL,
+                        fetchedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS ai_provider_configs (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        preset TEXT NOT NULL,
+                        baseUrl TEXT NOT NULL,
+                        model TEXT NOT NULL,
+                        temperature REAL NOT NULL,
+                        enableToolCalling INTEGER NOT NULL,
+                        customSystemPrompt TEXT NOT NULL,
+                        hasApiKey INTEGER NOT NULL,
+                        isSelected INTEGER NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS ai_chat_sessions (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        title TEXT NOT NULL,
+                        lastMessagePreview TEXT NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS ai_chat_messages (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        sessionId TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        toolTracesJson TEXT NOT NULL,
+                        contextLabelsJson TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS saved_team_plans (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        subtitle TEXT NOT NULL,
+                        membersJson TEXT NOT NULL,
+                        rotation TEXT NOT NULL,
+                        substitutes TEXT NOT NULL,
+                        tagsJson TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS gacha_records (
+                        uid TEXT NOT NULL,
+                        id TEXT NOT NULL,
+                        gachaType TEXT NOT NULL,
+                        uigfGachaType TEXT NOT NULL,
+                        itemId TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        itemType TEXT NOT NULL,
+                        rankType INTEGER NOT NULL,
+                        time TEXT NOT NULL,
+                        PRIMARY KEY(uid, id)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS enka_profiles (
+                        uid TEXT NOT NULL PRIMARY KEY,
+                        nickname TEXT NOT NULL,
+                        level INTEGER NOT NULL,
+                        profileJson TEXT NOT NULL,
+                        fetchedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE ai_provider_configs ADD COLUMN contextLength INTEGER")
                 db.execSQL("ALTER TABLE ai_provider_configs ADD COLUMN maxOutputTokens INTEGER")
@@ -74,7 +223,7 @@ abstract class MyGenshinDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_5_6 = object : Migration(5, 6) {
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE ai_chat_messages ADD COLUMN promptTokens INTEGER")
                 db.execSQL("ALTER TABLE ai_chat_messages ADD COLUMN completionTokens INTEGER")
@@ -84,7 +233,7 @@ abstract class MyGenshinDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_6_7 = object : Migration(6, 7) {
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE ai_chat_messages ADD COLUMN blocksJson TEXT NOT NULL DEFAULT '[]'")
                 db.execSQL(
@@ -113,13 +262,36 @@ abstract class MyGenshinDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ai_chat_messages ADD COLUMN status TEXT NOT NULL DEFAULT 'COMPLETED'")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_ai_chat_messages_sessionId_createdAtMillis_id " +
+                        "ON ai_chat_messages(sessionId, createdAtMillis, id)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_gacha_records_uid_uigfGachaType " +
+                        "ON gacha_records(uid, uigfGachaType)",
+                )
+            }
+        }
+
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+            MIGRATION_7_8,
+        )
+
         fun create(context: Context): MyGenshinDatabase = Room.databaseBuilder(
             context.applicationContext,
             MyGenshinDatabase::class.java,
             "mygenshin.db",
         )
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
-            .fallbackToDestructiveMigration(dropAllTables = true)
+            .addMigrations(*ALL_MIGRATIONS)
             .build()
     }
 }

@@ -28,6 +28,11 @@ kotlin {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.incremental", "true")
+}
+
 dependencies {
     api(project(":core:model"))
     api(libs.androidx.room.runtime)

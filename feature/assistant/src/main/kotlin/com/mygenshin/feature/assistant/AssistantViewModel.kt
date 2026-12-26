@@ -240,7 +240,11 @@ class AssistantViewModel(
         }
     }
 
-    private fun sendMessage(text: String, chips: List<AiContextChip>) {
+    private fun sendMessage(
+        text: String,
+        chips: List<AiContextChip>,
+        reuseExistingUserMessage: Boolean = false,
+    ) {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || _uiState.value.isStreaming) return
 
@@ -279,6 +283,7 @@ class AssistantViewModel(
                     sessionId = sessionId,
                     userText = trimmed,
                     contextChips = snapshotChips,
+                    reuseExistingUserMessage = reuseExistingUserMessage,
                 ).collect { event ->
                     if (streamToken == token) {
                         handleStreamEvent(event)
@@ -445,7 +450,7 @@ class AssistantViewModel(
         if (state.isStreaming) return
         val lastUser = state.messages.lastOrNull { it.role == AiMessageRole.USER } ?: return
         val chips = deriveChipsFromLabels(lastUser.contextLabels)
-        sendMessage(lastUser.content, chips)
+        sendMessage(lastUser.content, chips, reuseExistingUserMessage = true)
     }
 
     private fun deriveChipsFromLabels(labels: List<String>): List<AiContextChip> {
@@ -511,8 +516,15 @@ class AssistantViewModel(
 
     private fun deleteSession(sessionId: String) {
         val deletingCurrent = _uiState.value.currentSessionId == sessionId
-        if (deletingCurrent && _uiState.value.isStreaming) stopStreaming()
+        val activeJobToDrain = if (deletingCurrent && _uiState.value.isStreaming) {
+            val running = streamJob
+            stopStreaming()
+            running
+        } else {
+            null
+        }
         viewModelScope.launch {
+            runCatching { activeJobToDrain?.join() }
             runCatching { aiChatRepository.deleteSession(sessionId) }
                 .onSuccess {
                     if (deletingCurrent) {

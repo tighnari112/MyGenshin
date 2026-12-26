@@ -39,5 +39,6 @@ interface AiChatRepository {
         sessionId: String,
         userText: String,
         contextChips: List<AiContextChip>,
+        reuseExistingUserMessage: Boolean = false,
     ): Flow<AiStreamEvent>
 }

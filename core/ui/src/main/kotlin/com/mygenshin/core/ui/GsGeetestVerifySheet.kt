@@ -345,7 +345,11 @@ private fun GeetestInteractiveWebView(
             WebView(context).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.javaScriptCanOpenWindowsAutomatically = false
+                settings.setSupportMultipleWindows(false)
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 // Geetest binds its validation proof to the browser User-Agent; keep it identical
                 // to the User-Agent used by createVerification and verifyVerification.
                 settings.userAgentString = challenge.userAgent.ifBlank {
@@ -434,14 +438,30 @@ private class GeetestJsBridge(
     }
 }
 
+private fun escapeJsStringLiteral(raw: String): String = buildString(raw.length + 8) {
+    for (ch in raw) {
+        when (ch) {
+            '\\' -> append("\\\\")
+            '"' -> append("\\\"")
+            '\'' -> append("\\'")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '<' -> append("\\u003C")
+            '>' -> append("\\u003E")
+            '&' -> append("\\u0026")
+            else -> if (ch.code < 0x20) append(String.format("\\u%04x", ch.code)) else append(ch)
+        }
+    }
+}
+
 private fun buildGeetestHtml(
     gt: String,
     challenge: String,
     newCaptcha: Boolean,
     isDark: Boolean,
 ): String {
-    val safeGt = gt.replace("\"", "").replace("'", "")
-    val safeChallenge = challenge.replace("\"", "").replace("'", "")
+    val safeGt = escapeJsStringLiteral(gt.trim())
+    val safeChallenge = escapeJsStringLiteral(challenge.trim())
     val statusColor = if (isDark) "#B8C0CC" else "#666666"
     return """
         <!DOCTYPE html>
@@ -592,7 +612,11 @@ private fun OfficialRecordFallbackWebView(
                 settings.domStorageEnabled = true
                 @Suppress("DEPRECATION")
                 settings.databaseEnabled = true
-                settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.javaScriptCanOpenWindowsAutomatically = false
+                settings.setSupportMultipleWindows(false)
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.userAgentString = userAgent.ifBlank {
                     settings.userAgentString.replace("; wv", "").ifBlank { MOBILE_CHROME_UA }
                 }
@@ -601,8 +625,11 @@ private fun OfficialRecordFallbackWebView(
                 cookieManager.setAcceptCookie(true)
                 cookieManager.setAcceptThirdPartyCookies(this, true)
                 if (cookieHeader.isNotBlank()) {
-                    val domains = listOf(".mihoyo.com", ".miyoushe.com")
-                    val urls = listOf("https://webstatic.mihoyo.com/", "https://api-takumi-record.mihoyo.com/", "https://m.miyoushe.com/")
+                    val domainUrlPairs = listOf(
+                        ".mihoyo.com" to "https://webstatic.mihoyo.com/",
+                        ".mihoyo.com" to "https://api-takumi-record.mihoyo.com/",
+                        ".miyoushe.com" to "https://m.miyoushe.com/",
+                    )
                     cookieHeader.split(';').forEach { part ->
                         val trimmed = part.trim()
                         val eqIdx = trimmed.indexOf('=')
@@ -610,10 +637,8 @@ private fun OfficialRecordFallbackWebView(
                             val name = trimmed.substring(0, eqIdx).trim()
                             val value = trimmed.substring(eqIdx + 1).trim()
                             if (name.isNotEmpty() && value.isNotEmpty()) {
-                                for (domain in domains) {
-                                    for (u in urls) {
-                                        cookieManager.setCookie(u, "$name=$value; Domain=$domain; Path=/; Secure")
-                                    }
+                                for ((domain, u) in domainUrlPairs) {
+                                    cookieManager.setCookie(u, "$name=$value; Domain=$domain; Path=/; Secure")
                                 }
                             }
                         }
@@ -631,8 +656,14 @@ private fun OfficialRecordFallbackWebView(
                         view: WebView?,
                         request: WebResourceRequest?,
                     ): Boolean {
-                        val scheme = request?.url?.scheme?.lowercase().orEmpty()
-                        return scheme != "http" && scheme != "https"
+                        val uri = request?.url ?: return true
+                        if (!uri.scheme.equals("https", ignoreCase = true)) return true
+                        if (request.isForMainFrame) {
+                            val host = uri.host?.lowercase()?.trimEnd('.').orEmpty()
+                            val allowed = listOf("mihoyo.com", "miyoushe.com", "geetest.com", "geevisit.com")
+                            return allowed.none { s -> host == s || host.endsWith(".$s") }
+                        }
+                        return false
                     }
                 }
                 loadUrl(OFFICIAL_DAILY_NOTE_WEB_URL)

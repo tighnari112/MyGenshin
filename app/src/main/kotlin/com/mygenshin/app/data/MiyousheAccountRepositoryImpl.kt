@@ -1,5 +1,6 @@
 package com.mygenshin.app.data
 
+import android.webkit.CookieManager
 import com.mygenshin.core.database.dao.AccountDao
 import com.mygenshin.core.database.mapper.toDomain
 import com.mygenshin.core.database.mapper.toEntity
@@ -174,11 +175,45 @@ class MiyousheAccountRepositoryImpl(
     override suspend fun removeAccount(accountId: String) {
         accountDao.deleteById(accountId)
         credentialStore.deleteCredentials(accountId)
-        if (accountDao.getActiveAccount() == null) {
+        val hasRemaining = if (accountDao.getActiveAccount() == null) {
             val fallback = accountDao.getAnyAccount()
             if (fallback != null) {
                 accountDao.selectOnly(fallback.id)
+                true
+            } else {
+                false
             }
+        } else {
+            true
+        }
+        // Clear WebView auth cookies so deleted account sessions cannot leak back into WebView login/fallback
+        clearWebViewAuthCookies(clearAll = !hasRemaining)
+    }
+
+    private fun clearWebViewAuthCookies(clearAll: Boolean) {
+        runCatching {
+            val cm = CookieManager.getInstance()
+            if (clearAll) {
+                cm.removeAllCookies(null)
+            } else {
+                val authCookieNames = listOf(
+                    "ltoken", "ltoken_v2", "ltuid", "ltuid_v2", "ltmid_v2",
+                    "cookie_token", "cookie_token_v2", "account_id", "account_id_v2",
+                    "account_mid_v2", "stoken", "stuid", "mid", "login_ticket",
+                )
+                val origins = listOf(
+                    "https://m.miyoushe.com/" to ".miyoushe.com",
+                    "https://user.mihoyo.com/" to ".mihoyo.com",
+                    "https://webstatic.mihoyo.com/" to ".mihoyo.com",
+                    "https://api-takumi-record.mihoyo.com/" to ".mihoyo.com",
+                )
+                for ((url, domain) in origins) {
+                    for (name in authCookieNames) {
+                        cm.setCookie(url, "$name=; Domain=$domain; Path=/; Max-Age=0; Secure")
+                    }
+                }
+            }
+            cm.flush()
         }
     }
 }

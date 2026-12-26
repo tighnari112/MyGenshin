@@ -30,7 +30,12 @@ data class AiChatSessionEntity(
     val updatedAtMillis: Long,
 )
 
-@Entity(tableName = "ai_chat_messages")
+@Entity(
+    tableName = "ai_chat_messages",
+    indices = [
+        Index(value = ["sessionId", "createdAtMillis", "id"]),
+    ],
+)
 data class AiChatMessageEntity(
     @PrimaryKey val id: String,
     val sessionId: String,
@@ -45,6 +50,7 @@ data class AiChatMessageEntity(
     val isUsageEstimated: Boolean = false,
     val tokensPerSecond: Float? = null,
     val createdAtMillis: Long,
+    val status: String = "COMPLETED",
 )
 
 @Entity(
