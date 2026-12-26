@@ -22,6 +22,20 @@ enum class GenUiProvenanceSource {
     REAL_DB_DATA,
     DETERMINISTIC_COMPUTED,
     MODEL_ASSUMED,
+    ACCOUNT_MEASURED,
+    PUBLIC_WIKI,
+    COMMUNITY_REFERENCE,
+}
+
+/** Record only successful host reads/calculations. Saved plans and teams are not measurements. */
+fun classifyToolProvenance(toolName: String): GenUiProvenanceSource? = when {
+    toolName.startsWith("calc.") -> GenUiProvenanceSource.DETERMINISTIC_COMPUTED
+    toolName.startsWith("wiki.") -> GenUiProvenanceSource.PUBLIC_WIKI
+    toolName.startsWith("community.") -> GenUiProvenanceSource.COMMUNITY_REFERENCE
+    toolName.startsWith("account.") || toolName.startsWith("box.") ||
+        toolName.startsWith("chronicle.") || toolName == "gacha.getStats" -> GenUiProvenanceSource.ACCOUNT_MEASURED
+    toolName == "plan.list" || toolName == "team.listSaved" -> GenUiProvenanceSource.REAL_DB_DATA
+    else -> null
 }
 
 @Serializable
@@ -31,15 +45,31 @@ data class GenUiProvenanceRecord(
     val unverifiedEntities: List<String> = emptyList(),
     val recordedByHost: Boolean = true,
 ) {
+    val hasVerifiedAccountData: Boolean
+        get() = recordedByHost && GenUiProvenanceSource.ACCOUNT_MEASURED in sources
+
+    val hasPublicReference: Boolean
+        get() = GenUiProvenanceSource.PUBLIC_WIKI in sources || GenUiProvenanceSource.COMMUNITY_REFERENCE in sources
+
     val displayLabel: String
-        get() = when {
-            sources.contains(GenUiProvenanceSource.REAL_DB_DATA) &&
-                sources.contains(GenUiProvenanceSource.DETERMINISTIC_COMPUTED) &&
-                !sources.contains(GenUiProvenanceSource.MODEL_ASSUMED) -> "真实数据 · 沙盒试算"
-            sources.contains(GenUiProvenanceSource.REAL_DB_DATA) &&
-                !sources.contains(GenUiProvenanceSource.MODEL_ASSUMED) -> "本地真实数据"
-            sources.contains(GenUiProvenanceSource.DETERMINISTIC_COMPUTED) -> "沙盒试算（含假设参数）"
-            else -> "模型估算"
+        get() {
+            if (!recordedByHost) return "模型估算"
+            val assumed = GenUiProvenanceSource.MODEL_ASSUMED in sources
+            val computed = GenUiProvenanceSource.DETERMINISTIC_COMPUTED in sources
+            val local = GenUiProvenanceSource.REAL_DB_DATA in sources
+            return when {
+                hasVerifiedAccountData && assumed -> "账号实测（含假设参数）"
+                hasVerifiedAccountData && computed -> "账号实测 · 沙盒试算"
+                hasVerifiedAccountData -> "账号实测数据"
+                hasPublicReference && assumed -> "参考资料（含假设参数）"
+                hasPublicReference && computed -> "图鉴资料 · 沙盒试算"
+                GenUiProvenanceSource.PUBLIC_WIKI in sources -> "公开图鉴资料"
+                GenUiProvenanceSource.COMMUNITY_REFERENCE in sources -> "社区参考（待核验）"
+                local && computed && !assumed -> "真实数据 · 沙盒试算"
+                local && !assumed -> "本地真实数据"
+                computed -> "沙盒试算（含假设参数）"
+                else -> "模型估算"
+            }
         }
 
     fun mergeWith(other: GenUiProvenanceRecord): GenUiProvenanceRecord = GenUiProvenanceRecord(

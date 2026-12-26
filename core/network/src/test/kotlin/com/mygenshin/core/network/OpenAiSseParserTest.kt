@@ -97,4 +97,81 @@ class OpenAiSseParserTest {
         assertEquals("第一步：查雷神", reasoning.toString())
         assertEquals("最终结论", content.toString())
     }
+
+    @Test
+    fun errorsInSuccessfulHttpResponsesTakePriorityOverDeltas() {
+        val body = """{"error":{"message":"rate limit exceeded","code":"429"},"choices":[{"delta":{"content":"ignore"}}]}"""
+        val chunk = OpenAiSseParser.parseLine("data: $body")
+        assertEquals("rate limit exceeded", chunk?.serverErrorMessage)
+        assertNull(chunk?.contentDelta)
+        assertEquals("rate limit exceeded", OpenAiSseParser.parseInlineError(body))
+        val stringError = """{"error":"context_length_exceeded"}"""
+        assertEquals("context_length_exceeded", OpenAiSseParser.parseInlineError(stringError))
+        assertEquals("context_length_exceeded", OpenAiSseParser.parseLine("data: $stringError")?.serverErrorMessage)
+        assertEquals("429", OpenAiSseParser.parseInlineError("""{"error":{"code":429}}"""))
+        assertNull(OpenAiSseParser.parseInlineError("""{"error":null}"""))
+        assertNull(OpenAiSseParser.parseInlineError("""{"choices":[]}"""))
+        assertNull(OpenAiSseParser.parseInlineError("not JSON"))
+        assertNull(OpenAiSseParser.parseLine(body))
+    }
+
+    @Test
+    fun serverMessagesAreBoundedAndRedacted() {
+        val raw = """{"error":{"message":"Bearer toksecret\nsk-secret api_key=secret xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","raw":"secret"}}"""
+        val message = requireNotNull(OpenAiSseParser.parseInlineError(raw))
+        assertTrue(message.length in 1..256)
+        assertTrue("secret" !in message && '\n' !in message)
+        assertEquals("服务端返回错误", OpenAiSseParser.parseInlineError("""{"error":{"body":"secret"}}"""))
+    }
+
+    @Test
+    fun terminationDistinguishesEofFromExplicitEndAndError() {
+        val reason = OpenAiSseParser.parseLine("""data: {"choices":[{"finish_reason":"stop"}]}""")?.finishReason
+        val done = OpenAiSseParser.parseLine("data: [DONE]")?.isDone == true
+        with(OpenAiSseParser) {
+            assertEquals(OpenAiStreamTermination.DONE_MARKER, classifyTermination(done, reason, null))
+            assertEquals(OpenAiStreamTermination.FINISH_REASON, classifyTermination(false, reason, null))
+            assertEquals(OpenAiStreamTermination.UNEXPECTED_EOF, classifyTermination(false, " ", null))
+            assertEquals(OpenAiStreamTermination.SERVER_ERROR, classifyTermination(done, reason, "failed"))
+        }
+    }
+
+    @Test
+    fun validatesInterleavedCallsWithoutExecutingPartialArguments() {
+        val acc = OpenAiToolCallAccumulator()
+        acc.accept(
+            listOf(
+                OpenAiToolCallDelta(1, "b", "query", """{"id":"""),
+                OpenAiToolCallDelta(0, "a", "run", """{"code":"var x ="""),
+                OpenAiToolCallDelta(2, "c", "list", "{"),
+            ),
+        )
+        acc.accept(listOf(OpenAiToolCallDelta(2, argumentsDelta = "}"), OpenAiToolCallDelta(1, argumentsDelta = "2}")))
+        val calls = acc.buildAll()
+        val result = OpenAiSseParser.validateToolCalls(calls)
+        assertEquals(listOf("b", "c"), result.validCalls.map { it.id })
+        assertEquals(listOf("""{"id":2}""", "{}"), result.validCalls.map { it.argumentsJson })
+        assertEquals(listOf(calls.first()), result.malformedCalls)
+        val invalid = listOf("[]", "true", "null", "", "{}{}", "{key:1}", """{"a":oops}""", """{"x":1,}""")
+            .map { AssembledToolCall("id", "run", it) }
+        assertEquals(invalid, OpenAiSseParser.validateToolCalls(invalid).malformedCalls)
+    }
+
+    @Test
+    fun thinkTagsSplitOneCharacterAtATimeKeepUnfinishedLiteralSuffix() {
+        val splitter = ThinkTagStreamSplitter()
+        val parts = "前<think>查</think>\n答<th".map { splitter.push(it.toString()) } + splitter.flush()
+        assertEquals("查", parts.joinToString("") { it.reasoning })
+        assertEquals("前答<th", parts.joinToString("") { it.content })
+    }
+
+    @Test
+    fun validatesNestedLiteralsAndEscapedControlCharacters() {
+        val valid = AssembledToolCall("a", "run", """{"args":[true,null,-1.23e+7,{"text":"a\nb"}]}""")
+        val invalid = listOf("""{"args":[01]}""", """{"args":{"x":NaN}}""", "{\"x\":\"a\nb\"}")
+            .map { valid.copy(argumentsJson = it) }
+        val result = OpenAiSseParser.validateToolCalls(invalid + valid)
+        assertEquals(listOf(valid), result.validCalls)
+        assertEquals(invalid, result.malformedCalls)
+    }
 }

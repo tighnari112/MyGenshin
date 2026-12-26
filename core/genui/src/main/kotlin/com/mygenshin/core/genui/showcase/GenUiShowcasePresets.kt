@@ -45,13 +45,12 @@ data class GenUiShowcasePreset(
  */
 object GenUiShowcasePresets {
 
-    private val LOCAL_PROVENANCE = GenUiProvenanceRecord(
-        sources = setOf(GenUiProvenanceSource.REAL_DB_DATA),
-    )
+    // Presets use illustrative builds, never a measured account snapshot.
+    private val SAMPLE_PROVENANCE = GenUiProvenanceRecord()
 
     private val SANDBOX_PROVENANCE = GenUiProvenanceRecord(
         sources = setOf(
-            GenUiProvenanceSource.REAL_DB_DATA,
+            GenUiProvenanceSource.MODEL_ASSUMED,
             GenUiProvenanceSource.DETERMINISTIC_COMPUTED,
         ),
     )
@@ -503,7 +502,7 @@ object GenUiShowcasePresets {
                         },
                     )
                 },
-                provenance = LOCAL_PROVENANCE,
+                provenance = SAMPLE_PROVENANCE,
             ),
         )
     }
@@ -677,7 +676,7 @@ object GenUiShowcasePresets {
                         },
                     )
                 },
-                provenance = LOCAL_PROVENANCE,
+                provenance = SAMPLE_PROVENANCE,
             ),
         )
     }
@@ -903,7 +902,7 @@ object GenUiShowcasePresets {
                         },
                     )
                 },
-                provenance = LOCAL_PROVENANCE,
+                provenance = SAMPLE_PROVENANCE,
             ),
         )
     }
@@ -1597,7 +1596,7 @@ object GenUiShowcasePresets {
                 components = components,
                 dataModel = dataModel,
                 extensionMeta = extension,
-                provenance = LOCAL_PROVENANCE,
+                provenance = SAMPLE_PROVENANCE,
             ),
         )
     }
