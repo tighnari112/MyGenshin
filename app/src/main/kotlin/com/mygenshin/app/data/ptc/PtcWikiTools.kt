@@ -7,16 +7,24 @@ import com.mygenshin.core.database.dao.CachedStringDetail
 import com.mygenshin.core.database.dao.PlayerCacheDao
 import com.mygenshin.core.database.dao.WikiDao
 import com.mygenshin.core.database.mapper.toDomain
+import com.mygenshin.core.model.CharacterConstellation
+import com.mygenshin.core.model.CharacterTalent
 import com.mygenshin.core.model.DayOfWeekKey
 import com.mygenshin.core.model.GenshinStatCalculator
 import com.mygenshin.core.model.GenshinTextFormatter
 import com.mygenshin.core.model.MiyousheAccount
 import com.mygenshin.core.model.TalentLevelData
 import com.mygenshin.core.model.TravelerIdResolver
+import com.mygenshin.core.model.WeaponRefinement
+import com.mygenshin.core.model.WikiArtifact
 import com.mygenshin.core.model.WikiCharacter
-import com.mygenshin.core.model.WikiWeapon
+import com.mygenshin.core.model.WikiCharacterDetail
 import com.mygenshin.core.model.WikiLinkDefinition
+import com.mygenshin.core.model.WikiMechanicIndex
+import com.mygenshin.core.model.WikiMechanicMatch
 import com.mygenshin.core.model.WikiRepository
+import com.mygenshin.core.model.WikiWeapon
+import com.mygenshin.core.model.WikiWeaponDetail
 import com.mygenshin.core.network.SnapMetadataApiClient
 import com.mygenshin.core.ptc.PtcHostToolOutcome
 import java.time.DayOfWeek
@@ -48,6 +56,7 @@ internal class PtcWikiTools(
         val category = args.str("category").lowercase()
         if (query.isBlank()) return PtcHostToolOutcome("""{"items":[]}""", "空查询")
 
+        var mechanics = emptyList<WikiMechanicMatch>()
         val items = buildList<JsonObject> {
             val characters = if (category.isBlank() || category == "character") snapshot.characters() else emptyList()
             val weapons = if (category.isBlank() || category == "weapon") snapshot.weapons() else emptyList()
@@ -59,26 +68,15 @@ internal class PtcWikiTools(
                 .filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
                 .take(8)
                 .forEach { add(it.searchItem()) }
-            if (category.isBlank() || category == "artifact") {
-                snapshot.artifacts().asSequence()
-                    .filter { a ->
-                        GenshinTextFormatter.matchesSearch(query, a.name, a.route) ||
-                            a.twoPieceBonus.contains(query, ignoreCase = true) ||
-                            a.fourPieceBonus.contains(query, ignoreCase = true)
-                    }
-                    .take(8)
-                    .forEach { a ->
-                        add(
-                            buildJsonObject {
-                                put("type", "artifact")
-                                put("id", a.id)
-                                put("name", a.name)
-                                put("two_piece", GenshinTextFormatter.cleanDescription(a.twoPieceBonus))
-                                put("four_piece", GenshinTextFormatter.cleanDescription(a.fourPieceBonus))
-                            },
-                        )
-                    }
-            }
+            val artifacts = if (category.isBlank() || category == "artifact") snapshot.artifacts() else emptyList()
+            artifacts.asSequence()
+                .filter { a ->
+                    GenshinTextFormatter.matchesSearch(query, a.name, a.route) ||
+                        a.twoPieceBonus.contains(query, ignoreCase = true) ||
+                        a.fourPieceBonus.contains(query, ignoreCase = true)
+                }
+                .take(8)
+                .forEach { add(it.searchItem()) }
             if (category == "material") {
                 snapshot.materials().asSequence()
                     .filter { GenshinTextFormatter.matchesSearch(query, it.name, it.route) }
@@ -95,26 +93,59 @@ internal class PtcWikiTools(
                         )
                     }
             }
-            // Only a summary miss needs the more expensive talent, passive and glossary search.
-            // Reuse character rows for the glossary within this call, never retain detail JSON in the turn.
-            if (isEmpty()) {
+            // Keep name hits summary-only. Read each detail table at most once per query.
+            val summaryMiss = isEmpty()
+            val mechanicQuery = (characters.isNotEmpty() || weapons.isNotEmpty() || artifacts.isNotEmpty()) &&
+                WikiMechanicIndex.isMechanicQuery(query)
+            if (summaryMiss || mechanicQuery) {
                 val rows = if (characters.any { it.hasDetailCached }) cachedCharacterDetails() else emptyList()
-                if (rows.isNotEmpty()) {
-                    val byId = characters.associateBy { it.id }
-                    rows.asSequence()
-                        .filter { it.detailJson.contains(query, ignoreCase = true) }
-                        .mapNotNull { byId[it.id] }
-                        .take(6)
-                        .forEach { add(it.searchItem(effectMatch = true)) }
+                val weaponRows = if (weapons.any { it.hasDetailCached }) {
+                    runCatching { wikiDao.getCachedWeaponDetails() }.getOrDefault(emptyList())
+                } else emptyList()
+                val charsById = characters.associateBy { it.id }
+                val weaponsById = weapons.associateBy { it.id }
+                if (mechanicQuery) {
+                    mechanics = WikiMechanicIndex.searchMechanics(
+                        query,
+                        rows.mapNotNull { row ->
+                            val summary = charsById[row.id] ?: return@mapNotNull null
+                            val effects = decodeEffects<CharacterEffects>(row.detailJson) ?: return@mapNotNull null
+                            WikiCharacterDetail(
+                                summary, talents = effects.talents.map { it.toTalent() },
+                                constellations = effects.constellations,
+                            )
+                        },
+                        weaponRows.mapNotNull { row ->
+                            val summary = weaponsById[row.id] ?: return@mapNotNull null
+                            val effects = decodeEffects<WeaponEffects>(row.detailJson) ?: return@mapNotNull null
+                            WikiWeaponDetail(summary, refinements = effects.refinements)
+                        },
+                        artifacts,
+                    )
+                    // Keep the original item schema for clients that do not read mechanic_matches.
+                    val seen = mapTo(mutableSetOf()) { it["type"] to it["id"] }
+                    mechanics.forEach { hit ->
+                        val item = when (hit.entityType) {
+                            "character" -> charsById[hit.id]?.searchItem(effectMatch = true)
+                            "weapon" -> weaponsById[hit.id.toIntOrNull()]?.searchItem(effectMatch = true)
+                            "artifact" -> artifacts.firstOrNull { it.id.toString() == hit.id }?.searchItem()
+                            else -> null
+                        }
+                        if (item != null && seen.add(item["type"] to item["id"])) add(item)
+                    }
                 }
-                if (weapons.any { it.hasDetailCached }) {
-                    val byId = weapons.associateBy { it.id }
-                    runCatching { wikiDao.getCachedWeaponDetails() }.getOrDefault(emptyList()).asSequence()
-                        .filter { it.detailJson.contains(query, ignoreCase = true) }
-                        .mapNotNull { byId[it.id] }
-                        .take(6)
-                        .forEach { add(it.searchItem(effectMatch = true)) }
-                }
+                if (!summaryMiss || mechanics.isNotEmpty()) return@buildList
+                // Keep literal matching for unknown terms and legacy/non-decodable cache rows.
+                rows.asSequence()
+                    .filter { it.detailJson.contains(query, ignoreCase = true) }
+                    .mapNotNull { charsById[it.id] }
+                    .take(6)
+                    .forEach { add(it.searchItem(effectMatch = true)) }
+                weaponRows.asSequence()
+                    .filter { it.detailJson.contains(query, ignoreCase = true) }
+                    .mapNotNull { weaponsById[it.id] }
+                    .take(6)
+                    .forEach { add(it.searchItem(effectMatch = true)) }
                 val hits = when (category) {
                     "" -> searchGlossaryEntries(query, limit = 6, cachedRows = rows)
                     "glossary" -> searchGlossaryEntries(query, limit = 12)
@@ -139,9 +170,59 @@ internal class PtcWikiTools(
                 put("query", query)
                 put("count", items.size)
                 put("items", JsonArray(items))
+                if (mechanics.isNotEmpty()) {
+                    put("mechanic_matches", buildJsonArray {
+                        mechanics.forEach { hit ->
+                            add(buildJsonObject {
+                                put("type", hit.entityType)
+                                put("id", hit.id)
+                                put("name", hit.name)
+                                put("matched_tags", JsonArray(hit.matchedTags.map { JsonPrimitive(it) }))
+                                put("snippet", hit.snippet)
+                                put("score", hit.score)
+                            })
+                        }
+                    })
+                }
             }.toString(),
             "图鉴命中 ${items.size} 条",
         )
+    }
+
+    // Skip level tables, ascension data and glossary trees while scanning all cached rows.
+    @Serializable
+    private data class CharacterEffects(
+        val talents: List<TalentEffect> = emptyList(),
+        val constellations: List<CharacterConstellation> = emptyList(),
+    )
+
+    @Serializable
+    private data class TalentEffect(
+        val key: String,
+        val skillId: Int,
+        val type: Int,
+        val name: String,
+        val description: String,
+        val icon: String,
+    ) {
+        fun toTalent() = CharacterTalent(key, skillId, type, name, description, icon)
+    }
+
+    @Serializable
+    private data class WeaponEffects(val refinements: List<WeaponRefinement> = emptyList())
+
+    private inline fun <reified T> decodeEffects(raw: String): T? = try {
+        ptcJson.decodeFromString<T>(raw)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    private fun WikiArtifact.searchItem() = buildJsonObject {
+        put("type", "artifact")
+        put("id", id)
+        put("name", name)
+        put("two_piece", GenshinTextFormatter.cleanDescription(twoPieceBonus))
+        put("four_piece", GenshinTextFormatter.cleanDescription(fourPieceBonus))
     }
 
     private fun WikiCharacter.searchItem(effectMatch: Boolean = false) = buildJsonObject {
