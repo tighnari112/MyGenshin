@@ -351,7 +351,7 @@ class YattaApiClient(
             if (!response.isSuccessful) {
                 throw IOException("HTTP ${response.code} for $url")
             }
-            val body = response.body?.string().orEmpty()
+            val body = response.body.string()
             val root = json.parseToJsonElement(body).jsonObject
             root["data"]?.jsonObject ?: throw IOException("Missing 'data' field in response from $url")
         }
@@ -508,7 +508,7 @@ class YattaApiClient(
             .build()
         val bodyText = httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) throw IOException("活动公告接口 HTTP ${resp.code}")
-            resp.body?.string().orEmpty()
+            resp.body.string()
         }
         val root = json.parseToJsonElement(bodyText).jsonObject
         val data = root["data"] as? JsonObject ?: return@withContext emptyList()

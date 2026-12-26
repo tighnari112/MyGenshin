@@ -1,10 +1,10 @@
 package com.mygenshin.app.data
 
-import com.mygenshin.core.database.entity.CharacterEntity
+import com.mygenshin.core.database.dao.CharacterSummaryRow
+import com.mygenshin.core.database.dao.WeaponSummaryRow
 import com.mygenshin.core.database.entity.MaterialEntity
 import com.mygenshin.core.database.entity.MiyousheAccountEntity
 import com.mygenshin.core.database.entity.SavedTeamPlanEntity
-import com.mygenshin.core.database.entity.WeaponEntity
 import com.mygenshin.core.database.mapper.toDomain
 import com.mygenshin.core.database.mapper.toEntity
 import com.mygenshin.core.model.BuildPlan
@@ -35,10 +35,10 @@ internal class ToolFixture {
     val teams = mutableListOf<SavedTeamPlanEntity>()
     var plan: BuildPlan? = null
     private val weapons = listOf("西风剑", "西风猎弓").mapIndexed { index, name ->
-        WeaponEntity(index + 1, name, "SWORD", 4, "", "", "", "")
+        WeaponSummaryRow(index + 1, name, "SWORD", 4, "", "", "", "", false)
     }
     private val characters = listOf("神里绫华", "神里绫人").mapIndexed { index, name ->
-        CharacterEntity(index.toString(), name, null, "SWORD", 5, "", "", "", "", "", "", 0L)
+        CharacterSummaryRow(index.toString(), name, null, "SWORD", 5, "", "", "", "", "", "", 0L, false)
     }
 
     val host = GenshinPtcToolHost(
@@ -49,8 +49,8 @@ internal class ToolFixture {
         playerCacheDao = stub(),
         wikiDao = stub { name, _ ->
             when (name) {
-                "observeWeapons" -> flowOf(weapons)
-                "observeCharacters" -> flowOf(characters)
+                "getWeaponSummaries" -> weapons
+                "getCharacterSummaries" -> characters
                 "observeMaterials" -> flowOf(emptyList<MaterialEntity>())
                 else -> error(name)
             }

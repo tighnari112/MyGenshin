@@ -24,6 +24,7 @@ import com.mygenshin.core.model.SignInStatus
 import com.mygenshin.core.model.SpiralAbyssRecord
 import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.model.WorldExplorationSummary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -871,7 +872,13 @@ class MiyousheApiClient(
     ): DailyNote = withContext(Dispatchers.IO) {
         val params = mapOf("role_id" to gameUid, "server" to server)
         if (pendingChallenge.get()?.challengePath != URL_DAILY_NOTE) {
-            runCatching { executeRecordGet(URL_GAME_INDEX, params, credentials) }
+            try {
+                executeRecordGet(URL_GAME_INDEX, params, credentials)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed warm-up must not prevent the daily note request.
+            }
         }
         val data = try {
             executeRecordGet(URL_DAILY_NOTE, params, credentials)
@@ -1286,7 +1293,7 @@ class MiyousheApiClient(
                 )
             }
             val setCookies = response.headers("Set-Cookie")
-            val text = response.body?.string().orEmpty()
+            val text = response.body.string()
             val parsed = runCatching { json.parseToJsonElement(text).jsonObject }
                 .getOrElse { throw IOException("响应解析失败") }
             return parsed to setCookies
