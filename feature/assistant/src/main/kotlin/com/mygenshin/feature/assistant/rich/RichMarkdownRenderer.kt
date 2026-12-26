@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mygenshin.core.designsystem.theme.GsSyntaxColors
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.model.WikiCharacter
+import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.ui.rememberGsCopyText
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
@@ -59,6 +61,10 @@ internal fun RichMarkdownContent(
     markdown: String,
     isStreaming: Boolean,
     modifier: Modifier = Modifier,
+    wikiCharacters: List<WikiCharacter> = emptyList(),
+    wikiWeapons: List<WikiWeapon> = emptyList(),
+    onOpenCharacterDetail: ((String) -> Unit)? = null,
+    onOpenWeaponDetail: ((Int) -> Unit)? = null,
 ) {
     val blocks = if (isStreaming) {
         rememberIncrementalStreamingBlocks(markdown)
@@ -68,13 +74,34 @@ internal fun RichMarkdownContent(
         }
     }
     if (blocks.isEmpty()) return
+    val primary = MiuixTheme.colorScheme.primary
+    val entities = remember(wikiCharacters, wikiWeapons, onOpenCharacterDetail, onOpenWeaponDetail, primary) {
+        val styles = TextLinkStyles(
+            style = SpanStyle(color = primary.copy(alpha = 0.88f), textDecoration = TextDecoration.Underline),
+        )
+        val links = buildMap {
+            if (onOpenCharacterDetail != null) {
+                for ((id, name) in wikiCharacters) {
+                    if (name.length < 2 || id.isBlank()) continue
+                    put(name, LinkAnnotation.Clickable("character:$id", styles) { onOpenCharacterDetail(id) })
+                }
+            }
+            if (onOpenWeaponDetail != null) {
+                for ((id, name) in wikiWeapons) {
+                    if (name.length < 2 || id <= 0) continue
+                    put(name, LinkAnnotation.Clickable("weapon:$id", styles) { onOpenWeaponDetail(id) })
+                }
+            }
+        }
+        if (links.isEmpty()) null else WikiEntityLinks(links)
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         blocks.forEach { block ->
-            RichBlockView(block = block)
+            RichBlockView(block = block, entities = entities)
         }
     }
 }
@@ -158,7 +185,7 @@ internal class StreamingMarkdownPrefixCache {
 }
 
 @Composable
-private fun RichBlockView(block: RichBlock) {
+private fun RichBlockView(block: RichBlock, entities: WikiEntityLinks?) {
     val colorScheme = MiuixTheme.colorScheme
     val syntax = GsTheme.colors.syntax
     val bodyStyle = MiuixTheme.textStyles.body2.copy(
@@ -190,6 +217,7 @@ private fun RichBlockView(block: RichBlock) {
         is RichBlock.Paragraph -> {
             RichInlineTextOrMath(
                 inlines = block.inlines,
+                entities = entities,
                 style = bodyStyle,
                 textColor = colorScheme.onSurface,
                 linkColor = colorScheme.primary,
@@ -217,7 +245,7 @@ private fun RichBlockView(block: RichBlock) {
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     block.blocks.forEach { inner ->
-                        RichBlockView(block = inner)
+                        RichBlockView(block = inner, entities = entities)
                     }
                 }
             }
@@ -256,6 +284,7 @@ private fun RichBlockView(block: RichBlock) {
                         Box(modifier = Modifier.weight(1f)) {
                             RichInlineTextOrMath(
                                 inlines = item.inlines,
+                                entities = entities,
                                 style = bodyStyle,
                                 textColor = colorScheme.onSurface,
                                 linkColor = colorScheme.primary,
@@ -296,7 +325,7 @@ private fun RichBlockView(block: RichBlock) {
         }
 
         is RichBlock.DetailsBlock -> {
-            RichDetailsDisclosure(block = block)
+            RichDetailsDisclosure(block = block, entities = entities)
         }
 
         RichBlock.HorizontalRule -> {
@@ -318,14 +347,16 @@ private fun RichInlineTextOrMath(
     textColor: Color,
     linkColor: Color,
     syntax: GsSyntaxColors,
+    entities: WikiEntityLinks? = null,
 ) {
     val containsMath = remember(inlines) { hasInlineMath(inlines) }
     if (containsMath) {
         RichInlineMathParagraph(inlines = inlines)
     } else {
-        val annotated = remember(inlines, textColor, linkColor, syntax) {
+        val annotated = remember(inlines, textColor, linkColor, syntax, entities) {
             buildRichAnnotatedString(
                 inlines = inlines,
+                entities = entities,
                 linkColor = linkColor,
                 syntax = syntax,
             )
@@ -630,7 +661,7 @@ private fun buildTableMarkdownText(table: RichBlock.Table, colCount: Int): Strin
 }.trimEnd()
 
 @Composable
-private fun RichDetailsDisclosure(block: RichBlock.DetailsBlock) {
+private fun RichDetailsDisclosure(block: RichBlock.DetailsBlock, entities: WikiEntityLinks?) {
     val colorScheme = MiuixTheme.colorScheme
     var expanded by remember(block.summary) { mutableStateOf(false) }
 
@@ -665,7 +696,7 @@ private fun RichDetailsDisclosure(block: RichBlock.DetailsBlock) {
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 block.innerBlocks.forEach { inner ->
-                    RichBlockView(block = inner)
+                    RichBlockView(block = inner, entities = entities)
                 }
             }
         }
@@ -684,14 +715,49 @@ private fun hasInlineMath(inlines: List<RichInline>): Boolean = inlines.any { no
     }
 }
 
+// Index by initial character so each position only checks names with a matching prefix.
+private class WikiEntityLinks(links: Map<String, LinkAnnotation.Clickable>) {
+    private val byInitial = links.entries.sortedByDescending { it.key.length }.groupBy { it.key.first() }
+
+    fun appendTo(builder: AnnotatedString.Builder, text: String) {
+        var start = 0
+        var index = 0
+        while (index < text.length) {
+            // Markdown links already have their own AST node. Leave bare URLs intact too.
+            if (text[index] in "hHwW") {
+                val url = bareUrl.matchAt(text, index)
+                if (url != null) {
+                    index = url.range.last + 1
+                    continue
+                }
+            }
+            val match = byInitial[text[index]]?.firstOrNull { text.startsWith(it.key, index) }
+            if (match == null) {
+                index++
+                continue
+            }
+            builder.append(text, start, index)
+            builder.withLink(match.value) { append(match.key) }
+            index += match.key.length
+            start = index
+        }
+        builder.append(text, start, text.length)
+    }
+
+    private companion object {
+        val bareUrl = Regex("""(?:https?://|www\.)[^\s<>，。！？；、）]+""", RegexOption.IGNORE_CASE)
+    }
+}
+
 private fun buildRichAnnotatedString(
     inlines: List<RichInline>,
     linkColor: Color,
     syntax: GsSyntaxColors,
+    entities: WikiEntityLinks? = null,
 ): AnnotatedString = buildAnnotatedString {
     fun appendNode(node: RichInline) {
         when (node) {
-            is RichInline.Text -> append(node.text)
+            is RichInline.Text -> if (entities == null) append(node.text) else entities.appendTo(this, node.text)
             is RichInline.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
                 node.children.forEach(::appendNode)
             }

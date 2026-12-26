@@ -64,6 +64,8 @@ class AiChatRepositoryImpl(
     private val toolExecutor: LocalGenshinToolExecutor,
     private val ptcRuntime: PtcRuntime,
     private val ptcToolHost: GenshinPtcToolHost,
+    private val updateKeepAlive: (String) -> Unit = {},
+    private val stopKeepAlive: () -> Unit = {},
 ) : AiChatRepository {
 
     private val argsJsonParser = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -134,6 +136,22 @@ class AiChatRepositoryImpl(
         aiDao.deleteSessionWithMessages(sessionId)
     }
 
+    override suspend fun renameSession(sessionId: String, newTitle: String) {
+        val title = newTitle.trim()
+        if (title.isNotEmpty()) aiDao.renameSession(sessionId, title)
+    }
+
+    override suspend fun deleteMessage(messageId: String) {
+        aiDao.deleteMessageWithSurfaces(messageId)
+    }
+
+    override suspend fun truncateSessionFrom(sessionId: String, inclusiveMessageId: String) {
+        aiDao.deleteMessagesAndSurfacesFrom(sessionId, inclusiveMessageId)
+    }
+
+    override suspend fun searchSessions(query: String): List<AiChatSession> =
+        aiDao.searchSessionsByQuery(query.trim()).map { it.toDomain() }
+
     override suspend fun saveTeamPlan(suggestion: AiTeamSuggestion): Long {
         val plan = SavedTeamPlan(
             title = suggestion.title,
@@ -157,6 +175,44 @@ class AiChatRepositoryImpl(
         contextChips: List<AiContextChip>,
         reuseExistingUserMessage: Boolean,
         generationOptions: AiChatGenerationOptions,
+    ): Flow<AiStreamEvent> = streamTurn(
+        sessionId, userText, contextChips, reuseExistingUserMessage, generationOptions,
+    )
+
+    override fun continueLastResponse(
+        sessionId: String,
+        generationOptions: AiChatGenerationOptions,
+    ): Flow<AiStreamEvent> = streamTurn(
+        sessionId = sessionId,
+        userText = "请紧接上一条回复的末尾继续输出未完成的内容，不要重复前文，保持原有格式。",
+        contextChips = emptyList(),
+        reuseExistingUserMessage = false,
+        generationOptions = generationOptions,
+        continuing = true,
+    )
+
+    // Cancellation of an old turn must not stop a newer turn's foreground notification.
+    private val activeStreams = mutableMapOf<String, String>()
+
+    private fun setStreamStatus(id: String, status: String?) {
+        synchronized(activeStreams) {
+            if (status == null) {
+                activeStreams.remove(id)
+                val remaining = activeStreams.values.lastOrNull()
+                if (remaining == null) stopKeepAlive() else updateKeepAlive(remaining)
+            } else if (activeStreams.put(id, status) != status) {
+                updateKeepAlive(status)
+            }
+        }
+    }
+
+    private fun streamTurn(
+        sessionId: String,
+        userText: String,
+        contextChips: List<AiContextChip>,
+        reuseExistingUserMessage: Boolean,
+        generationOptions: AiChatGenerationOptions,
+        continuing: Boolean = false,
     ): Flow<AiStreamEvent> = channelFlow {
         val config = aiDao.getActiveConfig()?.toDomain()
         if (config == null) {
@@ -183,13 +239,15 @@ class AiChatRepositoryImpl(
             lastMessagePreview = userText.take(40),
             updatedAtMillis = now,
         ).toEntity()
-        if (reuseExistingUserMessage) {
-            // Remove trailing assistant reply after the last user message so regeneration is clean and idempotent
-            val recentDesc = aiDao.getRecentMessagesDesc(sessionId, 4)
-            for (msgEntity in recentDesc) {
-                if (msgEntity.role == AiMessageRole.USER.name) break
-                aiDao.deleteMessageWithSurfaces(msgEntity.id)
+        if (continuing) {
+            // The instruction is sent to the model only. Keep the prior response and its surfaces intact.
+            if (existingSession == null) {
+                send(AiStreamEvent.Error("会话已删除，无法续写"))
+                return@channelFlow
             }
+        } else if (reuseExistingUserMessage) {
+            // A reply may include multiple continuation messages and their own surfaces.
+            aiDao.deleteLastResponse(sessionId)
             if (existingSession == null) {
                 aiDao.upsertSession(sessionEntity)
             }
@@ -212,6 +270,10 @@ class AiChatRepositoryImpl(
         val history = aiDao.getRecentMessagesDesc(sessionId, 14)
             .asReversed()
             .map { it.toDomain() }
+        if (continuing && history.lastOrNull()?.role != AiMessageRole.ASSISTANT) {
+            send(AiStreamEvent.Error("当前会话没有可续写的助手回复"))
+            return@channelFlow
+        }
         val attachedContext = toolExecutor.buildAttachedContextSummary(contextChips)
         val turnIntent = GsIntentRouter.analyze(userText, contextChips)
         val writeAuth = GsPtcWritePolicy.authorize(userText)
@@ -260,12 +322,20 @@ class AiChatRepositoryImpl(
             }
             OpenAiChatRequestMessage(role = role, content = msg.content)
         }
-        val (historyMessages, currentUserMessage) = if (rawHistoryMessages.lastOrNull()?.role == "user") {
+        val currentTurnMessages = mutableListOf<OpenAiChatRequestMessage>()
+        val (historyMessages, currentUserMessage) = if (continuing) {
+            // Keep the response tail in the current turn even when the budget drops earlier history.
+            val lastQuestion = rawHistoryMessages.indexOfLast { it.role == "user" }
+            val question = rawHistoryMessages.getOrNull(lastQuestion)
+                ?: OpenAiChatRequestMessage(role = "user", content = "请继续之前的回答。")
+            currentTurnMessages += rawHistoryMessages.drop(lastQuestion + 1)
+            currentTurnMessages += OpenAiChatRequestMessage(role = "user", content = userText)
+            rawHistoryMessages.take(lastQuestion.coerceAtLeast(0)) to question
+        } else if (rawHistoryMessages.lastOrNull()?.role == "user") {
             rawHistoryMessages.dropLast(1) to rawHistoryMessages.last()
         } else {
             rawHistoryMessages to OpenAiChatRequestMessage(role = "user", content = userText)
         }
-        val currentTurnMessages = mutableListOf<OpenAiChatRequestMessage>()
         val repeatTracker = RepeatToolCallTracker(blockThreshold = 3)
         var stripReasoningFromTurn = false
 
@@ -356,6 +426,7 @@ class AiChatRepositoryImpl(
         var lastRoundStartNanos = System.nanoTime()
 
         var streamInterruptedNote: String? = null
+        var finishReason: String? = null
 
         suspend fun runStreamWithRetry(
             reqMessages: List<OpenAiChatRequestMessage>,
@@ -363,9 +434,12 @@ class AiChatRepositoryImpl(
             onReasoningCb: suspend (String) -> Unit,
             onDeltaCb: suspend (String) -> Unit,
         ): com.mygenshin.core.network.OpenAiStreamRoundResult {
+            finishReason = null
+            setStreamStatus(assistantMessageId, "正在分析问题…")
             var attempt = 0
             while (true) {
                 var emittedAnyDelta = false
+                var startedText = false
                 try {
                     return streamClient.streamChatCompletion(
                         baseUrl = config.baseUrl,
@@ -385,9 +459,13 @@ class AiChatRepositoryImpl(
                         },
                         onTextDelta = { d ->
                             emittedAnyDelta = true
+                            if (!startedText) {
+                                startedText = true
+                                setStreamStatus(assistantMessageId, "生成回复中…")
+                            }
                             onDeltaCb(d)
                         },
-                    )
+                    ).also { finishReason = it.finishReason }
                 } catch (err: Throwable) {
                     if (err is CancellationException) throw err
                     if (!emittedAnyDelta &&
@@ -544,7 +622,7 @@ class AiChatRepositoryImpl(
                                     onReasoningCb = onReasoning,
                                     onDeltaCb = onDelta,
                                 )
-                            }.getOrNull()
+                            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                             if (resumed != null) {
                                 resumed.usage?.let { usage ->
                                     hasServerUsage = true
@@ -592,7 +670,7 @@ class AiChatRepositoryImpl(
                                 onReasoningCb = onReasoning,
                                 onDeltaCb = onDelta,
                             )
-                        }.getOrNull()
+                        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                         if (resumed != null) {
                             resumed.usage?.let { usage ->
                                 hasServerUsage = true
@@ -625,12 +703,13 @@ class AiChatRepositoryImpl(
                 )
 
                 for (tc in executableToolCalls) {
+                    setStreamStatus(assistantMessageId, "正在查询本地数据…")
                     val repeatDecision = repeatTracker.record(tc.name, tc.argumentsJson)
                     if (repeatDecision.shouldBlock) {
                         val blockedTrace = AiToolCallTrace(
                             id = tc.id,
                             toolName = tc.name,
-                            displayTitle = if (tc.name == PTC_TOOL_NAME) "PTC · 跳过重复脚本" else friendlyToolName(tc.name),
+                            displayTitle = if (tc.name == PTC_TOOL_NAME) "跳过重复查询" else friendlyToolName(tc.name),
                             argumentsSummary = tc.argumentsJson.take(240),
                             resultSummary = "已拦截重复调用（第 ${repeatDecision.count} 次）",
                             isRunning = false,
@@ -666,7 +745,7 @@ class AiChatRepositoryImpl(
                         val runningTrace = AiToolCallTrace(
                             id = tc.id,
                             toolName = PTC_TOOL_NAME,
-                            displayTitle = if (purpose.isNotBlank()) "PTC · $purpose" else "执行 PTC 沙盒脚本",
+                            displayTitle = scriptDisplayTitle(script, purpose),
                             argumentsSummary = script.take(2400),
                             isRunning = true,
                         )
@@ -779,7 +858,7 @@ class AiChatRepositoryImpl(
                             send(AiStreamEvent.TextDelta(delta))
                         },
                     )
-                }.getOrNull()
+                }.onFailure { if (it is CancellationException) throw it }.getOrNull()
                 synthResult?.usage?.let { usage ->
                     hasServerUsage = true
                     serverPromptTokens += usage.promptTokens
@@ -916,11 +995,12 @@ class AiChatRepositoryImpl(
                         lastMessagePreview = assistantText.ifBlank { "生成交互视图" }.replace("\n", " ").take(45),
                         updatedAtMillis = completedAt,
                     ).toEntity(),
+                    expectedLastMessageId = history.lastOrNull()?.id,
                     assistantMessage = assistantMsg.toEntity().copy(status = "COMPLETED"),
                     surfaces = finalSurfaces.map { it.toEntity() },
                 )
                 if (committed) {
-                    send(AiStreamEvent.Completed(assistantMsg, finalSurfaces))
+                    send(AiStreamEvent.Completed(assistantMsg, finalSurfaces, finishReason))
                 }
             }
         } catch (cancel: CancellationException) {
@@ -967,21 +1047,50 @@ class AiChatRepositoryImpl(
                             lastMessagePreview = contentText.replace("\n", " ").take(45),
                             updatedAtMillis = stoppedAt,
                         ).toEntity(),
+                        expectedLastMessageId = history.lastOrNull()?.id,
                         assistantMessage = partialMsg.toEntity().copy(status = "STOPPED"),
                         surfaces = emptyList(),
                     )
                 }
             }
             throw cancel
+        } finally {
+            setStreamStatus(assistantMessageId, null)
         }
     }.catch { e ->
         emit(AiStreamEvent.Error(e.message ?: "AI 请求失败，请检查网络与服务商配置"))
     }.flowOn(Dispatchers.IO)
 
+    private fun scriptDisplayTitle(script: String, purpose: String): String {
+        val steps = SCRIPT_CALL.findAll(script).map { call ->
+            when (call.groupValues[1]) {
+                "box.getEnkaShowcase", "box.getEnkaCharacter" -> "读取展柜面板"
+                "box.evaluateArtifacts" -> "评估圣遗物词条"
+                "calc.buildMaterials" -> "计算养成材料"
+                "team.save" -> "收藏配队"
+                "plan.addCharacterPlan", "plan.addWeaponPlan" -> "添加养成计划"
+                else -> when (call.groupValues[1].substringBefore('.')) {
+                    "box" -> "读取角色练度 Box"
+                    "wiki" -> "检索图鉴机制与倍率"
+                    "calc" -> "执行本地公式计算"
+                    "account" -> "读取账号与实时便笺"
+                    "gacha" -> "统计抽卡记录"
+                    "community" -> "检索社区攻略"
+                    "chronicle" -> "查询深渊与战绩"
+                    "plan" -> "读取养成计划"
+                    "team" -> "读取收藏配队"
+                    "ui" -> "构建交互视图"
+                    else -> null
+                }
+            }
+        }.filterNotNull().distinct().take(3)
+        return steps.joinToString(" · ").ifBlank { purpose.take(48).ifBlank { "执行本地分析" } }
+    }
+
     private fun friendlyToolName(name: String): String = when (name) {
-        "get_user_box" -> "查询我的角色 Box"
+        "get_user_box" -> "读取角色练度 Box"
         "get_character_build" -> "查询角色详细练度"
-        "query_wiki" -> "查询本地原神图鉴"
+        "query_wiki" -> "检索图鉴机制与倍率"
         "get_abyss_record" -> "查询深渊与战绩"
         "get_build_plans" -> "查询当前养成计划"
         else -> "调用工具 $name"
@@ -1064,6 +1173,7 @@ class AiChatRepositoryImpl(
     }
 
     companion object {
+        private val SCRIPT_CALL = Regex("""\bgs\.([a-zA-Z]+\.[a-zA-Z]+)""")
         private const val MAX_TOOL_ROUNDS = 32
         private const val MAX_TRANSIENT_RETRIES = 3
         private val TRANSIENT_RETRY_DELAYS_MS = longArrayOf(1_200L, 2_500L, 4_500L)
