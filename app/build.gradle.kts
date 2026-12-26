@@ -24,6 +24,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // Use the local debug keystore by default so local Release builds can upgrade
+            // in-place on test devices without wiping Keystore credentials or Room data.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
