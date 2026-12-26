@@ -44,6 +44,7 @@ import com.mygenshin.core.network.MiyousheDeviceProfile
 import com.mygenshin.core.network.OpenAiStreamClient
 import com.mygenshin.core.network.SnapMetadataApiClient
 import com.mygenshin.core.network.YattaApiClient
+import com.mygenshin.app.worker.GameReminderScheduler
 import com.mygenshin.app.worker.MiyousheAutoSignInScheduler
 import com.mygenshin.core.ptc.GenUiScriptExecutor
 import com.mygenshin.core.ptc.PtcRuntime
@@ -224,8 +225,17 @@ class AppContainer(context: Context) {
                         }
                     }
                 }
+                val remPrefs = runCatching { preferencesStore.reminderPrefs.first() }.getOrNull()
+                if (remPrefs != null) {
+                    GameReminderScheduler.syncSchedule(context, remPrefs)
+                }
             }
         }
+    }
+
+    suspend fun updateReminderPrefs(prefs: com.mygenshin.core.model.GameReminderPrefs) {
+        preferencesStore.saveReminderPrefs(prefs)
+        GameReminderScheduler.syncSchedule(appContext, prefs)
     }
 
     suspend fun setAutoSignInEnabled(enabled: Boolean) {

@@ -23,6 +23,7 @@ private data class GachaLocalState(
     val showImportSheet: Boolean = false,
     val importText: String = "",
     val isImporting: Boolean = false,
+    val importProgress: String? = null,
     val importError: String? = null,
     val message: String? = null,
     val pendingClearUid: String? = null,
@@ -63,6 +64,7 @@ class GachaViewModel(
             showImportSheet = local.showImportSheet,
             importText = local.importText,
             isImporting = local.isImporting,
+            importProgress = local.importProgress,
             importError = local.importError,
             message = local.message,
             pendingClearUid = local.pendingClearUid,
@@ -92,9 +94,9 @@ class GachaViewModel(
                 it.copy(importText = action.text, importError = null)
             }
 
-            GachaAction.ImportPastedText -> startImport(
-                rawJson = localState.value.importText,
-                blankMessage = "请粘贴 UIGF JSON 文本",
+            GachaAction.ImportPastedText -> startPastedImport(
+                rawInput = localState.value.importText,
+                blankMessage = "请粘贴抽卡链接（含 authkey=）或 UIGF JSON 文本",
             )
 
             is GachaAction.ImportRawJson -> startImport(
@@ -126,13 +128,66 @@ class GachaViewModel(
         }
     }
 
+    private fun startPastedImport(rawInput: String, blankMessage: String) {
+        if (localState.value.isImporting) return
+        if (rawInput.isBlank()) {
+            localState.update { it.copy(importError = blankMessage) }
+            return
+        }
+        val isAuthKeyUrl = rawInput.contains("https://", ignoreCase = true) &&
+            rawInput.contains("authkey=", ignoreCase = true)
+        if (!isAuthKeyUrl) {
+            startImport(rawJson = rawInput, blankMessage = blankMessage)
+            return
+        }
+        localState.update {
+            it.copy(
+                isImporting = true,
+                importProgress = "正在校验抽卡链接并连接米哈游接口…",
+                importError = null,
+            )
+        }
+        viewModelScope.launch {
+            runCatching {
+                gachaRepository.importFromAuthKeyUrl(rawInput) { progress ->
+                    localState.update { it.copy(importProgress = progress) }
+                }.getOrThrow()
+            }.onSuccess { importedCount ->
+                localState.update {
+                    it.copy(
+                        isImporting = false,
+                        importProgress = null,
+                        showImportSheet = false,
+                        importText = "",
+                        importError = null,
+                        message = "已从抽卡链接成功拉取并入库 $importedCount 条记录",
+                    )
+                }
+            }.onFailure { error ->
+                localState.update {
+                    it.copy(
+                        isImporting = false,
+                        importProgress = null,
+                        importError = error.message ?: "链接拉取失败，请检查链接是否过期",
+                    )
+                }
+            }
+        }
+    }
+
     private fun startImport(rawJson: String, blankMessage: String) {
         if (localState.value.isImporting) return
         if (rawJson.isBlank()) {
             localState.update { it.copy(importError = blankMessage) }
             return
         }
-        localState.update { it.copy(isImporting = true, importError = null) }
+        localState.update {
+            it.copy(
+                isImporting = true,
+                importProgress = "正在解析并原子写入 UIGF 记录…",
+                importError = null,
+            )
+        }
         viewModelScope.launch {
             runCatching {
                 gachaRepository.importUigfJson(rawJson).getOrThrow()
@@ -141,6 +196,7 @@ class GachaViewModel(
                     localState.update {
                         it.copy(
                             isImporting = false,
+                            importProgress = null,
                             showImportSheet = false,
                             importText = "",
                             importError = null,
@@ -151,6 +207,7 @@ class GachaViewModel(
                     localState.update {
                         it.copy(
                             isImporting = false,
+                            importProgress = null,
                             importError = "未解析到有效抽卡记录，请检查 JSON 格式",
                         )
                     }
@@ -159,6 +216,7 @@ class GachaViewModel(
                 localState.update {
                     it.copy(
                         isImporting = false,
+                        importProgress = null,
                         importError = "导入失败：${error.message ?: "JSON 格式无效"}",
                     )
                 }

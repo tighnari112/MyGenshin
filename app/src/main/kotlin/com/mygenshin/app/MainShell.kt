@@ -98,6 +98,8 @@ fun MainShell(
         .collectAsStateWithLifecycle(initialValue = null)
     val autoSignInPrefs by container.preferencesStore.autoSignInPrefs
         .collectAsStateWithLifecycle(initialValue = AutoSignInPrefs())
+    val reminderPrefs by container.preferencesStore.reminderPrefs
+        .collectAsStateWithLifecycle(initialValue = com.mygenshin.core.model.GameReminderPrefs())
     val activeAiSummary = activeAiConfig?.let { "${it.name} · ${it.model}" } ?: "未配置"
 
     val floatingBarShape = RoundedCornerShape(32.dp)
@@ -207,6 +209,12 @@ fun MainShell(
                         onToggleAutoSignIn = { enabled ->
                             coroutineScope.launch {
                                 container.setAutoSignInEnabled(enabled)
+                            }
+                        },
+                        reminderPrefs = reminderPrefs,
+                        onUpdateReminderPrefs = { updated ->
+                            coroutineScope.launch {
+                                container.updateReminderPrefs(updated)
                             }
                         },
                     )

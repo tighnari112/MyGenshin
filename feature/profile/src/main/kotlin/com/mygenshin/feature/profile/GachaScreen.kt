@@ -295,7 +295,12 @@ fun GachaScreen(
                     items = summary.pools,
                     key = { stats -> "pool_${stats.pool.name}" },
                 ) { stats ->
-                    PoolStatsCard(stats = stats)
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.cardGap)) {
+                        PoolStatsCard(stats = stats)
+                        if (stats.fiveStarHistory.size >= 2) {
+                            GachaPityCanvasCard(stats = stats)
+                        }
+                    }
                 }
             }
 
@@ -588,7 +593,7 @@ private fun ImportSheet(
     val colorScheme = MiuixTheme.colorScheme
     OverlayBottomSheet(
         show = state.showImportSheet,
-        title = "导入 UIGF JSON",
+        title = "导入抽卡记录",
         onDismissRequest = { onAction(GachaAction.DismissImportSheet) },
         surface = gsBottomSheetSurface(),
     ) {
@@ -600,13 +605,13 @@ private fun ImportSheet(
                 .imePadding(),
         ) {
             Text(
-                text = "支持 UIGF v4 / v3 / v2 标准 JSON 文件（兼容胡桃工具箱、Starward 等），可直接选择本地文件或粘贴 JSON 文本。",
+                text = "支持两种方式：选择 UIGF v4/v3/v2 JSON 文件，或直接粘贴国服抽卡链接（含 authkey=）一键拉取 / 粘贴 UIGF JSON 文本。",
                 style = MiuixTheme.textStyles.body2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(spacing.md))
             TextButton(
-                text = "选择 JSON 文件",
+                text = "选择本地 JSON 文件",
                 onClick = { onAction(GachaAction.RequestImportFile) },
                 enabled = !state.isImporting,
                 modifier = Modifier.fillMaxWidth(),
@@ -617,7 +622,7 @@ private fun ImportSheet(
                 value = state.importText,
                 onValueChange = { onAction(GachaAction.UpdateImportText(it)) },
                 modifier = Modifier.fillMaxWidth(),
-                label = "粘贴 UIGF JSON 文本",
+                label = "粘贴国服抽卡链接 (https://...authkey=...) 或 UIGF JSON",
                 useLabelAsPlaceholder = true,
                 singleLine = false,
                 minLines = 4,
@@ -634,7 +639,7 @@ private fun ImportSheet(
             if (state.isImporting) {
                 Spacer(Modifier.height(spacing.sm))
                 Text(
-                    text = "正在导入并解析抽卡记录…",
+                    text = state.importProgress ?: "正在导入并解析抽卡记录…",
                     style = MiuixTheme.textStyles.footnote1,
                     color = colorScheme.primary,
                 )

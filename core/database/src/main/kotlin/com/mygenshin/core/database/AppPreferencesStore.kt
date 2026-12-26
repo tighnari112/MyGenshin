@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.mygenshin.core.model.AutoSignInPrefs
+import com.mygenshin.core.model.GameReminderPrefs
+import com.mygenshin.core.model.ReminderKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -52,6 +54,39 @@ class AppPreferencesStore(context: Context) {
             lastRunDate = prefs[KEY_AUTO_SIGNIN_DATE].orEmpty(),
             lastResultSummary = prefs[KEY_AUTO_SIGNIN_SUMMARY].orEmpty(),
         )
+    }
+
+    val reminderPrefs: Flow<GameReminderPrefs> = dataStore.data.map { prefs ->
+        GameReminderPrefs(
+            enabled = prefs[KEY_REMINDER_ENABLED] ?: false,
+            resinThreshold = (prefs[KEY_REMINDER_RESIN_THRESHOLD] ?: 180).coerceIn(120, 200),
+            notifyTransformer = prefs[KEY_REMINDER_TRANSFORMER] ?: true,
+            notifyHomeCoin = prefs[KEY_REMINDER_HOME_COIN] ?: true,
+            notifyExpeditions = prefs[KEY_REMINDER_EXPEDITIONS] ?: true,
+        )
+    }
+
+    suspend fun saveReminderPrefs(prefs: GameReminderPrefs) {
+        dataStore.edit { mutable ->
+            mutable[KEY_REMINDER_ENABLED] = prefs.enabled
+            mutable[KEY_REMINDER_RESIN_THRESHOLD] = prefs.clampedResinThreshold
+            mutable[KEY_REMINDER_TRANSFORMER] = prefs.notifyTransformer
+            mutable[KEY_REMINDER_HOME_COIN] = prefs.notifyHomeCoin
+            mutable[KEY_REMINDER_EXPEDITIONS] = prefs.notifyExpeditions
+        }
+    }
+
+    suspend fun getReminderLastNotifiedStamps(): Map<String, Long> {
+        val prefs = dataStore.data.first()
+        return ReminderKind.entries.associate { kind ->
+            kind.id to (prefs[longPreferencesKey("reminder_last_${kind.id}")] ?: 0L)
+        }
+    }
+
+    suspend fun markReminderNotified(kindId: String, timestampMillis: Long) {
+        dataStore.edit { mutable ->
+            mutable[longPreferencesKey("reminder_last_$kindId")] = timestampMillis
+        }
     }
 
     suspend fun setAutoSignInEnabled(enabled: Boolean) {
@@ -128,5 +163,10 @@ class AppPreferencesStore(context: Context) {
         private val KEY_AUTO_SIGNIN_DATE = stringPreferencesKey("miyoushe_auto_signin_date")
         private val KEY_AUTO_SIGNIN_SUMMARY = stringPreferencesKey("miyoushe_auto_signin_summary")
         private val KEY_AUTO_SIGNIN_AT = longPreferencesKey("miyoushe_auto_signin_at")
+        private val KEY_REMINDER_ENABLED = booleanPreferencesKey("game_reminder_enabled")
+        private val KEY_REMINDER_RESIN_THRESHOLD = intPreferencesKey("game_reminder_resin_threshold")
+        private val KEY_REMINDER_TRANSFORMER = booleanPreferencesKey("game_reminder_transformer")
+        private val KEY_REMINDER_HOME_COIN = booleanPreferencesKey("game_reminder_home_coin")
+        private val KEY_REMINDER_EXPEDITIONS = booleanPreferencesKey("game_reminder_expeditions")
     }
 }

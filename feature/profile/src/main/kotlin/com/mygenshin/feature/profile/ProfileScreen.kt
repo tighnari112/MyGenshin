@@ -1,5 +1,9 @@
 package com.mygenshin.feature.profile
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,6 +37,7 @@ import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsClampFontWeight
 import com.mygenshin.core.designsystem.theme.gsFontWeightLabel
 import com.mygenshin.core.model.AutoSignInPrefs
+import com.mygenshin.core.model.GameReminderPrefs
 import com.mygenshin.core.model.MiyousheAccount
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsPage
@@ -57,6 +62,8 @@ import java.util.Locale
 
 private val ThemeModeOptions = listOf("跟随系统", "浅色", "深色")
 private val FontPresetOptions = GsFontPreset.entries.map { it.displayName }
+private val ResinThresholdOptions = listOf(160, 180, 195)
+private val ResinThresholdLabels = listOf("160 / 200（预留 5 小时）", "180 / 200（预留 2.6 小时）", "195 / 200（即将满溢）")
 
 @Composable
 fun ProfileRoute(
@@ -79,6 +86,8 @@ fun ProfileRoute(
     onOpenEnka: () -> Unit = {},
     autoSignInPrefs: AutoSignInPrefs = AutoSignInPrefs(),
     onToggleAutoSignIn: (Boolean) -> Unit = {},
+    reminderPrefs: GameReminderPrefs = GameReminderPrefs(),
+    onUpdateReminderPrefs: (GameReminderPrefs) -> Unit = {},
 ) {
     val viewModel: ProfileViewModel = viewModel()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -117,6 +126,8 @@ fun ProfileRoute(
         onOpenEnka = onOpenEnka,
         autoSignInPrefs = autoSignInPrefs,
         onToggleAutoSignIn = onToggleAutoSignIn,
+        reminderPrefs = reminderPrefs,
+        onUpdateReminderPrefs = onUpdateReminderPrefs,
     )
 }
 
@@ -140,9 +151,19 @@ fun ProfileScreen(
     onOpenEnka: () -> Unit = {},
     autoSignInPrefs: AutoSignInPrefs = AutoSignInPrefs(),
     onToggleAutoSignIn: (Boolean) -> Unit = {},
+    reminderPrefs: GameReminderPrefs = GameReminderPrefs(),
+    onUpdateReminderPrefs: (GameReminderPrefs) -> Unit = {},
 ) {
     var showAboutDialog by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val isPreview = LocalInspectionMode.current
+    val notificationPermissionLauncher = if (!isPreview) {
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+            onUpdateReminderPrefs(reminderPrefs.copy(enabled = true))
+        }
+    } else {
+        null
+    }
     GsPage(
         title = "我的",
         contentPadding = contentPadding,
@@ -175,6 +196,35 @@ fun ProfileScreen(
                         checked = autoSignInPrefs.enabled,
                         onCheckedChange = onToggleAutoSignIn,
                     )
+                    SwitchPreference(
+                        title = "树脂与日常本地提醒",
+                        summary = if (reminderPrefs.enabled) {
+                            "阈值 ${reminderPrefs.clampedResinThreshold}/200 · 含质变仪、洞天宝钱与派遣"
+                        } else {
+                            "纯本地定时推算，无需后台常驻服务"
+                        },
+                        checked = reminderPrefs.enabled,
+                        onCheckedChange = { enable ->
+                            if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && notificationPermissionLauncher != null) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                onUpdateReminderPrefs(reminderPrefs.copy(enabled = enable))
+                            }
+                        },
+                    )
+                    if (reminderPrefs.enabled) {
+                        val selectedIdx = ResinThresholdOptions.indexOf(reminderPrefs.clampedResinThreshold)
+                            .let { if (it >= 0) it else 1 }
+                        OverlayDropdownPreference(
+                            title = "树脂提醒阈值",
+                            items = ResinThresholdLabels,
+                            selectedIndex = selectedIdx,
+                            onSelectedIndexChange = { idx ->
+                                val nextThreshold = ResinThresholdOptions.getOrElse(idx) { 180 }
+                                onUpdateReminderPrefs(reminderPrefs.copy(resinThreshold = nextThreshold))
+                            },
+                        )
+                    }
                 }
             }
         }

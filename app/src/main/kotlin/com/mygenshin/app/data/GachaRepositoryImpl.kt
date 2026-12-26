@@ -6,6 +6,7 @@ import com.mygenshin.core.database.mapper.toEntity
 import com.mygenshin.core.model.GachaRecord
 import com.mygenshin.core.model.GachaRepository
 import com.mygenshin.core.model.UigfGachaParser
+import com.mygenshin.core.network.GachaAuthKeyClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -13,6 +14,7 @@ import kotlinx.coroutines.withContext
 
 class GachaRepositoryImpl(
     private val gachaDao: GachaDao,
+    private val authKeyClient: GachaAuthKeyClient = GachaAuthKeyClient(),
 ) : GachaRepository {
 
     override fun observeTrackedUids(): Flow<List<String>> = gachaDao.observeTrackedUids()
@@ -34,6 +36,23 @@ class GachaRepositoryImpl(
             gachaDao.upsertRecordsAtomically(allEntities)
         }
         allEntities.size
+    }
+
+    override suspend fun importFromAuthKeyUrl(
+        rawInput: String,
+        onProgress: (String) -> Unit,
+    ): Result<Int> = runCatching {
+        val records = authKeyClient.fetchAllPools(rawInput, onProgress)
+        if (records.isEmpty()) {
+            error("未从该链接获取到任何抽卡记录，可能已超过 6 个月/1 年查询期限或链接无效")
+        }
+        val entities = withContext(Dispatchers.Default) {
+            records.map { it.toEntity() }
+        }
+        withContext(Dispatchers.IO) {
+            gachaDao.upsertRecordsAtomically(entities)
+        }
+        entities.size
     }
 
     override suspend fun exportUigfV4Json(uid: String): Result<String> = withContext(Dispatchers.IO) {

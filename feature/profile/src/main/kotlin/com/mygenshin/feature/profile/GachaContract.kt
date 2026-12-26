@@ -12,6 +12,7 @@ data class GachaUiState(
     val showImportSheet: Boolean = false,
     val importText: String = "",
     val isImporting: Boolean = false,
+    val importProgress: String? = null,
     val importError: String? = null,
     val message: String? = null,
     val pendingClearUid: String? = null,
