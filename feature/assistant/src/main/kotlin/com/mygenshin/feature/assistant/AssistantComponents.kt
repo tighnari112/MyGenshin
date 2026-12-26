@@ -78,6 +78,7 @@ import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.GsTextField
 import com.mygenshin.core.ui.gsBottomSheetSurface
 import com.mygenshin.core.ui.rememberGsCopyText
 import com.mygenshin.feature.assistant.rich.RichCodeBlockCard
@@ -91,7 +92,6 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -1235,7 +1235,7 @@ internal fun AssistantInputBar(
                         }
                     },
             ) {
-                TextField(
+                GsTextField(
                     value = state.input,
                     onValueChange = { onAction(AssistantAction.UpdateInput(it)) },
                     modifier = Modifier.fillMaxWidth(),

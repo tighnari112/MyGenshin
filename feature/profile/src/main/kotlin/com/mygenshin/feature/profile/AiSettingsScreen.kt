@@ -32,8 +32,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpSize
@@ -56,8 +54,10 @@ import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.GsTextField
 import com.mygenshin.core.ui.gsBottomSheetSurface
 import com.mygenshin.core.ui.gsDialogSurface
+import com.mygenshin.core.ui.gsDigitsOnlyTransformation
 import com.mygenshin.core.ui.rememberGsCopyText
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -67,7 +67,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -458,7 +457,7 @@ private fun AiProviderEditorSheet(
             }
             Spacer(Modifier.height(spacing.lg))
 
-            TextField(
+            GsTextField(
                 value = form.name,
                 onValueChange = { onAction(AiSettingsAction.UpdateForm(form.copy(name = it))) },
                 modifier = Modifier.fillMaxWidth(),
@@ -468,7 +467,7 @@ private fun AiProviderEditorSheet(
             )
             Spacer(Modifier.height(spacing.md))
 
-            TextField(
+            GsTextField(
                 value = form.baseUrl,
                 onValueChange = { onAction(AiSettingsAction.UpdateForm(form.copy(baseUrl = it))) },
                 modifier = Modifier.fillMaxWidth(),
@@ -478,7 +477,7 @@ private fun AiProviderEditorSheet(
             )
             Spacer(Modifier.height(spacing.md))
 
-            TextField(
+            GsTextField(
                 value = form.apiKey,
                 onValueChange = { onAction(AiSettingsAction.UpdateForm(form.copy(apiKey = it))) },
                 modifier = Modifier.fillMaxWidth(),
@@ -489,11 +488,7 @@ private fun AiProviderEditorSheet(
                 },
                 useLabelAsPlaceholder = true,
                 singleLine = true,
-                visualTransformation = if (form.showApiKey) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
+                passwordMasked = !form.showApiKey,
                 trailingIcon = {
                     IconButton(
                         onClick = { onAction(AiSettingsAction.ToggleApiKeyVisibility) },
@@ -536,7 +531,7 @@ private fun AiProviderEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextField(
+                GsTextField(
                     value = form.model,
                     onValueChange = {
                         onAction(
@@ -604,7 +599,7 @@ private fun AiProviderEditorSheet(
                 summary = "允许模型查询你的角色 Box、本期深渊与养成计划摘要",
             )
             Spacer(Modifier.height(spacing.md))
-            TextField(
+            GsTextField(
                 value = form.customSystemPrompt,
                 onValueChange = {
                     onAction(AiSettingsAction.UpdateForm(form.copy(customSystemPrompt = it)))
@@ -696,7 +691,7 @@ private fun DiscoveredModelsPanel(
         if (expanded) {
             if (models.size > 6) {
                 Spacer(Modifier.height(spacing.sm))
-                TextField(
+                GsTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
                     modifier = Modifier.fillMaxWidth(),
@@ -905,7 +900,7 @@ private fun ModelParametersPanel(
                     maxLines = 1,
                 )
                 Spacer(Modifier.height(4.dp))
-                TextField(
+                GsTextField(
                     value = form.contextLengthInput,
                     onValueChange = { raw ->
                         val digits = raw.filter { it.isDigit() }.take(8)
@@ -917,6 +912,7 @@ private fun ModelParametersPanel(
                     label = "自动",
                     useLabelAsPlaceholder = true,
                     singleLine = true,
+                    inputTransformation = remember { gsDigitsOnlyTransformation(8) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
             }
@@ -931,7 +927,7 @@ private fun ModelParametersPanel(
                     maxLines = 1,
                 )
                 Spacer(Modifier.height(4.dp))
-                TextField(
+                GsTextField(
                     value = form.maxOutputTokensInput,
                     onValueChange = { raw ->
                         val digits = raw.filter { it.isDigit() }.take(7)
@@ -943,6 +939,7 @@ private fun ModelParametersPanel(
                     label = "自动",
                     useLabelAsPlaceholder = true,
                     singleLine = true,
+                    inputTransformation = remember { gsDigitsOnlyTransformation(7) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
             }

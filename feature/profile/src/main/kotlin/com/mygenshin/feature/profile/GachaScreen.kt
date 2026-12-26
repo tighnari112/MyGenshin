@@ -51,6 +51,7 @@ import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.GsTextField
 import com.mygenshin.core.ui.gsBottomSheetSurface
 import com.mygenshin.core.ui.gsDialogSurface
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,7 +63,6 @@ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -618,7 +618,7 @@ private fun ImportSheet(
                 colors = ButtonDefaults.textButtonColors(),
             )
             Spacer(Modifier.height(spacing.md))
-            TextField(
+            GsTextField(
                 value = state.importText,
                 onValueChange = { onAction(GachaAction.UpdateImportText(it)) },
                 modifier = Modifier.fillMaxWidth(),

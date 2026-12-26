@@ -46,6 +46,7 @@ import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsNetworkImage
+import com.mygenshin.core.ui.GsTextField
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -64,7 +65,6 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -1004,7 +1004,7 @@ private fun RenderTextField(
     val numeric = (node.props["numeric"] as? JsonPrimitive)?.booleanOrNull ?: false
     val currentStr = (JsonPointer.get(ctx.surface.dataModel, resolvedPath) as? JsonPrimitive)?.contentOrNull.orEmpty()
 
-    TextField(
+    GsTextField(
         value = currentStr,
         onValueChange = { next ->
             if (numeric) {

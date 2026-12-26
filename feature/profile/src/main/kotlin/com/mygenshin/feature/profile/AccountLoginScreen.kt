@@ -47,11 +47,11 @@ import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsQrCodeImage
 import com.mygenshin.core.ui.GsSegmentedTabs
+import com.mygenshin.core.ui.GsTextField
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -266,7 +266,7 @@ fun AccountLoginScreen(
                 LoginMode.MANUAL -> {
                     item(key = "manual_card") {
                         GsCard {
-                            TextField(
+                            GsTextField(
                                 value = state.manualCookie,
                                 onValueChange = {
                                     onAction(AccountLoginAction.UpdateManualCookie(it))
@@ -501,13 +501,16 @@ private fun MiuixWebLoginView(
                             // Strictly confine top-level login navigation to official HTTPS MiHoYo/Miyoushe/Geetest origins
                             return !isAllowedMiyousheLoginUrl(urlStr)
                         }
-                        val scheme = request?.url?.scheme?.lowercase().orEmpty()
+                        val scheme = request.url?.scheme?.lowercase().orEmpty()
                         return scheme != "https"
                     }
 
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
-                        runCatching { CookieManager.getInstance().flush() }
+                        try {
+                            CookieManager.getInstance().flush()
+                        } catch (_: Throwable) {
+                        }
                         val safeUrl = url?.takeIf { isAllowedMiyousheLoginUrl(it) }
                         val cmCookies = readMiyousheCookies(safeUrl)
                         if (hasMiyousheAuthCookie(cmCookies)) {
@@ -537,7 +540,10 @@ private fun MiuixWebLoginView(
 
 private fun readMiyousheCookies(currentUrl: String? = null): String {
     val cookieManager = CookieManager.getInstance()
-    runCatching { cookieManager.flush() }
+    try {
+        cookieManager.flush()
+    } catch (_: Throwable) {
+    }
     val collected = mutableListOf<String>()
     if (!currentUrl.isNullOrBlank() && isAllowedMiyousheLoginUrl(currentUrl)) {
         cookieManager.getCookie(currentUrl)?.takeIf { it.isNotBlank() }?.let { collected += it }
