@@ -35,9 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -80,6 +78,7 @@ import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.gsBottomSheetSurface
+import com.mygenshin.core.ui.rememberGsCopyText
 import com.mygenshin.feature.assistant.rich.RichCodeBlockCard
 import com.mygenshin.feature.assistant.rich.RichMarkdownContent
 import kotlinx.coroutines.delay
@@ -263,8 +262,7 @@ internal fun AssistantMessageCard(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
-    @Suppress("DEPRECATION")
-    val clipboardManager = LocalClipboardManager.current
+    val copyText = rememberGsCopyText("AssistantMessage")
     var copied by remember(message.id) { mutableStateOf(false) }
     var showTokenDetail by remember(message.id) { mutableStateOf(false) }
 
@@ -419,7 +417,7 @@ internal fun AssistantMessageCard(
                 contentDescription = if (copied) "已复制" else "复制回复",
                 tint = if (copied) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
                 onClick = {
-                    clipboardManager.setText(AnnotatedString(message.content))
+                    copyText(message.content)
                     copied = true
                 },
             )
@@ -1143,7 +1141,7 @@ internal fun AssistantErrorCard(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
-    val clipboardManager = LocalClipboardManager.current
+    val copyText = rememberGsCopyText("AssistantError")
     var copied by remember(message) { mutableStateOf(false) }
 
     GsCard {
@@ -1164,7 +1162,7 @@ internal fun AssistantErrorCard(
             TextButton(
                 text = if (copied) "已复制" else "复制错误",
                 onClick = {
-                    clipboardManager.setText(AnnotatedString(message))
+                    copyText(message)
                     copied = true
                 },
                 minHeight = 34.dp,

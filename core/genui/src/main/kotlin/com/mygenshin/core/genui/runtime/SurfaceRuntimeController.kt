@@ -8,6 +8,8 @@ import com.mygenshin.core.model.GenUiDataPatchOp
 import com.mygenshin.core.model.GenUiReactiveLogic
 import com.mygenshin.core.ptc.GenUiScriptExecutor
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -52,6 +54,35 @@ class SurfaceRuntimeController(
     @Volatile
     private var closed: Boolean = false
 
+    private var persistJob: Job? = null
+    @Volatile
+    private var pendingPersist: PendingPersistSnapshot? = null
+
+    private data class PendingPersistSnapshot(
+        val dataModel: JsonObject,
+        val stateRevision: Long,
+        val computedRevision: Long,
+    )
+
+    private fun scheduleDebouncedPersist(
+        dataModel: JsonObject,
+        stateRevision: Long,
+        computedRevision: Long,
+    ) {
+        pendingPersist = PendingPersistSnapshot(dataModel, stateRevision, computedRevision)
+        persistJob?.cancel()
+        persistJob = scope.launch {
+            delay(PERSIST_DEBOUNCE_MS)
+            flushPendingPersist()
+        }
+    }
+
+    private fun flushPendingPersist() {
+        val snap = pendingPersist ?: return
+        pendingPersist = null
+        onStateCommitted(surfaceId, snap.dataModel, snap.stateRevision, snap.computedRevision)
+    }
+
     private suspend fun ensureRuntimeSession(): Boolean {
         if (closed) return false
         if (sessionReady) return true
@@ -91,7 +122,7 @@ class SurfaceRuntimeController(
         val res = store.applyUserInput(path, value)
         if (res is PatchCommitResult.Committed) {
             val snap = store.state.value
-            onStateCommitted(surfaceId, snap.dataModel, snap.stateRevision, snap.computedRevision)
+            scheduleDebouncedPersist(snap.dataModel, snap.stateRevision, snap.computedRevision)
             if (logic.script.isNotBlank() && !snap.isCircuitBroken) {
                 if (shouldRecomputeForPath(path)) {
                     scheduler.schedule(res.newRevision) { targetRev ->
@@ -132,7 +163,7 @@ class SurfaceRuntimeController(
                 when (val committed = store.commitHandlerPatch(baseRevision = baseRev, ops = ops)) {
                     is PatchCommitResult.Committed -> {
                         val updated = store.state.value
-                        onStateCommitted(surfaceId, updated.dataModel, updated.stateRevision, updated.computedRevision)
+                        scheduleDebouncedPersist(updated.dataModel, updated.stateRevision, updated.computedRevision)
                         if (logic.script.isNotBlank() && !updated.isCircuitBroken) {
                             executeComputeForRevision(committed.newRevision)
                         }
@@ -173,7 +204,7 @@ class SurfaceRuntimeController(
         when (val committed = store.commitComputedPatch(baseRevision = targetRev, ops = ops)) {
             is PatchCommitResult.Committed -> {
                 val updated = store.state.value
-                onStateCommitted(surfaceId, updated.dataModel, updated.stateRevision, updated.computedRevision)
+                scheduleDebouncedPersist(updated.dataModel, updated.stateRevision, updated.computedRevision)
             }
             is PatchCommitResult.RejectedStale -> {
                 // Latest-wins: safely discard stale result
@@ -252,11 +283,18 @@ class SurfaceRuntimeController(
 
     fun close() {
         closed = true
+        persistJob?.cancel()
+        persistJob = null
+        flushPendingPersist()
         scheduler.cancel()
         sessionReady = false
         val gen = sessionGeneration
         if (gen > 0L) {
             executor.closeSession(surfaceId, gen)
         }
+    }
+
+    companion object {
+        private const val PERSIST_DEBOUNCE_MS = 300L
     }
 }

@@ -33,9 +33,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mygenshin.core.designsystem.theme.GsTheme
@@ -187,8 +185,7 @@ fun GsGeetestVerifySheet(
                 }
 
                 errorMessage != null -> {
-                    @Suppress("DEPRECATION")
-                    val clipboard = LocalClipboardManager.current
+                    val copyText = rememberGsCopyText("GeetestError")
                     var copied by remember(errorMessage) { mutableStateOf(false) }
                     Column(
                         modifier = Modifier
@@ -210,7 +207,7 @@ fun GsGeetestVerifySheet(
                             TextButton(
                                 text = if (copied) "已复制" else "复制错误信息",
                                 onClick = {
-                                    clipboard.setText(AnnotatedString(errorMessage.orEmpty()))
+                                    copyText(errorMessage.orEmpty())
                                     copied = true
                                 },
                                 colors = ButtonDefaults.textButtonColors(),
@@ -643,7 +640,11 @@ private fun OfficialRecordFallbackWebView(
                             }
                         }
                     }
-                    runCatching { cookieManager.flush() }
+                    try {
+                        cookieManager.flush()
+                    } catch (_: Throwable) {
+                        // Best-effort cookie flush
+                    }
                 }
 
                 setOnTouchListener { v, _ ->

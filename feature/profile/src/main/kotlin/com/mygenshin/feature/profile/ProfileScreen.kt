@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -36,6 +39,7 @@ import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsClampFontWeight
 import com.mygenshin.core.designsystem.theme.gsFontWeightLabel
+import com.mygenshin.core.model.AppDiagnosticsRegistry
 import com.mygenshin.core.model.AutoSignInPrefs
 import com.mygenshin.core.model.GameReminderPrefs
 import com.mygenshin.core.model.MiyousheAccount
@@ -44,6 +48,7 @@ import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.gsDialogSurface
+import com.mygenshin.core.ui.rememberGsCopyText
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -155,6 +160,9 @@ fun ProfileScreen(
     onUpdateReminderPrefs: (GameReminderPrefs) -> Unit = {},
 ) {
     var showAboutDialog by remember { mutableStateOf(false) }
+    var showDiagnosticsDialog by remember { mutableStateOf(false) }
+    var diagnosticsRefreshTick by remember { mutableStateOf(0) }
+    val copyDiagnosticsText = rememberGsCopyText("MyGenshinDiagnostics")
     val scope = rememberCoroutineScope()
     val isPreview = LocalInspectionMode.current
     val notificationPermissionLauncher = if (!isPreview) {
@@ -402,6 +410,14 @@ fun ProfileScreen(
                     summary = "Catalog",
                     onClick = { onAction(ProfileAction.OpenCatalog) },
                 )
+                ArrowPreference(
+                    title = "运行诊断台",
+                    summary = "AI 性能遥测 · 上下文预算 · 脱敏异常",
+                    onClick = {
+                        diagnosticsRefreshTick++
+                        showDiagnosticsDialog = true
+                    },
+                )
             }
         }
         item(key = "about_header") {
@@ -413,6 +429,57 @@ fun ProfileScreen(
                     title = "关于",
                     summary = "MyGenshin 0.1.0-alpha01",
                     onClick = { showAboutDialog = true },
+                )
+            }
+        }
+    }
+
+    OverlayDialog(
+        show = showDiagnosticsDialog,
+        title = "运行诊断台",
+        summary = "仅记录本次启动后的脱敏遥测指标（不含任何凭证或对话正文）",
+        onDismissRequest = { showDiagnosticsDialog = false },
+        surface = gsDialogSurface(),
+    ) {
+        val reportText = remember(diagnosticsRefreshTick) {
+            AppDiagnosticsRegistry.snapshot().formatReport()
+        }
+        var copiedReport by remember(diagnosticsRefreshTick) { mutableStateOf(false) }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 300.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    text = reportText,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    text = "清空",
+                    onClick = {
+                        AppDiagnosticsRegistry.clear()
+                        diagnosticsRefreshTick++
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColors(),
+                )
+                TextButton(
+                    text = if (copiedReport) "已复制" else "复制报告",
+                    onClick = {
+                        copyDiagnosticsText(reportText)
+                        copiedReport = true
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }
         }

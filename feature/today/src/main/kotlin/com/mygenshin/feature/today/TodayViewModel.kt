@@ -87,13 +87,12 @@ class TodayViewModel(
     private val autoRefreshAttempted = mutableSetOf<String>()
     private val autoSignStatusAttempted = mutableSetOf<String>()
 
-    private val wikiSnapshotFlow: Flow<WikiTodaySnapshot> = combine(
+    private val domainMatchFlow = combine(
         selectedDay,
         wikiRepository.observeAllDailyDomains(),
         wikiRepository.observeMaterials(),
         buildPlanRepository.observePlans(),
-        wikiRepository.syncStatus,
-    ) { day, domains, materials, plans, status ->
+    ) { day, domains, materials, plans ->
         WikiTodaySnapshot(
             day = day,
             hasDomainData = domains.isNotEmpty(),
@@ -104,6 +103,17 @@ class TodayViewModel(
                 plans = plans,
                 materials = materials,
             ),
+            isSyncing = false,
+            syncMessage = null,
+            errorMessage = null,
+        )
+    }
+
+    private val wikiSnapshotFlow: Flow<WikiTodaySnapshot> = combine(
+        domainMatchFlow,
+        wikiRepository.syncStatus,
+    ) { matched, status ->
+        matched.copy(
             isSyncing = status is WikiSyncStatus.Syncing,
             syncMessage = (status as? WikiSyncStatus.Syncing)?.message,
             errorMessage = (status as? WikiSyncStatus.Error)?.message,

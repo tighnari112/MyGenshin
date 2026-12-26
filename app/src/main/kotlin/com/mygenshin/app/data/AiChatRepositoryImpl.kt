@@ -14,10 +14,12 @@ import com.mygenshin.core.model.AiContentBlock
 import com.mygenshin.core.model.AiContextChip
 import com.mygenshin.core.model.AiMessageRole
 import com.mygenshin.core.model.AiModelMetadataCatalog
+import com.mygenshin.core.model.AiRequestDiagnostic
 import com.mygenshin.core.model.AiStreamEvent
 import com.mygenshin.core.model.AiTeamSuggestion
 import com.mygenshin.core.model.AiTokenMeter
 import com.mygenshin.core.model.AiToolCallTrace
+import com.mygenshin.core.model.AppDiagnosticsRegistry
 import com.mygenshin.core.model.GenUiBudgetConfig
 import com.mygenshin.core.model.GenUiEnvelope
 import com.mygenshin.core.model.GenUiProvenanceRecord
@@ -252,6 +254,9 @@ class AiChatRepositoryImpl(
         var stripReasoningFromTurn = false
 
         var lastSentMessages: List<OpenAiChatRequestMessage> = emptyList()
+        var lastDroppedHistoryGroups = 0
+        var lastCompactedToolResults = 0
+        val turnStartNanos = System.nanoTime()
 
         fun buildBudgetedRequestMessages(
             extraMessages: List<OpenAiChatRequestMessage> = emptyList(),
@@ -277,6 +282,8 @@ class AiChatRepositoryImpl(
                     "上下文已超出当前模型窗口上限（估算 ${budgeted.report.estimatedTokens} / 可用 ${budgeted.report.availableTokens} tokens），请新建会话或精简问题后重试。",
                 )
             }
+            lastDroppedHistoryGroups = maxOf(lastDroppedHistoryGroups, budgeted.report.droppedHistoryGroups)
+            lastCompactedToolResults = maxOf(lastCompactedToolResults, budgeted.report.compactedToolResults)
             lastSentMessages = budgeted.messages
             return budgeted.messages
         }
@@ -858,6 +865,20 @@ class AiChatRepositoryImpl(
                 isUsageEstimated = isUsageEstimated,
                 tokensPerSecond = tokensPerSecond,
                 createdAtMillis = completedAt,
+            )
+            AppDiagnosticsRegistry.recordAiRequest(
+                AiRequestDiagnostic(
+                    model = config.model,
+                    ttftMs = if (firstTextTokenNanos > turnStartNanos) (firstTextTokenNanos - turnStartNanos) / 1_000_000L else 0L,
+                    totalMs = ((System.nanoTime() - turnStartNanos) / 1_000_000L).coerceAtLeast(0L),
+                    promptTokens = promptTokens,
+                    completionTokens = completionTokens,
+                    tokensPerSecond = tokensPerSecond,
+                    toolCallsCount = allTraces.size,
+                    droppedHistoryGroups = lastDroppedHistoryGroups,
+                    compactedToolResults = lastCompactedToolResults,
+                    timestampMillis = completedAt,
+                ),
             )
             if (turnCommitted.compareAndSet(false, true)) {
                 val committed = aiDao.commitAssistantTurnIfSessionExists(

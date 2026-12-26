@@ -106,6 +106,7 @@ fun AssistantScreen(
     val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
     val listState = rememberLazyListState()
+    var visibleMessageLimit by remember(state.currentSessionId) { mutableIntStateOf(30) }
     val showEmptyState = !state.isLoadingMessages && state.messages.isEmpty() && !state.isStreaming
     val errorMessage = state.errorMessage
     val hostView = LocalView.current
@@ -174,8 +175,29 @@ fun AssistantScreen(
                     QuickScenarioGrid(onAction = onAction)
                 }
             }
+            val totalMessageCount = state.messages.size
+            val hiddenEarlierCount = (totalMessageCount - visibleMessageLimit).coerceAtLeast(0)
+            val displayedMessages = if (hiddenEarlierCount > 0) {
+                state.messages.drop(hiddenEarlierCount)
+            } else {
+                state.messages
+            }
+            if (hiddenEarlierCount > 0) {
+                item(key = "load_earlier_messages") {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        top.yukonga.miuix.kmp.basic.TextButton(
+                            text = "加载更早的 ${minOf(hiddenEarlierCount, 30)} 条消息（共 $hiddenEarlierCount 条）",
+                            onClick = { visibleMessageLimit += 30 },
+                            colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(),
+                        )
+                    }
+                }
+            }
             items(
-                items = state.messages,
+                items = displayedMessages,
                 key = { message -> message.id },
             ) { message ->
                 when (message.role) {

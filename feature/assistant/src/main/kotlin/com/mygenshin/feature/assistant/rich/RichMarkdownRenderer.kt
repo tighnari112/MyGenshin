@@ -27,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -47,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mygenshin.core.designsystem.theme.GsSyntaxColors
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.ui.rememberGsCopyText
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -347,7 +347,7 @@ private fun RichGfmTableCard(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val syntax = GsTheme.colors.syntax
-    val clipboard = LocalClipboardManager.current
+    val copyText = rememberGsCopyText("MarkdownTable")
     var copied by remember(table) { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
@@ -404,7 +404,7 @@ private fun RichGfmTableCard(
             RichBlockCopyButton(
                 copied = copied,
                 onClick = {
-                    clipboard.setText(AnnotatedString(markdownCopyText))
+                    copyText(markdownCopyText)
                     copied = true
                 },
             )

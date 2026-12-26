@@ -33,9 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,6 +43,7 @@ import coil3.request.ImageRequest
 import coil3.svg.SvgDecoder
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.ui.gsDialogSurface
+import com.mygenshin.core.ui.rememberGsCopyText
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -276,7 +275,7 @@ internal fun RichMathBlockCard(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MiuixTheme.colorScheme
-    val clipboard = LocalClipboardManager.current
+    val copyText = rememberGsCopyText("RichBlock")
     var showSource by remember(latex) { mutableStateOf(false) }
     var copied by remember(latex) { mutableStateOf(false) }
 
@@ -330,7 +329,7 @@ internal fun RichMathBlockCard(
             RichBlockCopyButton(
                 copied = copied,
                 onClick = {
-                    clipboard.setText(AnnotatedString(latex))
+                    copyText(latex)
                     copied = true
                 },
             )
@@ -396,7 +395,7 @@ internal fun RichMermaidBlockCard(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val isDark = GsTheme.isDark
-    val clipboard = LocalClipboardManager.current
+    val copyText = rememberGsCopyText("RichBlock")
     var showSource by remember(diagram) { mutableStateOf(false) }
     var showZoomDialog by remember(diagram) { mutableStateOf(false) }
     var copied by remember(diagram) { mutableStateOf(false) }
@@ -464,7 +463,7 @@ internal fun RichMermaidBlockCard(
             RichBlockCopyButton(
                 copied = copied,
                 onClick = {
-                    clipboard.setText(AnnotatedString(diagram))
+                    copyText(diagram)
                     copied = true
                 },
             )
@@ -551,7 +550,7 @@ internal fun RichSvgBlockCard(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val copyText = rememberGsCopyText("RichBlock")
     var showSource by remember(svgMarkup) { mutableStateOf(false) }
     var showZoomDialog by remember(svgMarkup) { mutableStateOf(false) }
     var copied by remember(svgMarkup) { mutableStateOf(false) }
@@ -605,7 +604,7 @@ internal fun RichSvgBlockCard(
             RichBlockCopyButton(
                 copied = copied,
                 onClick = {
-                    clipboard.setText(AnnotatedString(svgMarkup))
+                    copyText(svgMarkup)
                     copied = true
                 },
             )

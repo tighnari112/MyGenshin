@@ -30,8 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -60,6 +58,7 @@ import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.gsBottomSheetSurface
 import com.mygenshin.core.ui.gsDialogSurface
+import com.mygenshin.core.ui.rememberGsCopyText
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -352,7 +351,7 @@ private fun AiConfigInfoLine(
 @Composable
 private fun CopyableErrorBanner(message: String) {
     val colorScheme = MiuixTheme.colorScheme
-    val clipboardManager = LocalClipboardManager.current
+    val copyText = rememberGsCopyText("AiSettingsError")
     var copied by remember(message) { mutableStateOf(false) }
 
     Column(
@@ -379,7 +378,7 @@ private fun CopyableErrorBanner(message: String) {
                 modifier = Modifier
                     .squircleClip(GsTheme.shapes.tag)
                     .clickable {
-                        clipboardManager.setText(AnnotatedString(message))
+                        copyText(message)
                         copied = true
                     }
                     .padding(horizontal = 8.dp, vertical = 4.dp),

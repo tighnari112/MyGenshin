@@ -24,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsSyntaxColors
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.ui.rememberGsCopyText
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -120,7 +120,7 @@ internal fun RichCodeBlockCard(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val syntax = GsTheme.colors.syntax
-    val clipboard = LocalClipboardManager.current
+    val copyText = rememberGsCopyText("CodeBlock")
     var copied by remember(code) { mutableStateOf(false) }
 
     LaunchedEffect(copied) {
@@ -163,7 +163,7 @@ internal fun RichCodeBlockCard(
             RichBlockCopyButton(
                 copied = copied,
                 onClick = {
-                    clipboard.setText(AnnotatedString(code))
+                    copyText(code)
                     copied = true
                 },
             )
@@ -212,7 +212,7 @@ internal fun RichJsonTreeCard(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MiuixTheme.colorScheme
-    val clipboard = LocalClipboardManager.current
+    val copyText = rememberGsCopyText("JsonTree")
     var showSource by remember(rawJson) { mutableStateOf(false) }
     var copied by remember(rawJson) { mutableStateOf(false) }
     var defaultExpanded by remember(rawJson) { mutableStateOf(true) }
@@ -277,7 +277,7 @@ internal fun RichJsonTreeCard(
             RichBlockCopyButton(
                 copied = copied,
                 onClick = {
-                    clipboard.setText(AnnotatedString(prettyText))
+                    copyText(prettyText)
                     copied = true
                 },
             )
@@ -337,7 +337,7 @@ private fun JsonTreeNodeView(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val syntax = GsTheme.colors.syntax
-    val clipboard = LocalClipboardManager.current
+    val copyText = rememberGsCopyText("JsonNode")
     val indent = (depth * 14).dp
     val monoStyle = MiuixTheme.textStyles.footnote1.copy(
         fontSize = 12.5.sp,
@@ -459,7 +459,7 @@ private fun JsonTreeNodeView(
                 valueText = "null",
                 valueColor = syntax.nullToken,
                 monoStyle = monoStyle,
-                onCopy = { clipboard.setText(AnnotatedString("null")) },
+                onCopy = { copyText("null") },
             )
         }
 
@@ -476,7 +476,7 @@ private fun JsonTreeNodeView(
                 valueText = display,
                 valueColor = valueColor,
                 monoStyle = monoStyle,
-                onCopy = { clipboard.setText(AnnotatedString(element.content)) },
+                onCopy = { copyText(element.content) },
             )
         }
     }

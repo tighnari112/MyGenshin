@@ -14,9 +14,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -967,8 +970,36 @@ fun GenUiCanvasView(
         val raw = (panZoom?.get("maxScale") as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: 3f
         raw.takeIf { it.isFinite() }?.coerceIn(minScale, 8f) ?: max(minScale, 3f)
     }
-    val scene = remember(props, dataModel, scopePrefix, budget.maxCanvasPrimitives, budget.maxCanvasPathCommands) {
-        expandCanvasScene(props, dataModel, scopePrefix, budget)
+    val isLightweightStaticScene = remember(props) {
+        val layers = props["layers"] as? JsonArray
+        layers != null && layers.size <= 16 && layers.none { (it as? JsonObject)?.containsKey("forEach") == true }
+    }
+    val initialScene = remember(props, dataModel, scopePrefix, budget.maxCanvasPrimitives, budget.maxCanvasPathCommands, isLightweightStaticScene) {
+        if (isLightweightStaticScene) {
+            expandCanvasScene(props, dataModel, scopePrefix, budget)
+        } else {
+            CanvasScene(
+                roots = emptyList(),
+                hitTargets = emptyList(),
+                primitiveCount = 0,
+                truncatedPrimitives = false,
+                truncatedPathCommands = false,
+            )
+        }
+    }
+    val scene by produceState(
+        initialValue = initialScene,
+        key1 = props,
+        key2 = dataModel,
+        key3 = scopePrefix,
+    ) {
+        if (!isLightweightStaticScene) {
+            value = withContext(Dispatchers.Default) {
+                expandCanvasScene(props, dataModel, scopePrefix, budget)
+            }
+        } else {
+            value = initialScene
+        }
     }
 
     var zoom by remember(node.id) { mutableFloatStateOf(1f) }
