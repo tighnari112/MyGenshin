@@ -2,6 +2,8 @@ package com.mygenshin.core.network
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
@@ -27,6 +29,16 @@ data class OpenAiSseChunk(
     val finishReason: String? = null,
     val usage: OpenAiTokenUsage? = null,
     val isDone: Boolean = false,
+    val serverErrorMessage: String? = null,
+)
+
+enum class OpenAiStreamTermination {
+    DONE_MARKER, FINISH_REASON, UNEXPECTED_EOF, SERVER_ERROR, CANCELLED,
+}
+
+data class ToolCallValidationResult(
+    val validCalls: List<AssembledToolCall>,
+    val malformedCalls: List<AssembledToolCall>,
 )
 
 /**
@@ -182,6 +194,50 @@ object OpenAiSseParser {
         isLenient = true
     }
 
+    private val secret = Regex(
+        """(?i)\b(?:bearer\s+[\w.+/=-]+|sk-[\w-]+|(?:api[_-]?key|access_token|token|password)["']?\s*[:=]\s*["']?[^"'\s&,;]+)""",
+    )
+
+    /** Accept plain JSON error bodies as well as a single SSE data line. */
+    fun parseInlineError(rawLine: String): String? {
+        val payload = rawLine.trim().removePrefix("data:").trimStart()
+        if (!payload.startsWith('{')) return null
+        val root = runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
+        return errorMessage(root)
+    }
+
+    private fun errorMessage(root: JsonObject): String? {
+        val error = root["error"]
+        val message = when (error) {
+            null, JsonNull -> return null
+            is JsonObject -> (error["message"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                ?: (error["code"] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content
+            is JsonPrimitive -> if (error.isString) error.content else return null
+            else -> return null
+        }
+        // Never echo metadata, response bodies, or credentials from the proxy.
+        return message.orEmpty().take(1024).replace(secret, "[已隐藏]")
+            .map { if (it.isISOControl()) ' ' else it }.joinToString("").trim()
+            .take(256).dropLastWhile { it.isHighSurrogate() }.ifBlank { "服务端返回错误" }
+    }
+
+    /** Cancellation is reported by the transport, never inferred from EOF. */
+    fun classifyTermination(
+        sawDone: Boolean,
+        finishReason: String?,
+        serverError: String?,
+    ): OpenAiStreamTermination = when {
+        serverError != null -> OpenAiStreamTermination.SERVER_ERROR
+        sawDone -> OpenAiStreamTermination.DONE_MARKER
+        !finishReason.isNullOrBlank() -> OpenAiStreamTermination.FINISH_REASON
+        else -> OpenAiStreamTermination.UNEXPECTED_EOF
+    }
+
+    fun validateToolCalls(calls: List<AssembledToolCall>): ToolCallValidationResult {
+        val (valid, malformed) = calls.partition { parseToolJson(it.argumentsJson) is JsonObject }
+        return ToolCallValidationResult(valid, malformed)
+    }
+
     fun parseLine(line: String): OpenAiSseChunk? {
         val trimmed = line.trim()
         if (!trimmed.startsWith("data:")) return null
@@ -191,6 +247,7 @@ object OpenAiSseParser {
 
         val root = runCatching { json.parseToJsonElement(payload).jsonObject }.getOrNull() ?: return null
         val usage = parseUsage(root["usage"] as? JsonObject)
+        errorMessage(root)?.let { return OpenAiSseChunk(usage = usage, serverErrorMessage = it) }
         val choices = root["choices"] as? JsonArray
         val first = choices?.firstOrNull() as? JsonObject
         if (first == null) {
@@ -245,4 +302,29 @@ object OpenAiSseParser {
             totalTokens = total.coerceAtLeast(prompt + completion),
         )
     }
+}
+
+/** Validate tool inputs and projections independently of the lenient SSE envelope parser. */
+internal fun parseToolJson(raw: String): JsonElement? = runCatching {
+    Json.parseToJsonElement(raw).takeIf { hasValidLiterals(it) && !hasRawControlInString(raw) }
+}.getOrNull()
+
+// Json.parseToJsonElement accepts unquoted literals such as {"x":oops} even in strict mode.
+private val jsonLiteral = Regex("""true|false|null|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?""")
+
+private fun hasValidLiterals(value: JsonElement): Boolean = when (value) {
+    is JsonObject -> value.values.all(::hasValidLiterals)
+    is JsonArray -> value.all(::hasValidLiterals)
+    is JsonPrimitive -> value.isString || jsonLiteral.matches(value.content)
+}
+
+private fun hasRawControlInString(raw: String): Boolean {
+    var quoted = false
+    var escaped = false
+    for (c in raw) {
+        if (quoted && c < ' ') return true
+        if (c == '"' && !escaped) quoted = !quoted
+        escaped = c == '\\' && !escaped
+    }
+    return false
 }
