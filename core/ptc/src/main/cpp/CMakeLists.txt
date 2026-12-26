@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.22.1)
 project(mygenshin_ptc LANGUAGES C CXX)
 
 add_library(quickjs_ng STATIC
+    jni_utf.c
     quickjs/quickjs.c
     quickjs/dtoa.c
     quickjs/libregexp.c
