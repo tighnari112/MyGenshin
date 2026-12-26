@@ -47,6 +47,7 @@ import com.mygenshin.core.network.MiyousheDeviceProfile
 import com.mygenshin.core.network.OpenAiStreamClient
 import com.mygenshin.core.network.SnapMetadataApiClient
 import com.mygenshin.core.network.YattaApiClient
+import com.mygenshin.app.service.AiStreamKeepAliveService
 import com.mygenshin.app.worker.GameReminderScheduler
 import com.mygenshin.app.worker.MiyousheAutoSignInScheduler
 import com.mygenshin.core.ptc.GenUiScriptExecutor
@@ -153,6 +154,7 @@ class AppContainer(context: Context) {
         wikiDao = database.wikiDao(),
         buildPlanDao = database.buildPlanDao(),
         enkaDao = database.enkaDao(),
+        gachaDao = database.gachaDao(),
     )
 
     private val ptcRuntime: PtcRuntime = QuickJsPtcRuntime()
@@ -188,6 +190,8 @@ class AppContainer(context: Context) {
         toolExecutor = toolExecutor,
         ptcRuntime = ptcRuntime,
         ptcToolHost = ptcToolHost,
+        updateKeepAlive = { AiStreamKeepAliveService.startOrUpdate(context, it) },
+        stopKeepAlive = { AiStreamKeepAliveService.stop(context) },
     )
 
     private val appContext: Context = context.applicationContext

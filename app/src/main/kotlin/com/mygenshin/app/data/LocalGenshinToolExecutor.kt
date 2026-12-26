@@ -3,6 +3,7 @@ package com.mygenshin.app.data
 import com.mygenshin.core.database.dao.AccountDao
 import com.mygenshin.core.database.dao.BuildPlanDao
 import com.mygenshin.core.database.dao.EnkaDao
+import com.mygenshin.core.database.dao.GachaDao
 import com.mygenshin.core.database.dao.PlayerCacheDao
 import com.mygenshin.core.database.dao.WikiDao
 import com.mygenshin.core.database.mapper.toDomain
@@ -12,6 +13,7 @@ import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.EnkaCharacter
 import com.mygenshin.core.model.GenshinTextFormatter
 import com.mygenshin.core.model.MiyousheAccount
+import com.mygenshin.core.model.UigfGachaParser
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -36,6 +38,7 @@ class LocalGenshinToolExecutor(
     private val wikiDao: WikiDao,
     private val buildPlanDao: BuildPlanDao,
     private val enkaDao: EnkaDao? = null,
+    private val gachaDao: GachaDao? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -63,7 +66,8 @@ class LocalGenshinToolExecutor(
     suspend fun buildAttachedContextSummary(chips: List<AiContextChip>): String {
         if (chips.isEmpty()) return ""
         val account = accountDao.getActiveAccount()?.toDomain()
-        val needsEnka = chips.any { it == AiContextChip.MyBox || it is AiContextChip.Character }
+        val attachShowcase = AiContextChip.EnkaShowcase in chips
+        val needsEnka = attachShowcase || chips.any { it == AiContextChip.MyBox || it is AiContextChip.Character }
         val enka = if (needsEnka && enkaDao != null) {
             EnkaProfileResolver(enkaDao, account?.activeGameUid).resolve()
         } else null
@@ -72,7 +76,7 @@ class LocalGenshinToolExecutor(
             when (chip) {
                 AiContextChip.MyBox -> {
                     val out = runGetUserBox(null, account)
-                    val enkaSummary = buildEnkaContextSnippet(enka, characterQuery = null)
+                    val enkaSummary = if (attachShowcase) "" else buildEnkaContextSnippet(enka, characterQuery = null)
                     val combined = if (enkaSummary.isNotBlank()) {
                         "【已附加：我的角色 Box】\n${out.jsonPayload}\n\n【已缓存 Enka 展柜精确面板】\n$enkaSummary"
                     } else {
@@ -88,6 +92,13 @@ class LocalGenshinToolExecutor(
                     val out = runGetBuildPlans()
                     sections += "【已附加：当前养成计划】\n${out.jsonPayload}"
                 }
+                AiContextChip.GachaStats -> {
+                    sections += "【已附加：当前账号抽卡记录】\n" + gachaSummary(account?.activeGameUid)
+                }
+                AiContextChip.EnkaShowcase -> {
+                    val summary = buildEnkaContextSnippet(enka, characterQuery = null)
+                    sections += "【已附加：Enka 展柜缓存】\n" + summary.ifBlank { "暂无缓存角色面板，请先同步展柜。" }
+                }
                 is AiContextChip.Character -> {
                     val buildOut = runGetCharacterBuild(buildJsonObject { put("name", chip.characterName) }, account)
                     val wikiOut = runQueryWiki(
@@ -96,7 +107,7 @@ class LocalGenshinToolExecutor(
                             put("query", chip.characterName)
                         },
                     )
-                    val enkaSummary = buildEnkaContextSnippet(enka, characterQuery = chip.characterName)
+                    val enkaSummary = if (attachShowcase) "" else buildEnkaContextSnippet(enka, characterQuery = chip.characterName)
                     val enkaPart = if (enkaSummary.isNotBlank()) "\nEnka 精确面板：$enkaSummary" else ""
                     sections += "【已附加角色：${chip.characterName}】\n图鉴信息：${wikiOut.jsonPayload}\n玩家练度：${buildOut.jsonPayload}$enkaPart"
                 }
@@ -105,13 +116,30 @@ class LocalGenshinToolExecutor(
         return sections.joinToString("\n\n")
     }
 
+    private suspend fun gachaSummary(uid: String?): String {
+        if (uid.isNullOrBlank()) return "未绑定当前游戏账号，无法读取抽卡记录。"
+        val records = gachaDao?.getRecords(uid).orEmpty().map { it.toDomain() }
+        if (records.isEmpty()) return "当前账号尚未导入抽卡记录。"
+        val summary = UigfGachaParser.analyze(uid, records)
+        return buildString {
+            appendLine("仅统计截至 ${records.maxOf { it.time }} 的本地记录，可能不完整。")
+            appendLine("共 ${summary.totalPulls} 抽，五星 ${summary.totalFiveStars} 次。")
+            for (pool in summary.pools) {
+                if (pool.totalPulls == 0) continue
+                append("${pool.pool.displayName}：${pool.totalPulls} 抽，五星 ${pool.fiveStarCount} 次，已垫 ${pool.currentFiveStarPity} 抽")
+                pool.fiveStarHistory.firstOrNull()?.let { append("，最近五星 ${it.record.name}") }
+                appendLine()
+            }
+        }.trimEnd()
+    }
+
     private suspend fun runGetUserBox(
         args: JsonObject?,
         account: MiyousheAccount?,
     ): ToolExecutionOutput {
         if (account == null) {
             return ToolExecutionOutput(
-                displayTitle = "查询我的角色 Box",
+                displayTitle = "读取角色练度 Box",
                 resultSummary = "未登录米游社",
                 jsonPayload = """{"status":"not_logged_in","message":"用户尚未绑定米游社账号，无法读取角色盒子"}""",
             )
@@ -131,7 +159,7 @@ class LocalGenshinToolExecutor(
 
         if (chars.isEmpty()) {
             return ToolExecutionOutput(
-                displayTitle = "查询我的角色 Box",
+                displayTitle = "读取角色练度 Box",
                 resultSummary = "暂无缓存角色",
                 jsonPayload = """{"status":"empty","uid":"${account.activeGameUid}","message":"本地尚未同步角色数据，请提示用户先在「角色」页刷新同步"}""",
             )
@@ -169,7 +197,7 @@ class LocalGenshinToolExecutor(
         }.toString()
 
         return ToolExecutionOutput(
-            displayTitle = "查询我的角色 Box",
+            displayTitle = "读取角色练度 Box",
             resultSummary = "共 ${chars.size} 名角色",
             jsonPayload = payload,
         )
@@ -362,7 +390,7 @@ class LocalGenshinToolExecutor(
         }
 
         return ToolExecutionOutput(
-            displayTitle = "查询图鉴：$query",
+            displayTitle = "检索图鉴机制与倍率：$query",
             resultSummary = "命中 ${itemsArray.size} 条记录",
             jsonPayload = buildJsonObject { put("items", itemsArray) }.toString(),
         )

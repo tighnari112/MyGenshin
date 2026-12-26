@@ -107,6 +107,16 @@ sealed interface AiContextChip {
     }
 
     @Serializable
+    data object GachaStats : AiContextChip {
+        override val label: String = "@抽卡记录"
+    }
+
+    @Serializable
+    data object EnkaShowcase : AiContextChip {
+        override val label: String = "@展柜面板"
+    }
+
+    @Serializable
     data class Character(
         val characterId: String,
         val characterName: String,
@@ -251,6 +261,7 @@ sealed interface AiStreamEvent {
     data class Completed(
         val assistantMessage: AiChatMessage,
         val surfaces: List<GenUiSurfaceRecord> = emptyList(),
+        val finishReason: String? = null,
     ) : AiStreamEvent
     data class Error(val message: String) : AiStreamEvent
 }
