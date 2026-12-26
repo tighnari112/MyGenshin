@@ -1,6 +1,9 @@
 package com.mygenshin.feature.assistant
 
+import com.mygenshin.core.model.AiChatMessage
+import com.mygenshin.core.model.AiContentBlock
 import com.mygenshin.core.model.AiContextChip
+import com.mygenshin.core.model.AiMessageRole
 import com.mygenshin.core.model.AiTeamMemberSuggestion
 import com.mygenshin.core.model.AiToolCallTrace
 import com.mygenshin.core.model.Rarity
@@ -11,6 +14,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AssistantHelperTest {
+    @Test
+    fun regenerateSkipsInternalBlocksAndAcceptsVisibleReplies() {
+        val user = AiChatMessage("q", "session", AiMessageRole.USER, "问题")
+        val steps = listOf(AiContentBlock.Reasoning("分析"), AiContentBlock.ToolCall("trace"))
+        val reply = AiChatMessage("a", "session", AiMessageRole.ASSISTANT, "", blocks = steps)
+        val state = AssistantUiState(messages = listOf(user, reply))
+        assertNull(state.regeneratableReplyId())
+        val visible = reply.copy(id = "visible", blocks = steps + AiContentBlock.Markdown("答案"))
+        assertEquals("visible", state.copy(messages = listOf(user, visible, reply)).regeneratableReplyId())
+    }
+
+    @Test
+    fun regenerateOnlyTargetsLatestAnsweredPrompt() {
+        val user = AiChatMessage("q", "session", AiMessageRole.USER, "问题")
+        val reply = AiChatMessage("a", "session", AiMessageRole.ASSISTANT, "回复")
+        val state = AssistantUiState(messages = listOf(user, reply, reply.copy(id = "retry")))
+        assertEquals("retry", state.regeneratableReplyId())
+        assertNull(state.copy(isStreaming = true).regeneratableReplyId())
+        assertNull(state.copy(isLoadingMessages = true).regeneratableReplyId())
+        assertNull(state.copy(messages = state.messages + user.copy(id = "q2")).regeneratableReplyId())
+        assertNull(state.copy(messages = listOf(user, reply.copy(content = " "))).regeneratableReplyId())
+        assertNull(state.copy(messages = listOf(reply)).regeneratableReplyId())
+    }
+
 
     @Test
     fun `toggleContextChip adds and removes chips without duplicates`() {

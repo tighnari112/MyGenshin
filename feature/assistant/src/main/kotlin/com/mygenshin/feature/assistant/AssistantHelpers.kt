@@ -1,6 +1,8 @@
 package com.mygenshin.feature.assistant
 
+import com.mygenshin.core.model.AiContentBlock
 import com.mygenshin.core.model.AiContextChip
+import com.mygenshin.core.model.AiMessageRole
 import com.mygenshin.core.model.AiTeamMemberSuggestion
 import com.mygenshin.core.model.AiToolCallTrace
 
@@ -95,4 +97,23 @@ fun cleanAssistantMarkdown(text: String): String {
     return lines.joinToString("\n")
         .replace(ExcessiveBlankLines, "\n\n")
         .trim()
+}
+
+// Regeneration always reuses the latest user prompt. Never attach it to an earlier turn.
+internal fun AssistantUiState.regeneratableReplyId(): String? {
+    if (isStreaming || isLoadingMessages) return null
+    val prompt = messages.indexOfLast { it.role == AiMessageRole.USER }
+    if (prompt < 0 || messages[prompt].content.isBlank()) return null
+    return messages.subList(prompt + 1, messages.size).lastOrNull { message ->
+        if (message.role != AiMessageRole.ASSISTANT) return@lastOrNull false
+        if (message.blocks.isEmpty()) return@lastOrNull message.content.isNotBlank()
+        message.blocks.any { block ->
+            when (block) {
+                is AiContentBlock.Markdown -> block.text.isNotBlank()
+                is AiContentBlock.SurfaceRef -> block.surfaceId in surfacesById
+                is AiContentBlock.ArtifactRef -> true
+                else -> false
+            }
+        }
+    }?.id
 }

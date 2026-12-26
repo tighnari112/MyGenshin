@@ -24,6 +24,17 @@ import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+// Preserve positional calls with a sixth-argument callback as well as trailing lambdas.
+@Composable
+fun GsEmptyState(
+    title: String,
+    modifier: Modifier,
+    description: String?,
+    icon: VariableSymbol,
+    actionText: String?,
+    onAction: (() -> Unit)?,
+) = GsEmptyState(title, modifier, description, icon, actionText, compact = false, onAction = onAction)
+
 @Composable
 fun GsEmptyState(
     title: String,
@@ -31,22 +42,23 @@ fun GsEmptyState(
     description: String? = null,
     icon: VariableSymbol = GsIcons.Info,
     actionText: String? = null,
+    compact: Boolean = false,
     onAction: (() -> Unit)? = null,
 ) {
     val spacing = GsTheme.spacing
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = spacing.xl),
+            .padding(vertical = if (compact) spacing.sm else spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
             painter = rememberSymbolPainter(icon, weight = SymbolWeights.Light),
             contentDescription = null,
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.size(48.dp),
+            modifier = Modifier.size(if (compact) 32.dp else 48.dp),
         )
-        Spacer(Modifier.height(spacing.md))
+        Spacer(Modifier.height(if (compact) spacing.sm else spacing.md))
         Text(
             text = title,
             style = MiuixTheme.textStyles.title4,
@@ -63,7 +75,7 @@ fun GsEmptyState(
             )
         }
         if (actionText != null && onAction != null) {
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(if (compact) spacing.md else 20.dp))
             TextButton(
                 text = actionText,
                 onClick = onAction,

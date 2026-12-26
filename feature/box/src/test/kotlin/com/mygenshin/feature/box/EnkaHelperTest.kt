@@ -1,5 +1,6 @@
 package com.mygenshin.feature.box
 
+import com.mygenshin.core.model.DamageCalcInput
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.EnkaArtifact
 import com.mygenshin.core.model.EnkaArtifactStat
@@ -13,6 +14,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EnkaHelperTest {
+    @Test
+    fun repeatedCritPresetStopsAtEffectiveCapAndResetRestoresBothStats() {
+        val deltas = SimDeltas(DamageCalcInput(critRatePct = 98.0), rawBase = 850.0)
+        repeat(30) { deltas.addCrit() }
+        assertEquals(2f, deltas.cr.value, 0f)
+        assertEquals(6.6f, deltas.cd.value, 0f)
+        assertFalse(deltas.canAddCrit)
+        deltas.reset()
+        assertTrue(deltas.canAddCrit)
+        assertEquals(0f, deltas.cr.value, 0f)
+        assertEquals(0f, deltas.cd.value, 0f)
+    }
+
+    @Test
+    fun bothSliderAndPresetWritesRespectStatFloorsAndSliderLimits() {
+        val input = DamageCalcInput(critRatePct = 10.0, critDmgPct = 70.0, em = 15.0, dmgBonusPct = 0.0)
+        val deltas = SimDeltas(input, rawBase = 850.0)
+        deltas.cr.value = -31.1f
+        deltas.cd.value = -62.2f
+        deltas.em.value = -187f
+        deltas.dmg.value = -46.6f
+        deltas.base.value = -100f
+        assertEquals(-10f, deltas.cr.value, 0f)
+        assertEquals(-20f, deltas.cd.value, 0f)
+        assertEquals(-15f, deltas.em.value, 0f)
+        assertEquals(0f, deltas.dmg.value, 0f)
+        assertEquals(-50f, deltas.base.value, 0f)
+        deltas.reset()
+        repeat(50) { deltas.addCrit() }
+        assertEquals(65f, deltas.cd.value, 0f)
+        assertTrue(deltas.cr.value in deltas.cr.range)
+        assertFalse(deltas.canAddCrit)
+    }
+
 
     private fun artifact(
         slot: String,

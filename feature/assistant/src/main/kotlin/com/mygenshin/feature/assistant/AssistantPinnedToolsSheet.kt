@@ -35,6 +35,9 @@ import com.mygenshin.core.model.PinnedGenUiTool
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsTextField
 import com.mygenshin.core.ui.gsBottomSheetSurface
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -48,9 +51,6 @@ import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 internal fun AssistantPinnedToolsSheet(
@@ -71,7 +71,8 @@ internal fun AssistantPinnedToolsSheet(
         genUiActionDispatcher ?: FallbackPinnedToolDispatcher(onOpenCharacterDetail)
     }
 
-    var renamingTool by remember(state.showPinnedToolsSheet) { mutableStateOf<PinnedGenUiTool?>(null) }
+    var pendingDelete by remember(state.showPinnedToolsSheet) { mutableStateOf<PinnedGenUiTool?>(null) }
+    var renamingTool by remember(state.showPinnedToolsSheet, state.activePinnedToolId) { mutableStateOf<PinnedGenUiTool?>(null) }
     var renameDraft by remember(renamingTool?.id) { mutableStateOf(renamingTool?.title.orEmpty()) }
 
     OverlayBottomSheet(
@@ -84,7 +85,6 @@ internal fun AssistantPinnedToolsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = spacing.lg, vertical = spacing.sm)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(spacing.md),
@@ -96,7 +96,7 @@ internal fun AssistantPinnedToolsSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
-                        text = "← 全部工具",
+                        text = "全部工具",
                         onClick = { onAction(AssistantAction.SelectPinnedTool(null)) },
                         colors = ButtonDefaults.textButtonColors(),
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -111,14 +111,7 @@ internal fun AssistantPinnedToolsSheet(
                         colors = ButtonDefaults.textButtonColors(),
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     )
-                    TextButton(
-                        text = "移除",
-                        onClick = {
-                            onAction(AssistantAction.DeletePinnedTool(activeTool.id))
-                        },
-                        colors = ButtonDefaults.textButtonColors(),
-                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                    AssistantDeleteButton(onClick = { pendingDelete = activeTool })
                 }
 
                 if (renamingTool?.id == activeTool.id) {
@@ -148,44 +141,57 @@ internal fun AssistantPinnedToolsSheet(
                     }
                 }
 
-                GenUiSurfaceHost(
-                    surface = activeTool.surface,
-                    wikiIndex = wikiIndex,
-                    actionDispatcher = effectiveDispatcher,
-                    onPersistUserState = { _, userModel, rev, compRev ->
-                        onAction(
-                            AssistantAction.UpdatePinnedToolState(
-                                toolId = activeTool.id,
-                                userDataModel = userModel,
-                                stateRevision = rev,
-                                computedRevision = compRev,
-                            ),
-                        )
-                    },
-                )
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                ) {
+                    GenUiSurfaceHost(
+                        surface = activeTool.surface,
+                        wikiIndex = wikiIndex,
+                        actionDispatcher = effectiveDispatcher,
+                        onPersistUserState = { _, userModel, rev, compRev ->
+                            onAction(
+                                AssistantAction.UpdatePinnedToolState(
+                                    toolId = activeTool.id,
+                                    userDataModel = userModel,
+                                    stateRevision = rev,
+                                    computedRevision = compRev,
+                                ),
+                            )
+                        },
+                    )
+                }
             } else if (state.pinnedTools.isEmpty()) {
                 GsEmptyState(
                     title = "工具箱还是空的",
-                    description = "让 AI 生成伤害计算器、词条收益模拟器或配队卡片后，点击卡片右上角「钉选到工具箱」即可离线永久复用。",
+                    description = "点击卡片上方的「☆ 钉选」，即可保存到工具箱离线使用。",
                     icon = GsIcons.TabBox,
                 )
             } else {
-                Text(
-                    text = "已保存的生成式 UI 工具会独立持久保存滑块与输入状态，点击即可离线即时运行。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colorScheme.onSurfaceVariantSummary,
-                )
-                state.pinnedTools.forEach { tool ->
-                    PinnedToolListRow(
-                        tool = tool,
-                        onOpen = { onAction(AssistantAction.SelectPinnedTool(tool.id)) },
-                        onDelete = { onAction(AssistantAction.DeletePinnedTool(tool.id)) },
-                    )
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md),
+                ) {
+                    state.pinnedTools.forEach { tool ->
+                        PinnedToolListRow(
+                            tool = tool,
+                            onOpen = { onAction(AssistantAction.SelectPinnedTool(tool.id)) },
+                            onDelete = { pendingDelete = tool },
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(spacing.md))
         }
     }
+    AssistantDeleteDialog(
+        kind = "工具",
+        name = pendingDelete?.title,
+        onDismiss = { pendingDelete = null },
+        onConfirm = {
+            pendingDelete?.let { onAction(AssistantAction.DeletePinnedTool(it.id)) }
+            pendingDelete = null
+        },
+    )
 }
 
 @Composable
@@ -196,13 +202,6 @@ private fun PinnedToolListRow(
 ) {
     val colorScheme = MiuixTheme.colorScheme
     val spacing = GsTheme.spacing
-    val tierTag = remember(tool.surface) {
-        buildString {
-            append("L1")
-            if (tool.surface.extensionMeta?.logic != null) append("·L2")
-            if (tool.surface.components.any { it.component == "CanvasView" }) append("·L3")
-        }
-    }
     val dateLabel = remember(tool.updatedAtMillis) {
         SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(tool.updatedAtMillis))
     }
@@ -211,65 +210,55 @@ private fun PinnedToolListRow(
         modifier = Modifier
             .fillMaxWidth()
             .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
-            .clickable(onClick = onOpen)
-            .padding(horizontal = spacing.md, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .squircleBackground(colorScheme.primaryContainer, 12.dp),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.weight(1f).clickable(onClick = onOpen).padding(spacing.md),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                painter = rememberSymbolPainter(GsIcons.TabBox, weight = SymbolWeights.Medium),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = colorScheme.onPrimaryContainer,
-            )
-        }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                text = tool.title,
-                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.SemiBold),
-                color = colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .squircleBackground(colorScheme.primaryContainer, 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "${tool.category} · $tierTag",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colorScheme.primary,
-                    maxLines = 1,
-                )
-                Text(
-                    text = "· 更新于 $dateLabel",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
+                Icon(
+                    painter = rememberSymbolPainter(GsIcons.TabBox, weight = SymbolWeights.Medium),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = colorScheme.onPrimaryContainer,
                 )
             }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = tool.title,
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.SemiBold),
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = tool.category,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colorScheme.primary,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "· 更新于 $dateLabel",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .squircleClip(10.dp)
-                .clickable(onClick = onDelete),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = rememberSymbolPainter(GsIcons.Close, weight = SymbolWeights.Regular),
-                contentDescription = "删除钉选工具",
-                modifier = Modifier.size(16.dp),
-                tint = colorScheme.onSurfaceVariantSummary,
-            )
-        }
+        AssistantDeleteButton(onDelete)
     }
 }
 

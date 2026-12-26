@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -22,7 +26,10 @@ import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.model.AiReasoningEffort
 import com.mygenshin.core.ui.GsChip
+import com.mygenshin.core.ui.GsSegmentedTabs
 import com.mygenshin.core.ui.gsBottomSheetSurface
+import java.util.Locale
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
@@ -30,8 +37,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.util.Locale
-import kotlin.math.roundToInt
 
 private val MaxOutputPresets: List<Pair<String, Int?>> = listOf(
     "自动" to null,
@@ -52,6 +57,7 @@ internal fun AssistantQuickParamsSheet(
     val spacing = GsTheme.spacing
     val active = state.activeConfig
     val options = state.generationOptions
+    var expanded by remember(state.showQuickParamsSheet, active?.id) { mutableStateOf(false) }
 
     OverlayBottomSheet(
         show = state.showQuickParamsSheet,
@@ -84,7 +90,7 @@ internal fun AssistantQuickParamsSheet(
                         onAction(AssistantAction.DismissQuickParamsSheet)
                         onOpenAiSettings()
                     },
-                    minHeight = 32.dp,
+                    minHeight = 40.dp,
                     insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     colors = ButtonDefaults.textButtonColors(),
                 )
@@ -137,7 +143,7 @@ internal fun AssistantQuickParamsSheet(
                         text = if (state.isFetchingModels) "拉取中…" else "拉取模型列表",
                         onClick = { onAction(AssistantAction.FetchQuickModels) },
                         enabled = !state.isFetchingModels,
-                        minHeight = 32.dp,
+                        minHeight = 40.dp,
                         insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         colors = ButtonDefaults.textButtonColors(),
                     )
@@ -152,18 +158,28 @@ internal fun AssistantQuickParamsSheet(
                 }
 
                 if (state.discoveredModels.isNotEmpty()) {
+                    val models = remember(active.model, state.discoveredModels) {
+                        state.discoveredModels.sortedByDescending { it.id == active.model }
+                    }
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        state.discoveredModels.take(24).forEach { model ->
+                        (if (expanded) models else models.take(3)).forEach { model ->
                             GsChip(
                                 label = model.id,
                                 selected = model.id == active.model,
                                 onClick = { onAction(AssistantAction.SelectQuickModel(model)) },
                             )
                         }
+                    }
+                    if (models.size > 3) {
+                        TextButton(
+                            text = if (expanded) "收起" else "展开全部模型（${models.size}）",
+                            modifier = Modifier.heightIn(min = 40.dp),
+                            onClick = { expanded = !expanded },
+                        )
                     }
                 }
             }
@@ -175,26 +191,11 @@ internal fun AssistantQuickParamsSheet(
                     style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
                     color = colorScheme.onSurface,
                 )
-                Text(
-                    text = "不改变模型思考深度：关闭时完整推理但输出精炼结论，开启后展开详细推演",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colorScheme.onSurfaceVariantSummary,
+                GsSegmentedTabs(
+                    tabs = listOf("简洁", "详细"),
+                    selectedIndex = if (options.detailedOutput) 1 else 0,
+                    onSelect = { onAction(AssistantAction.SetDetailedOutput(it == 1)) },
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    GsChip(
-                        label = "简洁结论（默认）",
-                        selected = !options.detailedOutput,
-                        onClick = { onAction(AssistantAction.SetDetailedOutput(false)) },
-                    )
-                    GsChip(
-                        label = "详尽解析",
-                        selected = options.detailedOutput,
-                        onClick = { onAction(AssistantAction.SetDetailedOutput(true)) },
-                    )
-                }
             }
 
             // 4. Reasoning effort

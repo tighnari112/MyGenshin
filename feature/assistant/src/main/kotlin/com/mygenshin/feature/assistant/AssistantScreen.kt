@@ -133,6 +133,7 @@ fun AssistantScreen(
     var visibleMessageLimit by remember(state.currentSessionId) { mutableIntStateOf(30) }
     val showEmptyState = !state.isLoadingMessages && state.messages.isEmpty() && !state.isStreaming
     val errorMessage = state.errorMessage
+    val regenerateId = state.regeneratableReplyId()
     val hostView = LocalView.current
 
     // Keep screen awake while actively streaming to prevent aggressive OEM screen-off socket freezes
@@ -243,7 +244,11 @@ fun AssistantScreen(
                         onPersistSurfaceState = { sid, model, rev, compRev ->
                             onAction(AssistantAction.PersistSurfaceState(sid, model, rev, compRev))
                         },
-                        onRegenerate = { onAction(AssistantAction.Regenerate) },
+                        onRegenerate = if (message.id == regenerateId) {
+                            { onAction(AssistantAction.Regenerate(message.id)) }
+                        } else {
+                            null
+                        },
                         onOpenCharacterDetail = onOpenCharacterDetail,
                     )
                     AiMessageRole.SYSTEM -> Unit
@@ -288,7 +293,7 @@ fun AssistantScreen(
                     onClick = { onAction(AssistantAction.OpenPinnedToolsSheet) },
                 )
                 GsActionIcon(
-                    symbol = GsIcons.Add,
+                    symbol = GsIcons.Messages,
                     contentDescription = "历史会话与新建对话",
                     onClick = { onAction(AssistantAction.OpenHistorySheet) },
                 )
@@ -296,11 +301,6 @@ fun AssistantScreen(
                     symbol = GsIcons.Bookmark,
                     contentDescription = "配队收藏",
                     onClick = { onAction(AssistantAction.OpenSavedTeamsSheet) },
-                )
-                GsActionIcon(
-                    symbol = GsIcons.Settings,
-                    contentDescription = "AI 设置",
-                    onClick = onOpenAiSettings,
                 )
             },
             modifier = Modifier.align(Alignment.TopCenter),

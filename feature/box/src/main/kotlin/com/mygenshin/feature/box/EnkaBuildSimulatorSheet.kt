@@ -32,6 +32,8 @@ import com.mygenshin.core.model.GenshinDamageEngine
 import com.mygenshin.core.model.GenshinReactionKind
 import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.gsBottomSheetSurface
+import java.util.Locale
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
@@ -39,8 +41,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.util.Locale
-import kotlin.math.roundToInt
 
 private val SimReactionChoices = listOf(
     GenshinReactionKind.NONE to "直伤",
@@ -50,10 +50,37 @@ private val SimReactionChoices = listOf(
     GenshinReactionKind.STAR_SWIRL to "星扩散",
 )
 
-/**
- * Interactive single-artifact swap & substat delta simulator powered directly by
- * [GenshinDamageEngine] and [ArtifactBuildEvaluator] — runs 100% locally at 120Hz.
- */
+/** Presets and gestures write through the same bounds, including effective stat caps. */
+internal class SimDelta(val range: ClosedFloatingPointRange<Float>) {
+    private var current by mutableFloatStateOf(0f)
+    var value: Float
+        get() = current
+        set(next) {
+            current = next.coerceIn(range)
+        }
+
+    val atLimit: Boolean get() = value >= range.endInclusive
+}
+
+internal class SimDeltas(input: DamageCalcInput, rawBase: Double) {
+    val cr = SimDelta(maxOf(-35f, -input.critRatePct.toFloat())..minOf(35f, (100 - input.critRatePct).toFloat()))
+    val cd = SimDelta(maxOf(-65f, (50 - input.critDmgPct).toFloat())..65f)
+    val base = SimDelta(maxOf(-50f, ((100 - input.baseStat) * 100 / rawBase.coerceAtLeast(1.0)).toFloat())..60f)
+    val em = SimDelta(maxOf(-200f, -input.em.toFloat())..300f)
+    val dmg = SimDelta(maxOf(-50f, -input.dmgBonusPct.toFloat())..60f)
+    val canAddCrit: Boolean get() = !cr.atLimit && !cd.atLimit
+
+    fun addCrit() {
+        if (!canAddCrit) return
+        cr.value += 3.3f
+        cd.value += 6.6f
+    }
+
+    fun reset() {
+        listOf(cr, cd, base, em, dmg).forEach { it.value = 0f }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EnkaBuildSimulatorSheet(
@@ -81,11 +108,6 @@ internal fun EnkaBuildSimulatorSheet(
         }
     }
 
-    var deltaCrPct by remember(character.avatarId) { mutableFloatStateOf(0f) }
-    var deltaCdPct by remember(character.avatarId) { mutableFloatStateOf(0f) }
-    var deltaBasePct by remember(character.avatarId) { mutableFloatStateOf(0f) }
-    var deltaEm by remember(character.avatarId) { mutableFloatStateOf(0f) }
-    var deltaDmgPct by remember(character.avatarId) { mutableFloatStateOf(0f) }
     var reaction by remember(character.avatarId) {
         mutableStateOf(
             when (archetype) {
@@ -125,11 +147,12 @@ internal fun EnkaBuildSimulatorSheet(
         )
     }
 
-    val simBaseStat = (currentBaseStat + rawBaseForPct * (deltaBasePct / 100.0)).coerceAtLeast(100.0)
-    val simCr = (currentCr + deltaCrPct).coerceIn(0.0, 100.0)
-    val simCd = (currentCd + deltaCdPct).coerceAtLeast(50.0)
-    val simEm = (currentEm + deltaEm).coerceAtLeast(0.0)
-    val simDmgBonus = (currentDmgBonus + deltaDmgPct).coerceAtLeast(0.0)
+    val deltas = remember(character) { SimDeltas(baselineInput, rawBaseForPct) }
+    val simBaseStat = (currentBaseStat + rawBaseForPct * (deltas.base.value / 100.0)).coerceAtLeast(100.0)
+    val simCr = (currentCr + deltas.cr.value).coerceIn(0.0, 100.0)
+    val simCd = (currentCd + deltas.cd.value).coerceAtLeast(50.0)
+    val simEm = (currentEm + deltas.em.value).coerceAtLeast(0.0)
+    val simDmgBonus = (currentDmgBonus + deltas.dmg.value).coerceAtLeast(0.0)
 
     val (baseRes, comparison) = remember(
         baselineInput,
@@ -160,7 +183,6 @@ internal fun EnkaBuildSimulatorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 580.dp)
-                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -184,7 +206,8 @@ internal fun EnkaBuildSimulatorSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "等效 200% 倍率期望对比（${archetype.displayName}）",
+                        text = "${archetype.displayName} · 200% 倍率",
+                        modifier = Modifier.weight(1f),
                         style = MiuixTheme.textStyles.footnote1,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
@@ -225,118 +248,114 @@ internal fun EnkaBuildSimulatorSheet(
                 }
             }
 
-            // Reaction switcher
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                SimReactionChoices.forEach { (kind, label) ->
+                // Reaction switcher
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SimReactionChoices.forEach { (kind, label) ->
+                        GsChip(
+                            label = label,
+                            selected = reaction == kind,
+                            onClick = { reaction = kind },
+                        )
+                    }
+                }
+
+                // One-tap artifact swap presets
+                Text(
+                    text = "一键换装情景",
+                    style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
+                    color = colorScheme.onSurface,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     GsChip(
-                        label = label,
-                        selected = reaction == kind,
-                        onClick = { reaction = kind },
+                        label = "暴伤头→暴击头",
+                        selected = false,
+                        onClick = {
+                            deltas.cr.value = 31.1f
+                            deltas.cd.value = -62.2f
+                        },
+                    )
+                    GsChip(
+                        label = "暴击头→暴伤头",
+                        selected = false,
+                        onClick = {
+                            deltas.cr.value = -31.1f
+                            deltas.cd.value = 62.2f
+                        },
+                    )
+                    GsChip(
+                        label = "${baseLabel}沙→精通沙",
+                        selected = false,
+                        onClick = {
+                            deltas.base.value = -46.6f
+                            deltas.em.value = 187f
+                        },
+                    )
+                    GsChip(
+                        label = "精通沙→${baseLabel}沙",
+                        selected = false,
+                        onClick = {
+                            deltas.base.value = 46.6f
+                            deltas.em.value = -187f
+                        },
+                    )
+                    GsChip(
+                        label = "属伤杯→${baseLabel}杯",
+                        selected = false,
+                        onClick = {
+                            deltas.dmg.value = -46.6f
+                            deltas.base.value = 46.6f
+                        },
+                    )
+                    TextButton(
+                        text = if (deltas.canAddCrit) "+2 词条双暴" else "双暴已达上限",
+                        enabled = deltas.canAddCrit,
+                        onClick = deltas::addCrit,
+                        modifier = Modifier.heightIn(min = 40.dp),
                     )
                 }
-            }
 
-            // One-tap artifact swap presets
-            Text(
-                text = "一键换装情景",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
-                color = colorScheme.onSurface,
-            )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                GsChip(
-                    label = "暴伤头→暴击头",
-                    selected = false,
-                    onClick = {
-                        deltaCrPct = 31.1f
-                        deltaCdPct = -62.2f
-                    },
+                // Fine-grained sliders
+                SimDeltaSlider(
+                    label = "暴击率变化（换装后 ${String.format(Locale.US, "%.1f%%", simCr)}）",
+                    delta = deltas.cr,
+                    valueText = String.format(Locale.US, "%+.1f%%", deltas.cr.value),
                 )
-                GsChip(
-                    label = "暴击头→暴伤头",
-                    selected = false,
-                    onClick = {
-                        deltaCrPct = -31.1f
-                        deltaCdPct = 62.2f
-                    },
+                SimDeltaSlider(
+                    label = "暴击伤害变化（换装后 ${String.format(Locale.US, "%.1f%%", simCd)}）",
+                    delta = deltas.cd,
+                    valueText = String.format(Locale.US, "%+.1f%%", deltas.cd.value),
                 )
-                GsChip(
-                    label = "${baseLabel}沙→精通沙",
-                    selected = false,
-                    onClick = {
-                        deltaBasePct = -46.6f
-                        deltaEm = 187f
-                    },
+                SimDeltaSlider(
+                    label = "${baseLabel}% 变化（换装后 ${simBaseStat.roundToInt()}）",
+                    delta = deltas.base,
+                    valueText = String.format(Locale.US, "%+.1f%%", deltas.base.value),
                 )
-                GsChip(
-                    label = "精通沙→${baseLabel}沙",
-                    selected = false,
-                    onClick = {
-                        deltaBasePct = 46.6f
-                        deltaEm = -187f
-                    },
+                SimDeltaSlider(
+                    label = "元素精通变化（换装后 ${simEm.roundToInt()}）",
+                    delta = deltas.em,
+                    valueText = String.format(Locale.US, "%+.0f", deltas.em.value),
                 )
-                GsChip(
-                    label = "属伤杯→${baseLabel}杯",
-                    selected = false,
-                    onClick = {
-                        deltaDmgPct = -46.6f
-                        deltaBasePct = 46.6f
-                    },
-                )
-                GsChip(
-                    label = "+2 词条双暴",
-                    selected = false,
-                    onClick = {
-                        deltaCrPct += 3.3f
-                        deltaCdPct += 6.6f
-                    },
+                SimDeltaSlider(
+                    label = "增伤区变化（换装后 ${String.format(Locale.US, "%.1f%%", simDmgBonus)}）",
+                    delta = deltas.dmg,
+                    valueText = String.format(Locale.US, "%+.1f%%", deltas.dmg.value),
                 )
             }
-
-            // Fine-grained sliders
-            SimDeltaSlider(
-                label = "暴击率变化（当前 ${String.format(Locale.US, "%.1f%%", simCr)}）",
-                value = deltaCrPct,
-                valueRange = -35f..35f,
-                valueText = String.format(Locale.US, "%+.1f%%", deltaCrPct),
-                onValueChange = { deltaCrPct = it },
-            )
-            SimDeltaSlider(
-                label = "暴击伤害变化（当前 ${String.format(Locale.US, "%.1f%%", simCd)}）",
-                value = deltaCdPct,
-                valueRange = -65f..65f,
-                valueText = String.format(Locale.US, "%+.1f%%", deltaCdPct),
-                onValueChange = { deltaCdPct = it },
-            )
-            SimDeltaSlider(
-                label = "${baseLabel}% 变化（当前 ${simBaseStat.roundToInt()}）",
-                value = deltaBasePct,
-                valueRange = -50f..60f,
-                valueText = String.format(Locale.US, "%+.1f%%", deltaBasePct),
-                onValueChange = { deltaBasePct = it },
-            )
-            SimDeltaSlider(
-                label = "元素精通变化（当前 ${simEm.roundToInt()}）",
-                value = deltaEm,
-                valueRange = -200f..300f,
-                valueText = String.format(Locale.US, "%+.0f", deltaEm),
-                onValueChange = { deltaEm = it },
-            )
-            SimDeltaSlider(
-                label = "增伤区变化（当前 ${String.format(Locale.US, "%.1f%%", simDmgBonus)}）",
-                value = deltaDmgPct,
-                valueRange = -50f..60f,
-                valueText = String.format(Locale.US, "%+.1f%%", deltaDmgPct),
-                onValueChange = { deltaDmgPct = it },
-            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -344,13 +363,7 @@ internal fun EnkaBuildSimulatorSheet(
             ) {
                 TextButton(
                     text = "重置偏移",
-                    onClick = {
-                        deltaCrPct = 0f
-                        deltaCdPct = 0f
-                        deltaBasePct = 0f
-                        deltaEm = 0f
-                        deltaDmgPct = 0f
-                    },
+                    onClick = deltas::reset,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColors(),
                 )
@@ -369,10 +382,8 @@ internal fun EnkaBuildSimulatorSheet(
 @Composable
 private fun SimDeltaSlider(
     label: String,
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
+    delta: SimDelta,
     valueText: String,
-    onValueChange: (Float) -> Unit,
 ) {
     val colorScheme = MiuixTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -383,6 +394,7 @@ private fun SimDeltaSlider(
         ) {
             Text(
                 text = label,
+                modifier = Modifier.weight(1f),
                 style = MiuixTheme.textStyles.footnote1,
                 color = colorScheme.onSurfaceVariantSummary,
             )
@@ -393,9 +405,9 @@ private fun SimDeltaSlider(
             )
         }
         Slider(
-            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-            onValueChange = onValueChange,
-            valueRange = valueRange,
+            value = delta.value,
+            onValueChange = { delta.value = it },
+            valueRange = delta.range,
             modifier = Modifier.fillMaxWidth(),
         )
     }

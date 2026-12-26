@@ -137,7 +137,13 @@ fun Modifier.gsProgressiveTopBarBlur(backdrop: GsBackdrop): Modifier {
         this.then(Api33Blur.progressiveTop(Modifier, layer))
             .background(veilBrush)
     } else {
-        this.background(veilBrush)
+        background(
+            Brush.verticalGradient(
+                0f to surfaceColor,
+                0.92f to surfaceColor.copy(alpha = 0.98f),
+                1f to surfaceColor.copy(alpha = 0f),
+            ),
+        )
     }
 }
 

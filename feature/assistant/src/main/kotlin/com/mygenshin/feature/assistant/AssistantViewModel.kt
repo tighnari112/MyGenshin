@@ -215,7 +215,7 @@ class AssistantViewModel(
 
             AssistantAction.Stop -> stopStreaming()
 
-            AssistantAction.Regenerate -> regenerateLastUserMessage()
+            is AssistantAction.Regenerate -> regenerateLastUserMessage(action.replyId)
 
             is AssistantAction.ToggleContextChip -> _uiState.update { state ->
                 state.copy(
@@ -730,9 +730,9 @@ class AssistantViewModel(
         }
     }
 
-    private fun regenerateLastUserMessage() {
+    private fun regenerateLastUserMessage(replyId: String) {
         val state = _uiState.value
-        if (state.isStreaming) return
+        if (state.regeneratableReplyId() != replyId) return
         val lastUser = state.messages.lastOrNull { it.role == AiMessageRole.USER } ?: return
         val chips = deriveChipsFromLabels(lastUser.contextLabels)
         sendMessage(lastUser.content, chips, reuseExistingUserMessage = true)
