@@ -69,10 +69,34 @@ class AiChatRepositoryImpl(
         aiDao.observeSessions().map { list -> list.map { it.toDomain() } }
 
     override fun observeMessages(sessionId: String): Flow<List<AiChatMessage>> =
-        aiDao.observeMessages(sessionId).map { list -> list.map { it.toDomain() } }
+        aiDao.observeMessages(sessionId)
+            .map { list -> list.map { it.toDomain() } }
+            .flowOn(Dispatchers.Default)
 
-    override fun observeSurfaces(sessionId: String): Flow<List<GenUiSurfaceRecord>> =
-        aiDao.observeSurfaces(sessionId).map { list -> list.map { it.toDomain() } }
+    override fun observeSurfaces(sessionId: String): Flow<List<GenUiSurfaceRecord>> {
+        // Cache decoded surfaces by (surfaceId, updatedAtMillis, stateRevision, computedRevision)
+        // so dragging a slider on one surface does not re-parse every other surface in the session.
+        val decodedCache = LinkedHashMap<String, Pair<String, GenUiSurfaceRecord>>()
+        return aiDao.observeSurfaces(sessionId)
+            .map { list ->
+                val activeIds = HashSet<String>(list.size)
+                val result = list.map { entity ->
+                    activeIds += entity.surfaceId
+                    val stamp = "${entity.updatedAtMillis}:${entity.stateRevision}:${entity.computedRevision}"
+                    val cached = decodedCache[entity.surfaceId]
+                    if (cached != null && cached.first == stamp) {
+                        cached.second
+                    } else {
+                        val decoded = entity.toDomain()
+                        decodedCache[entity.surfaceId] = stamp to decoded
+                        decoded
+                    }
+                }
+                decodedCache.keys.retainAll(activeIds)
+                result
+            }
+            .flowOn(Dispatchers.Default)
+    }
 
     override fun observeSavedTeams(): Flow<List<SavedTeamPlan>> =
         aiDao.observeSavedTeams().map { list -> list.map { it.toDomain() } }

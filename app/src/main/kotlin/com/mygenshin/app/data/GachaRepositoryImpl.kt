@@ -20,19 +20,20 @@ class GachaRepositoryImpl(
     override fun observeRecords(uid: String): Flow<List<GachaRecord>> =
         gachaDao.observeRecords(uid).map { list -> list.map { it.toDomain() } }
 
-    override suspend fun importUigfJson(rawJson: String): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
-            val batches = UigfGachaParser.parseImport(rawJson)
-            if (batches.isEmpty()) {
-                error("未解析到有效的 UIGF v4 / v3 / v2 抽卡记录")
-            }
-            var total = 0
-            for (batch in batches) {
-                gachaDao.upsertRecords(batch.records.map { it.toEntity() })
-                total += batch.records.size
-            }
-            total
+    override suspend fun importUigfJson(rawJson: String): Result<Int> = runCatching {
+        val batches = withContext(Dispatchers.Default) {
+            UigfGachaParser.parseImport(rawJson)
         }
+        if (batches.isEmpty()) {
+            error("未解析到有效的 UIGF v4 / v3 / v2 抽卡记录")
+        }
+        val allEntities = withContext(Dispatchers.Default) {
+            batches.flatMap { batch -> batch.records.map { it.toEntity() } }
+        }
+        withContext(Dispatchers.IO) {
+            gachaDao.upsertRecordsAtomically(allEntities)
+        }
+        allEntities.size
     }
 
     override suspend fun exportUigfV4Json(uid: String): Result<String> = withContext(Dispatchers.IO) {

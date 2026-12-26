@@ -109,17 +109,33 @@ fun WikiScreen(
     onAction: (WikiAction) -> Unit,
     contentPadding: PaddingValues,
 ) {
-    val filteredCharacters = remember(state.characters, state.query, state.filter) {
-        filterCharacters(state.characters, state.query, state.filter)
+    val filteredCharacters = remember(state.selectedTab, state.characters, state.query, state.filter) {
+        if (state.selectedTab == WikiTab.CHARACTER) {
+            filterCharacters(state.characters, state.query, state.filter)
+        } else {
+            emptyList()
+        }
     }
-    val filteredWeapons = remember(state.weapons, state.query, state.filter) {
-        filterWeapons(state.weapons, state.query, state.filter)
+    val filteredWeapons = remember(state.selectedTab, state.weapons, state.query, state.filter) {
+        if (state.selectedTab == WikiTab.WEAPON) {
+            filterWeapons(state.weapons, state.query, state.filter)
+        } else {
+            emptyList()
+        }
     }
-    val filteredArtifacts = remember(state.artifacts, state.query, state.filter) {
-        filterArtifacts(state.artifacts, state.query, state.filter)
+    val filteredArtifacts = remember(state.selectedTab, state.artifacts, state.query, state.filter) {
+        if (state.selectedTab == WikiTab.ARTIFACT) {
+            filterArtifacts(state.artifacts, state.query, state.filter)
+        } else {
+            emptyList()
+        }
     }
-    val filteredMaterials = remember(state.materials, state.query, state.filter) {
-        filterMaterials(state.materials, state.query, state.filter)
+    val filteredMaterials = remember(state.selectedTab, state.materials, state.query, state.filter) {
+        if (state.selectedTab == WikiTab.MATERIAL) {
+            filterMaterials(state.materials, state.query, state.filter)
+        } else {
+            emptyList()
+        }
     }
     val allRawEmpty = state.characters.isEmpty() &&
         state.weapons.isEmpty() &&

@@ -60,8 +60,12 @@ internal fun RichMarkdownContent(
     isStreaming: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val blocks = remember(markdown, isStreaming) {
-        RichMarkdownParser.parse(markdown, isStreaming = isStreaming)
+    val blocks = if (isStreaming) {
+        rememberIncrementalStreamingBlocks(markdown)
+    } else {
+        remember(markdown) {
+            RichMarkdownParser.parse(markdown, isStreaming = false)
+        }
     }
     if (blocks.isEmpty()) return
 
@@ -72,6 +76,84 @@ internal fun RichMarkdownContent(
         blocks.forEach { block ->
             RichBlockView(block = block)
         }
+    }
+}
+
+/**
+ * Caches completed top-level Markdown prefix blocks during streaming and only re-parses
+ * the active trailing chunk, turning O(N^2) streaming parses into O(N).
+ */
+@Composable
+private fun rememberIncrementalStreamingBlocks(markdown: String): List<RichBlock> {
+    val cache = remember { StreamingMarkdownPrefixCache() }
+    return remember(markdown) { cache.parseIncremental(markdown) }
+}
+
+internal class StreamingMarkdownPrefixCache {
+    private var stablePrefix: String = ""
+    private var stableBlocks: List<RichBlock> = emptyList()
+
+    fun parseIncremental(markdown: String): List<RichBlock> {
+        if (markdown.isEmpty()) {
+            stablePrefix = ""
+            stableBlocks = emptyList()
+            return emptyList()
+        }
+        // Reset if stream restarted or text did not append monotonically
+        if (stablePrefix.isNotEmpty() && !markdown.startsWith(stablePrefix)) {
+            stablePrefix = ""
+            stableBlocks = emptyList()
+        }
+        val splitIndex = findSafeCommitBoundary(markdown, startFrom = stablePrefix.length)
+        if (splitIndex > stablePrefix.length) {
+            val newlyCompleted = markdown.substring(stablePrefix.length, splitIndex)
+            stableBlocks = stableBlocks + RichMarkdownParser.parse(newlyCompleted, isStreaming = false)
+            stablePrefix = markdown.substring(0, splitIndex)
+        }
+        val tail = markdown.substring(stablePrefix.length)
+        if (tail.isBlank()) return stableBlocks
+        return stableBlocks + RichMarkdownParser.parse(tail, isStreaming = true)
+    }
+
+    private fun findSafeCommitBoundary(text: String, startFrom: Int): Int {
+        // Scan from the beginning of the uncommitted region while tracking fence/math state.
+        // Because stablePrefix always ends outside any fence/math block, starting at startFrom is exact.
+        var inCodeFence = false
+        var inMathBlock = false
+        var i = startFrom
+        var lastSafe = startFrom
+        while (i < text.length) {
+            val lineEnd = text.indexOf('\n', i).let { if (it < 0) text.length else it }
+            val line = text.substring(i, lineEnd)
+            val trimmed = line.trim()
+            if (!inMathBlock && (trimmed.startsWith("```") || trimmed.startsWith("~~~"))) {
+                inCodeFence = !inCodeFence
+            } else if (!inCodeFence && trimmed.startsWith("$$")) {
+                // Single-line $$...$$ toggles twice; standalone $$ toggles once
+                if (trimmed == "$$" || !trimmed.endsWith("$$") || trimmed.length <= 2) {
+                    inMathBlock = !inMathBlock
+                }
+            } else if (!inCodeFence && !inMathBlock && trimmed.isEmpty() && lineEnd < text.length) {
+                // Blank line outside fences/math/tables is a safe top-level block commit boundary
+                val prevLine = previousNonEmptyLine(text, i)
+                val looksLikeTableOrList = prevLine.startsWith("|") ||
+                    prevLine.startsWith("- ") ||
+                    prevLine.startsWith("* ") ||
+                    prevLine.startsWith(">")
+                if (!looksLikeTableOrList) {
+                    lastSafe = lineEnd + 1
+                }
+            }
+            i = if (lineEnd < text.length) lineEnd + 1 else text.length
+        }
+        return lastSafe
+    }
+
+    private fun previousNonEmptyLine(text: String, beforeIdx: Int): String {
+        var end = (beforeIdx - 1).coerceAtLeast(0)
+        while (end > 0 && (text[end] == '\n' || text[end] == '\r')) end--
+        val start = text.lastIndexOf('\n', end).let { if (it < 0) 0 else it + 1 }
+        return text.substring(start, (end + 1).coerceAtMost(text.length)).trim()
     }
 }
 

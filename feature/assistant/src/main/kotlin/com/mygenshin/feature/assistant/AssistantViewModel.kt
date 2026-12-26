@@ -17,6 +17,7 @@ import com.mygenshin.core.model.WikiRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,7 +39,12 @@ class AssistantViewModel(
     val uiState: StateFlow<AssistantUiState> = _uiState.asStateFlow()
 
     private var streamJob: Job? = null
+    private var streamFlushJob: Job? = null
     private var streamToken: Int = 0
+    private val streamTextBuffer = StringBuilder()
+    private val streamReasoningBuffer = StringBuilder()
+    private var streamBufferDirty = false
+    private var lastStreamFlushMs = 0L
     private val streamingSurfaceLifecycle = SurfaceLifecycleManager()
     private val streamingSurfaceOrder = mutableListOf<String>()
 
@@ -207,13 +213,15 @@ class AssistantViewModel(
             is AssistantAction.DeleteSavedTeam -> deleteSavedTeam(action.id)
 
             is AssistantAction.PersistSurfaceState -> viewModelScope.launch {
-                runCatching {
+                try {
                     aiChatRepository.updateSurfaceUserState(
                         surfaceId = action.surfaceId,
                         userDataModel = action.userDataModel,
                         stateRevision = action.stateRevision,
                         computedRevision = action.computedRevision,
                     )
+                } catch (_: Throwable) {
+                    // Persistence failure is non-fatal; in-memory store retains state.
                 }
             }
 
@@ -260,6 +268,12 @@ class AssistantViewModel(
         }
 
         val token = ++streamToken
+        streamFlushJob?.cancel()
+        streamFlushJob = null
+        streamTextBuffer.setLength(0)
+        streamReasoningBuffer.setLength(0)
+        streamBufferDirty = false
+        lastStreamFlushMs = 0L
         streamingSurfaceLifecycle.releaseAll()
         streamingSurfaceOrder.clear()
         _uiState.update { state ->
@@ -302,6 +316,11 @@ class AssistantViewModel(
                 }
             } finally {
                 if (streamToken == token) {
+                    streamFlushJob?.cancel()
+                    streamFlushJob = null
+                    streamTextBuffer.setLength(0)
+                    streamReasoningBuffer.setLength(0)
+                    streamBufferDirty = false
                     streamingSurfaceLifecycle.releaseAll()
                     streamingSurfaceOrder.clear()
                     _uiState.update { state ->
@@ -335,17 +354,53 @@ class AssistantViewModel(
         return created.id
     }
 
+    private fun scheduleStreamTextFlush(token: Int, immediate: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (immediate || lastStreamFlushMs == 0L || (now - lastStreamFlushMs) >= STREAM_UI_FLUSH_INTERVAL_MS) {
+            flushStreamBuffersNow(token)
+            return
+        }
+        if (streamFlushJob?.isActive == true) return
+        val remaining = (STREAM_UI_FLUSH_INTERVAL_MS - (now - lastStreamFlushMs)).coerceAtLeast(16L)
+        streamFlushJob = viewModelScope.launch {
+            delay(remaining)
+            flushStreamBuffersNow(token)
+        }
+    }
+
+    private fun flushStreamBuffersNow(token: Int) {
+        if (streamToken != token || !streamBufferDirty) return
+        streamBufferDirty = false
+        lastStreamFlushMs = System.currentTimeMillis()
+        val textSnap = streamTextBuffer.toString()
+        val reasoningSnap = streamReasoningBuffer.toString()
+        _uiState.update { state ->
+            state.copy(
+                streamingText = textSnap,
+                streamingReasoning = reasoningSnap,
+            )
+        }
+    }
+
     private fun handleStreamEvent(event: AiStreamEvent) {
+        val activeToken = streamToken
         when (event) {
-            is AiStreamEvent.TextDelta -> _uiState.update { state ->
-                state.copy(streamingText = state.streamingText + event.delta)
+            is AiStreamEvent.TextDelta -> {
+                val isFirst = streamTextBuffer.isEmpty()
+                streamTextBuffer.append(event.delta)
+                streamBufferDirty = true
+                scheduleStreamTextFlush(activeToken, immediate = isFirst)
             }
 
-            is AiStreamEvent.ReasoningDelta -> _uiState.update { state ->
-                state.copy(streamingReasoning = state.streamingReasoning + event.delta)
+            is AiStreamEvent.ReasoningDelta -> {
+                val isFirst = streamReasoningBuffer.isEmpty()
+                streamReasoningBuffer.append(event.delta)
+                streamBufferDirty = true
+                scheduleStreamTextFlush(activeToken, immediate = isFirst)
             }
 
             is AiStreamEvent.UiEnvelope -> {
+                flushStreamBuffersNow(activeToken)
                 val env = event.envelope
                 val alreadyTracked = env.surfaceId in streamingSurfaceOrder
                 if (env !is GenUiEnvelope.DeleteSurface &&
@@ -532,7 +587,11 @@ class AssistantViewModel(
             null
         }
         viewModelScope.launch {
-            runCatching { activeJobToDrain?.join() }
+            try {
+                activeJobToDrain?.join()
+            } catch (_: Throwable) {
+                // Active stream cancellation already completed.
+            }
             runCatching { aiChatRepository.deleteSession(sessionId) }
                 .onSuccess {
                     if (deletingCurrent) {
@@ -591,6 +650,8 @@ class AssistantViewModel(
     }
 
     companion object {
+        private const val STREAM_UI_FLUSH_INTERVAL_MS = 48L
+
         fun factory(
             aiConfigRepository: AiConfigRepository,
             aiChatRepository: AiChatRepository,

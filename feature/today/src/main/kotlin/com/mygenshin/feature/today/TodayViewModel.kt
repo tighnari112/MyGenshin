@@ -193,8 +193,13 @@ class TodayViewModel(
     }
 
     suspend fun submitSignInVerification(validation: GeetestValidation): Result<String> {
+        val requestUid = activeAccountFlow.value?.activeGameUid
+            ?: return Result.failure(IllegalStateException("尚未登录米游社账号"))
         signInUiState.update { it.copy(isSigningIn = true, message = null) }
         val res = playerDataRepository.performSignIn(geetestValidation = validation)
+        if (activeAccountFlow.value?.activeGameUid != requestUid) {
+            return res.map { it.message }
+        }
         return res.fold(
             onSuccess = { outcome ->
                 if (outcome.success) {
@@ -227,10 +232,11 @@ class TodayViewModel(
     }
 
     private fun refreshSignInStatus(force: Boolean) {
-        if (activeAccountFlow.value == null) return
+        val requestUid = activeAccountFlow.value?.activeGameUid ?: return
         viewModelScope.launch {
             playerDataRepository.getSignInStatus(force)
                 .onSuccess { status ->
+                    if (activeAccountFlow.value?.activeGameUid != requestUid) return@onSuccess
                     signInUiState.update {
                         it.copy(
                             status = status,
@@ -242,11 +248,13 @@ class TodayViewModel(
     }
 
     private fun performSignIn() {
-        if (activeAccountFlow.value == null || signInUiState.value.isSigningIn) return
+        val requestUid = activeAccountFlow.value?.activeGameUid ?: return
+        if (signInUiState.value.isSigningIn) return
         viewModelScope.launch {
             signInUiState.update { it.copy(isSigningIn = true, message = null) }
             playerDataRepository.performSignIn()
                 .onSuccess { outcome ->
+                    if (activeAccountFlow.value?.activeGameUid != requestUid) return@onSuccess
                     signInUiState.update {
                         it.copy(
                             status = outcome.status ?: it.status?.copy(
@@ -260,6 +268,7 @@ class TodayViewModel(
                     }
                 }
                 .onFailure { err ->
+                    if (activeAccountFlow.value?.activeGameUid != requestUid) return@onFailure
                     signInUiState.update {
                         it.copy(
                             isSigningIn = false,
@@ -299,11 +308,12 @@ class TodayViewModel(
     }
 
     private fun refreshDailyNote(force: Boolean) {
-        if (activeAccountFlow.value == null) return
+        val requestUid = activeAccountFlow.value?.activeGameUid ?: return
         if (noteUiState.value.isRefreshing) return
         viewModelScope.launch {
             noteUiState.update { it.copy(isRefreshing = true, errorMessage = null) }
             val result = playerDataRepository.refreshDailyNote(force)
+            if (activeAccountFlow.value?.activeGameUid != requestUid) return@launch
             result.onSuccess {
                 noteUiState.update {
                     it.copy(

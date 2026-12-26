@@ -53,7 +53,10 @@ import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.gsBottomSheetSurface
 import com.mygenshin.core.ui.gsDialogSurface
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -77,23 +80,36 @@ fun GachaRoute(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pendingExportUid by remember { mutableStateOf<String?>(null) }
+    var pendingExportUid by rememberSaveable { mutableStateOf<String?>(null) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val raw = runCatching {
-                context.contentResolver.openInputStream(uri)
-                    ?.bufferedReader()
-                    ?.use { it.readText() }
-            }.getOrNull()
-            if (raw.isNullOrBlank()) {
-                viewModel.onAction(GachaAction.ShowMessage("读取文件失败或文件内容为空"))
-            } else {
-                viewModel.onAction(GachaAction.ImportRawJson(raw))
+            val readResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = context.contentResolver.openInputStream(uri)
+                        ?: error("无法打开所选文件")
+                    stream.use { input ->
+                        readBoundedUtf8Text(input, maxBytes = MAX_UIGF_IMPORT_BYTES)
+                    }
+                }
             }
+            readResult.fold(
+                onSuccess = { raw ->
+                    if (raw.isBlank()) {
+                        viewModel.onAction(GachaAction.ShowMessage("读取文件失败或文件内容为空"))
+                    } else {
+                        viewModel.onAction(GachaAction.ImportRawJson(raw))
+                    }
+                },
+                onFailure = { err ->
+                    viewModel.onAction(
+                        GachaAction.ShowMessage("读取失败：${err.message ?: "请检查文件格式与大小"}"),
+                    )
+                },
+            )
         }
     }
 
@@ -104,14 +120,16 @@ fun GachaRoute(
         pendingExportUid = null
         if (uri == null || uid == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val resultMessage = runCatching {
-                val json = gachaRepository.exportUigfV4Json(uid).getOrThrow()
-                val output = context.contentResolver.openOutputStream(uri)
-                    ?: error("无法打开输出流")
-                output.bufferedWriter().use { it.write(json) }
-                "已导出 UIGF v4 JSON（UID $uid）"
-            }.getOrElse { error ->
-                "导出失败：${error.message ?: "未知错误"}"
+            val resultMessage = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = gachaRepository.exportUigfV4Json(uid).getOrThrow()
+                    val output = context.contentResolver.openOutputStream(uri)
+                        ?: error("无法打开输出流")
+                    output.bufferedWriter().use { it.write(json) }
+                    "已导出 UIGF v4 JSON（UID $uid）"
+                }.getOrElse { error ->
+                    "导出失败：${error.message ?: "未知错误"}"
+                }
             }
             viewModel.onAction(GachaAction.ShowMessage(resultMessage))
         }
@@ -138,6 +156,24 @@ fun GachaRoute(
             }
         },
     )
+}
+
+private const val MAX_UIGF_IMPORT_BYTES = 16 * 1024 * 1024
+
+private fun readBoundedUtf8Text(input: java.io.InputStream, maxBytes: Int): String {
+    val buffer = ByteArray(16 * 1024)
+    val out = java.io.ByteArrayOutputStream()
+    var total = 0
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) {
+            error("文件超过上限（最大 ${maxBytes / (1024 * 1024)} MB）")
+        }
+        out.write(buffer, 0, read)
+    }
+    return out.toString(Charsets.UTF_8.name())
 }
 
 @Composable

@@ -8,7 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -21,6 +22,8 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.mygenshin.core.designsystem.theme.GsTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.squircle.squircleClip
 
 @Composable
@@ -29,8 +32,14 @@ fun GsQrCodeImage(
     modifier: Modifier = Modifier,
     size: Dp = 200.dp,
 ) {
-    val bitmap: ImageBitmap? = remember(content) {
-        if (content.isBlank()) null else encodeQrBitmap(content, 512)
+    val bitmap: ImageBitmap? by produceState<ImageBitmap?>(initialValue = null, key1 = content) {
+        value = if (content.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                encodeQrBitmap(content, 512)
+            }
+        }
     }
     Box(
         modifier = modifier
@@ -40,9 +49,10 @@ fun GsQrCodeImage(
             .padding(GsTheme.spacing.sm),
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap != null) {
+        val qrBitmap = bitmap
+        if (qrBitmap != null) {
             Image(
-                bitmap = bitmap,
+                bitmap = qrBitmap,
                 contentDescription = "米游社登录二维码",
                 modifier = Modifier.size(size - GsTheme.spacing.sm * 2),
                 contentScale = ContentScale.Fit,

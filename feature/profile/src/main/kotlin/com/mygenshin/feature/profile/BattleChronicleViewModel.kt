@@ -97,11 +97,12 @@ class BattleChronicleViewModel(
     }
 
     private fun refresh(force: Boolean) {
-        if (activeAccountFlow.value == null) return
+        val requestUid = activeAccountFlow.value?.activeGameUid ?: return
         if (fetchState.value.isRefreshing) return
         viewModelScope.launch {
             fetchState.update { it.copy(isRefreshing = true, errorMessage = null) }
             val result = playerDataRepository.refreshBattleChronicle(force)
+            if (activeAccountFlow.value?.activeGameUid != requestUid) return@launch
             result.onSuccess {
                 fetchState.update {
                     it.copy(

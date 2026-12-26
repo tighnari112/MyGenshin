@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.mygenshin.core.database.entity.EnkaProfileEntity
 import com.mygenshin.core.database.entity.GachaRecordEntity
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +22,14 @@ interface GachaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertRecords(records: List<GachaRecordEntity>)
+
+    @Transaction
+    suspend fun upsertRecordsAtomically(records: List<GachaRecordEntity>) {
+        if (records.isEmpty()) return
+        records.chunked(500).forEach { chunk ->
+            upsertRecords(chunk)
+        }
+    }
 
     @Query("DELETE FROM gacha_records WHERE uid = :uid")
     suspend fun deleteByUid(uid: String)

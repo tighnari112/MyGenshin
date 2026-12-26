@@ -211,32 +211,44 @@ object UigfGachaParser {
         )
     }
 
-    private fun parseRecordArray(uid: String, arr: JsonArray): List<GachaRecord> =
-        arr.mapIndexedNotNull { idx, el ->
-            val obj = el as? JsonObject ?: return@mapIndexedNotNull null
+    private fun parseRecordArray(uid: String, arr: JsonArray): List<GachaRecord> {
+        val fallbackSignatureCounts = HashMap<String, Int>()
+        return arr.mapNotNull { el ->
+            val obj = el as? JsonObject ?: return@mapNotNull null
             val gachaType = obj.str("gacha_type").ifBlank { "301" }
             val uigfType = obj.str("uigf_gacha_type").ifBlank {
                 if (gachaType == "400") "301" else gachaType
             }
             val time = obj.str("time")
             val name = obj.str("name")
-            if (name.isBlank()) return@mapIndexedNotNull null
-            val id = obj.str("id").ifBlank { "${uid}_${time}_$idx" }
-            val rank = obj.str("rank_type").toIntOrNull()
-                ?: (obj["rank_type"] as? JsonPrimitive)?.intOrNull
-                ?: 3
+            if (name.isBlank()) return@mapNotNull null
+            val itemId = obj.str("item_id")
+            val rank = (
+                obj.str("rank_type").toIntOrNull()
+                    ?: (obj["rank_type"] as? JsonPrimitive)?.intOrNull
+                    ?: 3
+                ).coerceIn(3, 5)
+            val id = obj.str("id").ifBlank {
+                // Deterministic content-based fallback ID immune to list reordering across re-imports
+                val baseSig = "$uid|$uigfType|$time|$itemId|$name|$rank"
+                val seq = fallbackSignatureCounts.getOrDefault(baseSig, 0) + 1
+                fallbackSignatureCounts[baseSig] = seq
+                val hash = baseSig.hashCode().toUInt().toString(16)
+                "uigf_${uid}_${hash}_$seq"
+            }
             GachaRecord(
                 id = id,
                 uid = uid,
                 gachaType = gachaType,
                 uigfGachaType = uigfType,
-                itemId = obj.str("item_id"),
+                itemId = itemId,
                 name = name,
                 itemType = obj.str("item_type").ifBlank { "角色" },
-                rankType = rank.coerceIn(3, 5),
+                rankType = rank,
                 time = time,
             )
         }
+    }
 
     private fun JsonObject.str(key: String): String =
         (this[key] as? JsonPrimitive)?.content?.trim().orEmpty()
