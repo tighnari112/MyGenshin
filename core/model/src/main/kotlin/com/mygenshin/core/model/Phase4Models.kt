@@ -165,6 +165,25 @@ enum class ShareCardTemplate(val displayName: String) {
     DETAILED("详表卡片"),
 }
 
+data class ShareCardSubstatItem(
+    val label: String,
+    val value: String,
+    val isHighlighted: Boolean = false,
+)
+
+data class ShareCardArtifactItem(
+    val slotName: String,
+    val setName: String = "",
+    val level: Int = 20,
+    val mainStatName: String,
+    val mainStatValue: String,
+    val icon: String = "",
+    val gradeCode: String = "",
+    val effectiveRolls: Double? = null,
+    val critValue: Double? = null,
+    val subStats: List<ShareCardSubstatItem> = emptyList(),
+)
+
 data class CharacterShareCardData(
     val characterName: String,
     val uid: String,
@@ -180,4 +199,13 @@ data class CharacterShareCardData(
     val artifactSummaries: List<Triple<String, String, String>> = emptyList(), // (slot, mainStat, subStatsLine)
     val totalCritValue: Double? = null,
     val effectiveRollsSummary: String = "",
+    val portraitIcon: String = "",
+    val weaponIcon: String = "",
+    val weaponRarity: Rarity = Rarity.FIVE,
+    val weaponSubStat: String = "",
+    val buildGradeCode: String = "",
+    val buildGradeLabel: String = "",
+    val buildArchetype: String = "",
+    val totalEffectiveRolls: Double? = null,
+    val artifactCards: List<ShareCardArtifactItem> = emptyList(),
 )

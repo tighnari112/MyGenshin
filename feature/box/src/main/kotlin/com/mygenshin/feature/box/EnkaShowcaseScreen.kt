@@ -1,6 +1,7 @@
 package com.mygenshin.feature.box
 
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -1018,31 +1020,40 @@ private fun EnkaExportSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val isDark = GsTheme.isDark
+    val appDark = GsTheme.isDark
     val colorScheme = GsTheme.colorScheme
-    var template by remember { mutableStateOf(ShareCardTemplate.COMPACT) }
+    var template by remember { mutableStateOf(ShareCardTemplate.DETAILED) }
+    var cardDark by remember(appDark) { mutableStateOf(appDark) }
     var hideUid by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var rendering by remember { mutableStateOf(false) }
+    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
     val cardData = remember(uid, character) { buildEnkaShareCardData(uid, character) }
-    val bitmap = if (show) {
-        remember(cardData, template, hideUid, isDark) {
-            CharacterCardExporter.renderCardBitmap(cardData, template, hideUid, isDark)
-        }
-    } else {
-        null
+
+    LaunchedEffect(show, cardData, template, hideUid, cardDark) {
+        if (!show) return@LaunchedEffect
+        rendering = true
+        bitmap = CharacterCardExporter.renderCardBitmapAsync(
+            context = context,
+            data = cardData,
+            template = template,
+            hideUid = hideUid,
+            darkTheme = cardDark,
+        )
+        rendering = false
     }
+
     GsBottomSheet(
         show = show,
-        title = "导出练度卡",
+        title = "导出角色面板卡",
         onDismissRequest = onDismiss,
         scrollableContent = false,
     ) {
-        if (bitmap == null) return@GsBottomSheet
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp)
+                .heightIn(max = 580.dp)
                 .couiVerticalScroll(rememberScrollState()),
         ) {
             GsSegmentedTabs(
@@ -1055,6 +1066,16 @@ private fun EnkaExportSheet(
             )
             Spacer(Modifier.height(10.dp))
             GsSwitchPreference(
+                checked = cardDark,
+                onCheckedChange = {
+                    cardDark = it
+                    feedback = null
+                },
+                title = "深色典藏风格",
+                summary = "关闭后切换为清透浅色卡片",
+            )
+            Spacer(Modifier.height(6.dp))
+            GsSwitchPreference(
                 checked = hideUid,
                 onCheckedChange = {
                     hideUid = it
@@ -1064,15 +1085,42 @@ private fun EnkaExportSheet(
                 summary = "导出图片中隐藏玩家 UID",
             )
             Spacer(Modifier.height(10.dp))
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = "练度卡预览",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 320.dp)
-                    .gsClip(GsTheme.shapes.cardInner),
-                contentScale = ContentScale.Fit,
-            )
+            val previewBitmap = bitmap
+            if (previewBitmap != null) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        bitmap = previewBitmap.asImageBitmap(),
+                        contentDescription = "练度卡预览",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 340.dp)
+                            .gsClip(GsTheme.shapes.cardInner),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GsInfiniteProgressIndicator()
+                        GsText(
+                            text = "正在渲染高清面板卡…",
+                            style = GsTheme.textStyles.footnote1,
+                            color = colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            }
             if (feedback != null) {
                 Spacer(Modifier.height(8.dp))
                 val message = feedback.orEmpty()
@@ -1091,14 +1139,17 @@ private fun EnkaExportSheet(
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     GsTextButton(
                         text = if (saving) "保存中…" else "保存到相册",
+                        enabled = !saving && !rendering && previewBitmap != null,
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
+                            val target = previewBitmap ?: return@GsTextButton
                             if (!saving) {
                                 saving = true
                                 feedback = null
                                 scope.launch {
                                     val result = CharacterCardExporter.saveToGallery(
                                         context = context,
-                                        bitmap = bitmap,
+                                        bitmap = target,
                                         fileNamePrefix = "character_${character.avatarId}",
                                     )
                                     feedback = result.fold(
@@ -1115,12 +1166,15 @@ private fun EnkaExportSheet(
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     GsTextButton(
                         text = "系统分享",
+                        enabled = !rendering && previewBitmap != null,
+                        modifier = Modifier.fillMaxWidth(),
                         onClick = {
+                            val target = previewBitmap ?: return@GsTextButton
                             feedback = null
                             scope.launch {
                                 val result = CharacterCardExporter.createShareIntent(
                                     context = context,
-                                    bitmap = bitmap,
+                                    bitmap = target,
                                     fileNamePrefix = "character_${character.avatarId}",
                                 )
                                 result.fold(
@@ -1139,7 +1193,6 @@ private fun EnkaExportSheet(
                                 )
                             }
                         },
-                        primary = true,
                     )
                 }
             }

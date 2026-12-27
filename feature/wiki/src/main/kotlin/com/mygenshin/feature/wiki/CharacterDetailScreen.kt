@@ -1,6 +1,7 @@
 package com.mygenshin.feature.wiki
 
 import android.content.Intent
+import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +52,11 @@ import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.AccountRepository
+import com.mygenshin.core.model.ArtifactBuildEvaluator
+import com.mygenshin.core.model.ArtifactPieceEvalInput
+import com.mygenshin.core.model.ArtifactSubstatEvalInput
 import com.mygenshin.core.model.BuildPlanCalculator
 import com.mygenshin.core.model.BuildPlanRepository
 import com.mygenshin.core.model.CharacterConstellation
@@ -66,8 +72,11 @@ import com.mygenshin.core.model.OwnedWeapon
 import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.PromoteTier
 import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.model.ShareCardArtifactItem
+import com.mygenshin.core.model.ShareCardSubstatItem
 import com.mygenshin.core.model.ShareCardTemplate
 import com.mygenshin.core.model.StatCurveTable
+import com.mygenshin.core.model.SubstatKind
 import com.mygenshin.core.model.TalentLevelData
 import com.mygenshin.core.model.UpgradeProp
 import com.mygenshin.core.model.WeaponType
@@ -1586,24 +1595,80 @@ private fun buildOwnedShareCardData(
         talents.skill?.let { "E $it" },
         talents.burst?.let { "Q $it" },
     ).joinToString(" / ")
-    val artifactSummaries = owned.artifacts
-        .sortedBy { it.pos }
-        .take(5)
-        .map { artifact ->
-            val slot = buildString {
-                append(ownedArtifactSlotName(artifact))
-                append(" +${artifact.level}")
-            }
-            val main = "${artifact.mainPropName.ifBlank { "主词条" }} ${artifact.mainPropValue}".trim()
-            val subs = artifact.subStats.joinToString(" · ") { sub ->
-                "${sub.propName.ifBlank { "副属性" }} ${sub.value}".trim()
-            }
-            Triple(slot, main, subs)
+    val sortedArtifacts = owned.artifacts.sortedBy { it.pos }.take(5)
+    val evalInputs = sortedArtifacts.map { artifact ->
+        ArtifactPieceEvalInput(
+            slotName = ownedArtifactSlotName(artifact),
+            setName = artifact.setName,
+            mainStatName = artifact.mainPropName,
+            subStats = artifact.subStats.map { sub ->
+                ArtifactSubstatEvalInput(
+                    propId = "",
+                    propName = sub.propName,
+                    valueText = sub.value,
+                )
+            },
+        )
+    }
+    val buildEval = if (evalInputs.isNotEmpty()) {
+        val archetype = ArtifactBuildEvaluator.inferArchetype(
+            characterName = detail.summary.name.ifBlank { owned.name },
+            artifacts = evalInputs,
+        )
+        ArtifactBuildEvaluator.evaluatePieces(evalInputs, archetype)
+    } else {
+        null
+    }
+    val effectiveWeights = buildEval?.archetype?.weights.orEmpty()
+    val artifactSummaries = sortedArtifacts.map { artifact ->
+        val slot = buildString {
+            append(ownedArtifactSlotName(artifact))
+            append(" +${artifact.level}")
         }
+        val main = "${artifact.mainPropName.ifBlank { "主词条" }} ${artifact.mainPropValue}".trim()
+        val subs = artifact.subStats.joinToString(" · ") { sub ->
+            "${sub.propName.ifBlank { "副属性" }} ${sub.value}".trim()
+        }
+        Triple(slot, main, subs)
+    }
+    val artifactCards = sortedArtifacts.mapIndexed { idx, artifact ->
+        val pieceEval = buildEval?.pieces?.getOrNull(idx)
+        ShareCardArtifactItem(
+            slotName = ownedArtifactSlotName(artifact),
+            setName = artifact.setName,
+            level = artifact.level,
+            mainStatName = artifact.mainPropName.ifBlank { "主词条" },
+            mainStatValue = artifact.mainPropValue,
+            icon = artifact.icon,
+            gradeCode = pieceEval?.grade?.code.orEmpty(),
+            effectiveRolls = pieceEval?.effectiveRolls,
+            critValue = ownedArtifactCritValue(artifact).takeIf { it > 0.0 } ?: pieceEval?.critValue,
+            subStats = artifact.subStats.take(4).map { sub ->
+                val kind = SubstatKind.fromPropIdOrName("", sub.propName, sub.value)
+                val highlighted = kind != null && (
+                    kind == SubstatKind.CRIT_RATE ||
+                        kind == SubstatKind.CRIT_DMG ||
+                        (effectiveWeights[kind] ?: 0.0) >= 0.7
+                    )
+                ShareCardSubstatItem(
+                    label = sub.propName.ifBlank { "副属性" },
+                    value = sub.value,
+                    isHighlighted = highlighted,
+                )
+            },
+        )
+    }
     val totalCv = owned.artifacts.sumOf { artifact -> ownedArtifactCritValue(artifact) }
     val weaponDetail = weapon?.let {
         "Lv.${it.level} · 精${it.affixLevel} · " +
             "${it.mainStatLabel.ifBlank { "主属性" }} ${it.mainStatValue.ifBlank { "—" }}"
+    }.orEmpty()
+    val weaponSubStat = weapon?.let {
+        if (it.subStatLabel.isNotBlank() && it.subStatValue.isNotBlank()) {
+            "${it.subStatLabel} ${it.subStatValue}"
+        } else {
+            ""
+        }
     }.orEmpty()
     return CharacterShareCardData(
         characterName = detail.summary.name.ifBlank { owned.name },
@@ -1619,6 +1684,16 @@ private fun buildOwnedShareCardData(
         skillSummary = skillSummary,
         artifactSummaries = artifactSummaries,
         totalCritValue = totalCv.takeIf { it > 0.0 },
+        effectiveRollsSummary = buildEval?.compactSummary.orEmpty(),
+        portraitIcon = detail.summary.icon.ifBlank { owned.icon },
+        weaponIcon = weapon?.icon.orEmpty(),
+        weaponRarity = weapon?.rarity ?: Rarity.FIVE,
+        weaponSubStat = weaponSubStat,
+        buildGradeCode = buildEval?.grade?.code.orEmpty(),
+        buildGradeLabel = buildEval?.grade?.label.orEmpty(),
+        buildArchetype = buildEval?.archetype?.displayName.orEmpty(),
+        totalEffectiveRolls = buildEval?.totalEffectiveRolls,
+        artifactCards = artifactCards,
     )
 }
 
@@ -1632,33 +1707,42 @@ private fun CharacterShareSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val isDark = GsTheme.isDark
+    val appDark = GsTheme.isDark
     val colorScheme = GsTheme.colorScheme
-    var template by remember { mutableStateOf(ShareCardTemplate.COMPACT) }
+    var template by remember { mutableStateOf(ShareCardTemplate.DETAILED) }
+    var cardDark by remember(appDark) { mutableStateOf(appDark) }
     var hideUid by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    var rendering by remember { mutableStateOf(false) }
+    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
     val cardData = remember(owned, detail, curveTable) {
         buildOwnedShareCardData(owned = owned, detail = detail, curveTable = curveTable)
     }
-    val bitmap = if (show) {
-        remember(cardData, template, hideUid, isDark) {
-            CharacterCardExporter.renderCardBitmap(cardData, template, hideUid, isDark)
-        }
-    } else {
-        null
+
+    LaunchedEffect(show, cardData, template, hideUid, cardDark) {
+        if (!show) return@LaunchedEffect
+        rendering = true
+        bitmap = CharacterCardExporter.renderCardBitmapAsync(
+            context = context,
+            data = cardData,
+            template = template,
+            hideUid = hideUid,
+            darkTheme = cardDark,
+        )
+        rendering = false
     }
+
     GsBottomSheet(
         scrollableContent = false,
         show = show,
-        title = "导出练度卡",
+        title = "导出角色面板卡",
         onDismissRequest = onDismiss,
     ) {
-        if (bitmap == null) return@GsBottomSheet
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp)
+                .heightIn(max = 580.dp)
                 .couiVerticalScroll(rememberScrollState()),
         ) {
             GsSegmentedTabs(
@@ -1673,6 +1757,16 @@ private fun CharacterShareSheet(
             )
             Spacer(modifier = Modifier.height(10.dp))
             GsSwitchPreference(
+                checked = cardDark,
+                onCheckedChange = {
+                    cardDark = it
+                    feedback = null
+                },
+                title = "深色典藏风格",
+                summary = "关闭后切换为清透浅色卡片",
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            GsSwitchPreference(
                 checked = hideUid,
                 onCheckedChange = {
                     hideUid = it
@@ -1682,14 +1776,42 @@ private fun CharacterShareSheet(
                 summary = "导出图片中隐藏玩家 UID",
             )
             Spacer(modifier = Modifier.height(10.dp))
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = "练度卡预览",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 320.dp),
-                contentScale = ContentScale.Fit,
-            )
+            val previewBitmap = bitmap
+            if (previewBitmap != null) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        bitmap = previewBitmap.asImageBitmap(),
+                        contentDescription = "练度卡预览",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 340.dp)
+                            .gsClip(GsTheme.shapes.cardInner),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GsInfiniteProgressIndicator()
+                        GsText(
+                            text = "正在渲染高清面板卡…",
+                            style = GsTheme.textStyles.footnote1,
+                            color = colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            }
             if (feedback != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 val message = feedback.orEmpty()
@@ -1709,14 +1831,16 @@ private fun CharacterShareSheet(
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     GsTextButton(
                         text = if (saving) "保存中…" else "保存到相册",
+                        enabled = !saving && !rendering && previewBitmap != null,
                         onClick = {
+                            val target = previewBitmap ?: return@GsTextButton
                             if (!saving) {
                                 saving = true
                                 feedback = null
                                 scope.launch {
                                     val result = CharacterCardExporter.saveToGallery(
                                         context = context,
-                                        bitmap = bitmap,
+                                        bitmap = target,
                                         fileNamePrefix = "character_${owned.id}",
                                     )
                                     feedback = result.fold(
@@ -1735,12 +1859,14 @@ private fun CharacterShareSheet(
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     GsTextButton(
                         text = "系统分享",
+                        enabled = !rendering && previewBitmap != null,
                         onClick = {
+                            val target = previewBitmap ?: return@GsTextButton
                             feedback = null
                             scope.launch {
                                 val result = CharacterCardExporter.createShareIntent(
                                     context = context,
-                                    bitmap = bitmap,
+                                    bitmap = target,
                                     fileNamePrefix = "character_${owned.id}",
                                 )
                                 result.fold(
