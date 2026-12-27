@@ -25,6 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.genui.action.ActionVerificationResult
 import com.mygenshin.core.genui.action.GenUiActionDispatcher
 import com.mygenshin.core.genui.action.GenUiActionValidator
@@ -44,21 +47,14 @@ import com.mygenshin.core.model.GenUiClientAction
 import com.mygenshin.core.model.GenUiSurfaceRecord
 import com.mygenshin.core.model.GenUiValidationSeverity
 import com.mygenshin.core.ptc.GenUiScriptExecutor
-import com.mygenshin.core.ui.GsCard
-import com.mygenshin.core.ui.gsDialogSurface
+import com.mygenshin.core.ui.GsDialog
+import com.mygenshin.core.ui.GsInfiniteProgressIndicator
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
+import java.time.Instant
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.time.Instant
 
 val LocalGenUiScriptExecutor = compositionLocalOf<GenUiScriptExecutor?> { null }
 
@@ -70,7 +66,7 @@ val LocalGenUiScriptExecutor = compositionLocalOf<GenUiScriptExecutor?> { null }
  * - Displays host-recorded provenance & validation/unverified entity badges
  * - Mints [UserInteractionToken] strictly from real Compose UI callbacks
  * - Verifies all 5 checks via [GenUiActionValidator]
- * - Enforces mandatory Miuix [OverlayDialog] confirmation before any `write.*` action executes
+ * - Enforces mandatory COUI [GsDialog] confirmation before any `write.*` action executes
  */
 @Composable
 fun GenUiSurfaceHost(
@@ -243,7 +239,7 @@ fun GenUiSurfaceHost(
         controller.dispatchLocalHandler(fnName, payload)
     }
 
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
 
     Column(
@@ -275,15 +271,15 @@ fun GenUiSurfaceHost(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
-                        .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.5f), GsTheme.shapes.cardInner)
+                        .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+                        .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.5f), GsTheme.shapes.cardInner)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     liveState.validationIssues.take(6).forEach { issue ->
-                        Text(
+                        GsText(
                             text = "[${issue.code}] ${issue.message}",
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = if (issue.severity == GenUiValidationSeverity.ERROR) {
                                 colorScheme.error
                             } else {
@@ -298,22 +294,22 @@ fun GenUiSurfaceHost(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .squircleClip(GsTheme.shapes.cardInner)
-                        .squircleBackground(colorScheme.errorContainer, GsTheme.shapes.cardInner)
-                        .squircleBorder(0.75.dp, colorScheme.error.copy(alpha = 0.45f), GsTheme.shapes.cardInner)
+                        .gsClip(GsTheme.shapes.cardInner)
+                        .gsBackground(colorScheme.errorContainer, GsTheme.shapes.cardInner)
+                        .gsBorder(0.75.dp, colorScheme.error.copy(alpha = 0.45f), GsTheme.shapes.cardInner)
                         .padding(12.dp),
                 ) {
-                    Text(
+                    GsText(
                         text = "交互视图未通过安全与预算校验，已降级保护",
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.body2, FontWeight.Medium),
+                        style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.Medium),
                         color = colorScheme.error,
                     )
                     Spacer(Modifier.height(4.dp))
-                    Text(
+                    GsText(
                         text = liveState.validationIssues
                             .filter { it.severity == GenUiValidationSeverity.ERROR }
                             .joinToString("\n") { "• ${it.message}" },
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = GsTheme.textStyles.footnote1,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
@@ -342,9 +338,9 @@ fun GenUiSurfaceHost(
         }
 
         if (!actionFeedback.isNullOrBlank()) {
-            Text(
+            GsText(
                 text = actionFeedback.orEmpty(),
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
@@ -352,12 +348,11 @@ fun GenUiSurfaceHost(
     }
 
     val confirmReq = pendingConfirm
-    OverlayDialog(
+    GsDialog(
         show = confirmReq != null,
         title = confirmReq?.title.orEmpty(),
         summary = confirmReq?.summary.orEmpty(),
         onDismissRequest = { pendingConfirm = null },
-        surface = gsDialogSurface(),
     ) {
         if (confirmReq != null) {
             Column(
@@ -365,9 +360,9 @@ fun GenUiSurfaceHost(
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 confirmReq.detailLines.forEach { line ->
-                    Text(
+                    GsText(
                         text = "• $line",
-                        style = MiuixTheme.textStyles.body2,
+                        style = GsTheme.textStyles.body2,
                         color = colorScheme.onSurface,
                     )
                 }
@@ -376,14 +371,13 @@ fun GenUiSurfaceHost(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                 ) {
-                    TextButton(
+                    GsTextButton(
                         text = "取消",
                         onClick = { pendingConfirm = null },
                         minHeight = 38.dp,
                         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        colors = ButtonDefaults.textButtonColors(),
                     )
-                    TextButton(
+                    GsTextButton(
                         text = "确认写入",
                         onClick = {
                             val confirmedAction = confirmReq.action
@@ -399,7 +393,7 @@ fun GenUiSurfaceHost(
                         },
                         minHeight = 38.dp,
                         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }
@@ -424,23 +418,23 @@ fun GenUiSurfaceHost(
 
 @Composable
 fun GenUiSurfaceLoadingSkeleton(modifier: Modifier = Modifier) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val shape = GsTheme.shapes.cardInner
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .squircleClip(shape)
-            .squircleBackground(colorScheme.surfaceContainer, shape)
-            .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.35f), shape)
+            .gsClip(shape)
+            .gsBackground(colorScheme.surfaceContainer, shape)
+            .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.35f), shape)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
+        GsText(
             text = "正在生成交互界面…",
-            style = MiuixTheme.textStyles.footnote1,
+            style = GsTheme.textStyles.footnote1,
             color = colorScheme.onSurfaceVariantSummary,
         )
-        InfiniteProgressIndicator(modifier = Modifier.fillMaxWidth(0.55f))
+        GsInfiniteProgressIndicator(modifier = Modifier.fillMaxWidth(0.55f))
     }
 }
 
@@ -453,7 +447,7 @@ private fun GenUiProvenanceHeader(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -465,32 +459,32 @@ private fun GenUiProvenanceHeader(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = "$tierLabel · $provenanceLabel",
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier
-                    .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.chip)
+                    .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.chip)
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             )
             if (unverifiedCount > 0) {
-                Text(
+                GsText(
                     text = "$unverifiedCount 项未核验",
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.error,
                     modifier = Modifier
-                        .squircleBackground(colorScheme.errorContainer, GsTheme.shapes.chip)
+                        .gsBackground(colorScheme.errorContainer, GsTheme.shapes.chip)
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }
         }
         if (issueCount > 0) {
-            Text(
+            GsText(
                 text = if (expanded) "收起校验" else "校验($issueCount)",
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.primary,
                 modifier = Modifier
-                    .squircleClip(GsTheme.shapes.chip)
+                    .gsClip(GsTheme.shapes.chip)
                     .clickable(onClick = onToggle)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )

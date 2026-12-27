@@ -34,20 +34,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.GenUiArtifactSpec
 import com.mygenshin.core.model.GenUiBudgetConfig
-import com.mygenshin.core.ui.gsBottomSheetSurface
-import kotlinx.serialization.json.JsonObject
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.mygenshin.core.ui.GsBottomSheet
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import java.io.ByteArrayInputStream
 import java.util.Locale
+import kotlinx.serialization.json.JsonObject
 
 private fun Color.toCssHex(): String {
     val rgb = toArgb() and 0x00FFFFFF
@@ -134,7 +131,7 @@ fun GenUiArtifactSheet(
     budget: GenUiBudgetConfig = GenUiBudgetConfig.DEFAULT,
     onDismiss: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val isDark = GsTheme.isDark
 
@@ -172,11 +169,10 @@ fun GenUiArtifactSheet(
     }
     var warningsExpanded by remember(artifact?.artifactId) { mutableStateOf(false) }
 
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = artifact != null,
         title = artifact?.title.orEmpty().ifBlank { "交互视图" },
         onDismissRequest = onDismiss,
-        surface = gsBottomSheetSurface(),
     ) {
         val current = artifact
         if (current != null) {
@@ -190,8 +186,8 @@ fun GenUiArtifactSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
-                        .squircleBorder(
+                        .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+                        .gsBorder(
                             width = 0.75.dp,
                             color = colorScheme.outline.copy(alpha = 0.4f),
                             cornerRadius = GsTheme.shapes.cardInner,
@@ -200,17 +196,17 @@ fun GenUiArtifactSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
+                    GsText(
                         text = "离线沙盒 · 零网络访问 · 只读数据快照",
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = GsTheme.textStyles.footnote1,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
 
                 if (current.summary.isNotBlank()) {
-                    Text(
+                    GsText(
                         text = current.summary,
-                        style = MiuixTheme.textStyles.body2,
+                        style = GsTheme.textStyles.body2,
                         color = colorScheme.onSurface,
                     )
                 }
@@ -219,17 +215,17 @@ fun GenUiArtifactSheet(
                 val warnings = validation?.warnings.orEmpty()
                 if (warnings.isNotEmpty()) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
+                        GsText(
                             text = if (warningsExpanded) {
                                 "收起安全提示 (${warnings.size})"
                             } else {
                                 "查看安全提示 (${warnings.size})"
                             },
                             modifier = Modifier
-                                .squircleClip(GsTheme.shapes.chip)
+                                .gsClip(GsTheme.shapes.chip)
                                 .clickable { warningsExpanded = !warningsExpanded }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.primary,
                         )
                         if (warningsExpanded) {
@@ -237,8 +233,8 @@ fun GenUiArtifactSheet(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
-                                    .squircleBorder(
+                                    .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+                                    .gsBorder(
                                         width = 0.75.dp,
                                         color = colorScheme.outline.copy(alpha = 0.4f),
                                         cornerRadius = GsTheme.shapes.cardInner,
@@ -247,9 +243,9 @@ fun GenUiArtifactSheet(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 warnings.forEach { warning ->
-                                    Text(
+                                    GsText(
                                         text = "• $warning",
-                                        style = MiuixTheme.textStyles.footnote2,
+                                        style = GsTheme.textStyles.footnote2,
                                         color = colorScheme.onSurfaceVariantSummary,
                                     )
                                 }
@@ -263,9 +259,9 @@ fun GenUiArtifactSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .squircleClip(GsTheme.shapes.cardInner)
-                            .squircleBackground(colorScheme.errorContainer, GsTheme.shapes.cardInner)
-                            .squircleBorder(
+                            .gsClip(GsTheme.shapes.cardInner)
+                            .gsBackground(colorScheme.errorContainer, GsTheme.shapes.cardInner)
+                            .gsBorder(
                                 width = 1.dp,
                                 color = colorScheme.error.copy(alpha = 0.45f),
                                 cornerRadius = GsTheme.shapes.cardInner,
@@ -273,14 +269,14 @@ fun GenUiArtifactSheet(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(
+                        GsText(
                             text = "交互视图未通过安全与预算校验",
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.body2, FontWeight.Medium),
+                            style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.Medium),
                             color = colorScheme.error,
                         )
-                        Text(
+                        GsText(
                             text = validation?.blockingError ?: "Artifact 校验失败，已阻止加载",
-                            style = MiuixTheme.textStyles.footnote1,
+                            style = GsTheme.textStyles.footnote1,
                             color = colorScheme.onSurfaceVariantSummary,
                         )
                     }
@@ -289,9 +285,9 @@ fun GenUiArtifactSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(440.dp)
-                            .squircleClip(GsTheme.shapes.cardInner)
-                            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
-                            .squircleBorder(
+                            .gsClip(GsTheme.shapes.cardInner)
+                            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+                            .gsBorder(
                                 width = 0.75.dp,
                                 color = colorScheme.outline.copy(alpha = 0.35f),
                                 cornerRadius = GsTheme.shapes.cardInner,
@@ -302,9 +298,9 @@ fun GenUiArtifactSheet(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
+                                GsText(
                                     text = "交互视图离线沙盒（预览）",
-                                    style = MiuixTheme.textStyles.footnote1,
+                                    style = GsTheme.textStyles.footnote1,
                                     color = colorScheme.onSurfaceVariantSummary,
                                 )
                             }
@@ -324,11 +320,11 @@ fun GenUiArtifactSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(
+                    GsTextButton(
                         text = "关闭",
                         onClick = onDismiss,
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }

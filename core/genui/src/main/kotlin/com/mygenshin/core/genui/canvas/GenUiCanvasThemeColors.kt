@@ -9,16 +9,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.model.ElementType
+import kotlin.math.max
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.max
 
 /**
- * Non-composable color/brush resolver captured from the active Miuix + Gs design-system palettes.
+ * Non-composable color/brush resolver captured from the active COUI + Gs design-system palettes.
  * Canvas DrawScope code uses semantic tokens only; no raw color literals live in feature/genui code.
  */
 @Immutable
@@ -98,11 +97,11 @@ class GenUiCanvasPalette internal constructor(
 
 @Composable
 fun rememberCanvasPalette(): GenUiCanvasPalette {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val gsColors = GsTheme.colors
     return remember(colorScheme, gsColors) {
         val tokens = linkedMapOf<String, Color>(
-            // Miuix theme tokens
+            // COUI theme tokens
             "primary" to colorScheme.primary,
             "onprimary" to colorScheme.onPrimary,
             "primarycontainer" to colorScheme.primaryContainer,

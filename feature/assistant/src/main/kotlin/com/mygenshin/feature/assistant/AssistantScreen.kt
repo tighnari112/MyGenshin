@@ -1,7 +1,6 @@
 package com.mygenshin.feature.assistant
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +25,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -35,10 +32,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.scroll.rememberCouiOverscrollEffect
+import com.itos.coui.shape.CouiShape
 import com.mygenshin.core.designsystem.effect.gsBackdropSource
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
-import kotlinx.coroutines.launch
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.genui.action.GenUiActionDispatcher
@@ -60,9 +58,10 @@ import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCollapsingTopBar
 import com.mygenshin.core.ui.GsPreviewSurface
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.gsTopBarCollapsedHeight
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
+import kotlinx.coroutines.launch
 
 @Composable
 fun AssistantRoute(
@@ -143,7 +142,7 @@ fun AssistantScreen(
     onOpenPinnedToolFullScreen: ((String) -> Unit)? = null,
     genUiActionDispatcher: GenUiActionDispatcher? = null,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
@@ -220,8 +219,8 @@ fun AssistantScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .gsBackdropSource(backdrop)
-                .background(colorScheme.surface)
-                .overScrollVertical(),
+                .background(colorScheme.surface),
+            overscrollEffect = rememberCouiOverscrollEffect(),
             contentPadding = PaddingValues(
                 top = topContentPadding + spacing.xs,
                 bottom = bottomListPadding,
@@ -250,10 +249,9 @@ fun AssistantScreen(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        top.yukonga.miuix.kmp.basic.TextButton(
+                        GsTextButton(
                             text = "加载更早的 ${minOf(hiddenEarlierCount, 30)} 条消息（共 $hiddenEarlierCount 条）",
                             onClick = { visibleMessageLimit += 30 },
-                            colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColors(),
                         )
                     }
                 }
@@ -366,13 +364,12 @@ fun AssistantScreen(
             modifier = Modifier.align(Alignment.TopCenter),
         )
         if (showScrollToBottom) {
-            val pillShape = RoundedCornerShape(18.dp)
+            val pillShape = CouiShape(18.dp)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = spacing.pageHorizontal, bottom = bottomListPadding + 4.dp)
-                    .gsFrostedSurface(backdrop, pillShape, withGlassRim = true)
-                    .clip(pillShape)
+                    .gsFrostedSurface(backdrop, shape = pillShape, cornerRadius = 18.dp, withGlassRim = true)
                     .clickable {
                         coroutineScope.launch {
                             val last = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
@@ -382,9 +379,9 @@ fun AssistantScreen(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                top.yukonga.miuix.kmp.basic.Text(
+                GsText(
                     text = "↓ 回到底部",
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = GsTheme.textStyles.footnote1,
                     color = colorScheme.primary,
                     maxLines = 1,
                 )

@@ -2,7 +2,6 @@ package com.mygenshin.feature.assistant
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,25 +25,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.itos.coui.icon.Icon
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.AiContextChip
 import com.mygenshin.core.model.GenshinTextFormatter
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
+import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsNetworkImage
+import com.mygenshin.core.ui.GsText
 import com.mygenshin.core.ui.GsTextField
-import com.mygenshin.core.ui.gsBottomSheetSurface
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -54,7 +49,7 @@ internal fun AssistantContextPickerSheet(
     onDismiss: () -> Unit,
     onAction: (AssistantAction) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     var query by remember(show) { mutableStateOf("") }
 
@@ -81,11 +76,11 @@ internal fun AssistantContextPickerSheet(
             .toList()
     }
 
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = show,
         title = "附加本地上下文",
         onDismissRequest = onDismiss,
-        surface = gsBottomSheetSurface(),
+        scrollableContent = false,
     ) {
         Column(
             modifier = Modifier
@@ -94,9 +89,9 @@ internal fun AssistantContextPickerSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
-            Text(
+            GsText(
                 text = "快捷上下文（随本次提问发送给助手）",
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = colorScheme.onSurfaceVariantSummary,
             )
             FlowRow(
@@ -134,13 +129,13 @@ internal fun AssistantContextPickerSheet(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (filteredCharacters.isEmpty()) {
-                    Text(
+                    GsText(
                         text = if (state.wikiCharacters.isEmpty()) {
                             "请先同步图鉴元数据以选择角色"
                         } else {
                             "未找到匹配的角色"
                         },
-                        style = MiuixTheme.textStyles.body2,
+                        style = GsTheme.textStyles.body2,
                         color = colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(vertical = spacing.md),
                     )
@@ -151,8 +146,8 @@ internal fun AssistantContextPickerSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
-                                .squircleClip(GsTheme.shapes.cardInner)
-                                .squircleBackground(
+                                .gsClip(GsTheme.shapes.cardInner)
+                                .gsBackground(
                                     color = if (isSelected) {
                                         colorScheme.primaryContainer
                                     } else {
@@ -189,16 +184,16 @@ internal fun AssistantContextPickerSheet(
                                 },
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
+                                GsText(
                                     text = ch.name,
-                                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                                     color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
+                                GsText(
                                     text = "${ch.rarity.stars}★ · ${ch.weaponType.displayName}",
-                                    style = MiuixTheme.textStyles.footnote2,
+                                    style = GsTheme.textStyles.footnote2,
                                     color = if (isSelected) {
                                         colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                                     } else {
@@ -209,7 +204,7 @@ internal fun AssistantContextPickerSheet(
                             }
                             if (isSelected) {
                                 Icon(
-                                    painter = rememberSymbolPainter(GsIcons.Check, weight = SymbolWeights.Medium),
+                                    imageVector = GsIcons.Check,
                                     contentDescription = "已选中",
                                     tint = colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(18.dp),

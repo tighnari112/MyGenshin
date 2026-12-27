@@ -14,7 +14,6 @@ import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiWeapon
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -480,7 +479,7 @@ object GenUiShowcasePresets {
                 id = "hint",
                 component = "Text",
                 props = buildJsonObject {
-                    put("text", "提示：点击成员头像跳转本地图鉴；点击收藏会触发 Miuix 确认弹窗后再写入。")
+                    put("text", "提示：点击成员头像跳转本地图鉴；点击收藏会触发 COUI 确认弹窗后再写入。")
                     put("tone", "muted")
                 },
             ),
@@ -1558,7 +1557,7 @@ object GenUiShowcasePresets {
             artifact = GenUiArtifactSpec(
                 artifactId = "demo_artifact",
                 title = "雷国队循环配装模拟器",
-                summary = "自包含离线 HTML/CSS/JS 面板，读取宿主注入的只读数据快照与 Miuix 主题变量。",
+                summary = "自包含离线 HTML/CSS/JS 面板，读取宿主注入的只读数据快照与 COUI 主题变量。",
                 tags = listOf("离线", "隔离", "交互演示"),
                 html = ARTIFACT_DEMO_HTML,
             ),

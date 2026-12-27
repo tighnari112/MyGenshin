@@ -25,32 +25,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.itos.coui.icon.Icon
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.genui.action.GenUiActionDispatcher
 import com.mygenshin.core.genui.renderer.GenUiSurfaceHost
 import com.mygenshin.core.genui.validation.GenUiWikiIndex
 import com.mygenshin.core.model.GenUiSurfaceRecord
 import com.mygenshin.core.model.PinnedGenUiTool
+import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsTextField
-import com.mygenshin.core.ui.gsBottomSheetSurface
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun AssistantPinnedToolsSheet(
@@ -60,7 +55,7 @@ internal fun AssistantPinnedToolsSheet(
     onOpenCharacterDetail: (String) -> Unit,
     onOpenFullScreenTool: ((String) -> Unit)? = null,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val activeTool = remember(state.pinnedTools, state.activePinnedToolId) {
         state.pinnedTools.firstOrNull { it.id == state.activePinnedToolId }
@@ -76,11 +71,11 @@ internal fun AssistantPinnedToolsSheet(
     var renamingTool by remember(state.showPinnedToolsSheet, state.activePinnedToolId) { mutableStateOf<PinnedGenUiTool?>(null) }
     var renameDraft by remember(renamingTool?.id) { mutableStateOf(renamingTool?.title.orEmpty()) }
 
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = state.showPinnedToolsSheet,
         title = activeTool?.title ?: "我的工具箱 (${state.pinnedTools.size})",
         onDismissRequest = { onAction(AssistantAction.DismissPinnedToolsSheet) },
-        surface = gsBottomSheetSurface(),
+        scrollableContent = false,
     ) {
         Column(
             modifier = Modifier
@@ -96,31 +91,29 @@ internal fun AssistantPinnedToolsSheet(
                     horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
+                    GsTextButton(
                         text = "全部工具",
                         onClick = { onAction(AssistantAction.SelectPinnedTool(null)) },
-                        colors = ButtonDefaults.textButtonColors(),
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     )
                     Spacer(Modifier.weight(1f))
                     if (onOpenFullScreenTool != null) {
-                        TextButton(
+                        GsTextButton(
                             text = "全屏",
                             onClick = {
                                 onAction(AssistantAction.DismissPinnedToolsSheet)
                                 onOpenFullScreenTool(activeTool.id)
                             },
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            primary = true,
                             insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
-                    TextButton(
+                    GsTextButton(
                         text = "重命名",
                         onClick = {
                             renamingTool = activeTool
                             renameDraft = activeTool.title
                         },
-                        colors = ButtonDefaults.textButtonColors(),
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     )
                     AssistantDeleteButton(onClick = { pendingDelete = activeTool })
@@ -140,14 +133,14 @@ internal fun AssistantPinnedToolsSheet(
                             useLabelAsPlaceholder = true,
                             singleLine = true,
                         )
-                        TextButton(
+                        GsTextButton(
                             text = "保存",
                             onClick = {
                                 onAction(AssistantAction.RenamePinnedTool(activeTool.id, renameDraft))
                                 renamingTool = null
                             },
                             enabled = renameDraft.isNotBlank(),
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            primary = true,
                             insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         )
                     }
@@ -212,7 +205,7 @@ private fun PinnedToolListRow(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val dateLabel = remember(tool.updatedAtMillis) {
         SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(tool.updatedAtMillis))
@@ -221,8 +214,8 @@ private fun PinnedToolListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner),
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -233,20 +226,20 @@ private fun PinnedToolListRow(
             Box(
                 modifier = Modifier
                     .size(38.dp)
-                    .squircleBackground(colorScheme.primaryContainer, 12.dp),
+                    .gsBackground(colorScheme.primaryContainer, 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = rememberSymbolPainter(GsIcons.TabBox, weight = SymbolWeights.Medium),
+                    imageVector = GsIcons.TabBox,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                     tint = colorScheme.onPrimaryContainer,
                 )
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
+                GsText(
                     text = tool.title,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.SemiBold),
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.SemiBold),
                     color = colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -255,15 +248,15 @@ private fun PinnedToolListRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
+                    GsText(
                         text = tool.category,
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.primary,
                         maxLines = 1,
                     )
-                    Text(
+                    GsText(
                         text = "· 更新于 $dateLabel",
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
                     )

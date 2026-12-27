@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -24,24 +25,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.model.AiModelMetadataCatalog
 import com.mygenshin.core.model.AiReasoningEffort
 import com.mygenshin.core.model.AiTokenMeter
+import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsChip
+import com.mygenshin.core.ui.GsLinearProgressIndicator
 import com.mygenshin.core.ui.GsSegmentedTabs
-import com.mygenshin.core.ui.gsBottomSheetSurface
+import com.mygenshin.core.ui.GsSlider
+import com.mygenshin.core.ui.GsSwitchPreference
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import java.util.Locale
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import androidx.compose.foundation.layout.padding
 
 private val MaxOutputPresets: List<Pair<String, Int?>> = listOf(
     "自动" to null,
@@ -58,17 +55,17 @@ internal fun AssistantQuickParamsSheet(
     onAction: (AssistantAction) -> Unit,
     onOpenAiSettings: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val active = state.activeConfig
     val options = state.generationOptions
     var expanded by remember(state.showQuickParamsSheet, active?.id) { mutableStateOf(false) }
 
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = state.showQuickParamsSheet,
         title = "模型与生成参数",
         onDismissRequest = { onAction(AssistantAction.DismissQuickParamsSheet) },
-        surface = gsBottomSheetSurface(),
+        scrollableContent = false,
     ) {
         Column(
             modifier = Modifier
@@ -90,7 +87,7 @@ internal fun AssistantQuickParamsSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+                        .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -99,18 +96,18 @@ internal fun AssistantQuickParamsSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
+                        GsText(
                             text = "本会话上下文估算",
-                            style = MiuixTheme.textStyles.footnote1,
+                            style = GsTheme.textStyles.footnote1,
                             color = colorScheme.onSurfaceVariantSummary,
                         )
-                        Text(
+                        GsText(
                             text = "~${AiModelMetadataCatalog.formatTokenCount(estimatedSessionTokens)} / ${AiModelMetadataCatalog.formatTokenCount(contextCap)}",
                             style = GsTheme.typography.numberCaption,
                             color = if (ratio > 0.8f) colorScheme.error else colorScheme.primary,
                         )
                     }
-                    LinearProgressIndicator(
+                    GsLinearProgressIndicator(
                         progress = ratio,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -123,12 +120,12 @@ internal fun AssistantQuickParamsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                GsText(
                     text = "AI 服务商",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
+                    style = GsTheme.emphasized(GsTheme.textStyles.subtitle, FontWeight.SemiBold),
                     color = colorScheme.onSurface,
                 )
-                TextButton(
+                GsTextButton(
                     text = "管理配置",
                     onClick = {
                         onAction(AssistantAction.DismissQuickParamsSheet)
@@ -136,14 +133,13 @@ internal fun AssistantQuickParamsSheet(
                     },
                     minHeight = 40.dp,
                     insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.textButtonColors(),
                 )
             }
 
             if (state.allConfigs.isEmpty()) {
-                Text(
+                GsText(
                     text = "尚未添加 AI 服务商，请点击右上角「管理配置」添加。",
-                    style = MiuixTheme.textStyles.body2,
+                    style = GsTheme.textStyles.body2,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
             } else {
@@ -170,33 +166,32 @@ internal fun AssistantQuickParamsSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                        GsText(
                             text = "当前模型",
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
+                            style = GsTheme.emphasized(GsTheme.textStyles.subtitle, FontWeight.SemiBold),
                             color = colorScheme.onSurface,
                         )
-                        Text(
+                        GsText(
                             text = active.model.ifBlank { "未选择" },
-                            style = MiuixTheme.textStyles.footnote1,
+                            style = GsTheme.textStyles.footnote1,
                             color = colorScheme.primary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    TextButton(
+                    GsTextButton(
                         text = if (state.isFetchingModels) "拉取中…" else "拉取模型列表",
                         onClick = { onAction(AssistantAction.FetchQuickModels) },
                         enabled = !state.isFetchingModels,
                         minHeight = 40.dp,
                         insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
 
                 if (state.quickParamsError != null) {
-                    Text(
+                    GsText(
                         text = state.quickParamsError,
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = GsTheme.textStyles.footnote1,
                         color = colorScheme.error,
                     )
                 }
@@ -219,7 +214,7 @@ internal fun AssistantQuickParamsSheet(
                         }
                     }
                     if (models.size > 3) {
-                        TextButton(
+                        GsTextButton(
                             text = if (expanded) "收起" else "展开全部模型（${models.size}）",
                             modifier = Modifier.heightIn(min = 40.dp),
                             onClick = { expanded = !expanded },
@@ -230,9 +225,9 @@ internal fun AssistantQuickParamsSheet(
 
             // 3. Output verbosity mode (decoupled from model reasoning effort)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
+                GsText(
                     text = "回复详略模式",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
+                    style = GsTheme.emphasized(GsTheme.textStyles.subtitle, FontWeight.SemiBold),
                     color = colorScheme.onSurface,
                 )
                 GsSegmentedTabs(
@@ -244,9 +239,9 @@ internal fun AssistantQuickParamsSheet(
 
             // 4. Reasoning effort
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
+                GsText(
                     text = "思考强度（reasoning_effort）",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
+                    style = GsTheme.emphasized(GsTheme.textStyles.subtitle, FontWeight.SemiBold),
                     color = colorScheme.onSurface,
                 )
                 FlowRow(
@@ -272,18 +267,18 @@ internal fun AssistantQuickParamsSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
+                        GsText(
                             text = "采样温度（Temperature）",
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
+                            style = GsTheme.emphasized(GsTheme.textStyles.subtitle, FontWeight.SemiBold),
                             color = colorScheme.onSurface,
                         )
-                        Text(
+                        GsText(
                             text = String.format(Locale.US, "%.2f", active.temperature),
                             style = GsTheme.typography.numberBody,
                             color = colorScheme.primary,
                         )
                     }
-                    Slider(
+                    GsSlider(
                         value = active.temperature.coerceIn(0f, 1.5f),
                         onValueChange = { raw ->
                             val snapped = (raw * 20f).roundToInt() / 20f
@@ -297,9 +292,9 @@ internal fun AssistantQuickParamsSheet(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
+                    GsText(
                         text = "最大输出 Token",
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
+                        style = GsTheme.emphasized(GsTheme.textStyles.subtitle, FontWeight.SemiBold),
                         color = colorScheme.onSurface,
                     )
                     FlowRow(
@@ -317,7 +312,7 @@ internal fun AssistantQuickParamsSheet(
                     }
                 }
 
-                SwitchPreference(
+                GsSwitchPreference(
                     title = "启用本地工具与 PTC 沙盒",
                     summary = "允许模型查询图鉴、Enka 面板并生成交互式 GenUI 卡片",
                     checked = active.enableToolCalling,
@@ -330,17 +325,17 @@ internal fun AssistantQuickParamsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                GsText(
                     text = if (state.selectedContextChips.isEmpty()) {
                         "附加特定角色或本地上下文（输入 @ 也可呼出）"
                     } else {
                         "已附加 ${state.selectedContextChips.size} 项上下文"
                     },
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = GsTheme.textStyles.footnote1,
                     color = colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                GsTextButton(
                     text = "选择上下文",
                     onClick = {
                         onAction(AssistantAction.DismissQuickParamsSheet)
@@ -348,7 +343,6 @@ internal fun AssistantQuickParamsSheet(
                     },
                     minHeight = 40.dp,
                     insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    colors = ButtonDefaults.textButtonColors(),
                 )
             }
 

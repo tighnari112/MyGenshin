@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,10 +35,14 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.icon.Icon
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.MiyousheAccount
@@ -49,28 +54,18 @@ import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
+import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsGeetestVerifySheet
+import com.mygenshin.core.ui.GsInfiniteProgressIndicator
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
-import com.mygenshin.core.ui.gsBottomSheetSurface
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 
 @Composable
 fun BoxRoute(
@@ -206,12 +201,12 @@ fun BoxScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                InfiniteProgressIndicator(Modifier.fillMaxWidth())
+                                GsInfiniteProgressIndicator(Modifier.fillMaxWidth())
                                 Spacer(Modifier.height(12.dp))
-                                Text(
+                                GsText(
                                     text = "正在同步角色面板…",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = GsTheme.textStyles.body2,
+                                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                                     textAlign = TextAlign.Center,
                                 )
                             }
@@ -292,26 +287,26 @@ private fun BoxSyncNoticeCard(
     onStartVerification: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     GsCard {
         if (verificationRequired) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
+                GsText(
                     text = "需要完成米游社安全验证",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(4.dp))
-                Text(
+                GsText(
                     text = message ?: "点击下方按钮在应用内手动完成极验安全验证，通过后将自动同步角色",
-                    style = MiuixTheme.textStyles.body2,
+                    style = GsTheme.textStyles.body2,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
                 if (hasCachedCharacters) {
                     Spacer(Modifier.height(4.dp))
-                    Text(
+                    GsText(
                         text = "已保留上次同步的角色列表",
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
@@ -320,15 +315,14 @@ private fun BoxSyncNoticeCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
+                    GsTextButton(
                         text = "完成安全验证",
                         onClick = onStartVerification,
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
-                    TextButton(
+                    GsTextButton(
                         text = "直接重试",
                         onClick = onRetry,
-                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
             }
@@ -339,24 +333,24 @@ private fun BoxSyncNoticeCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    GsText(
                         text = "同步角色时遇到问题",
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                        style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                         color = colorScheme.onSurface,
                     )
                     Spacer(Modifier.height(2.dp))
-                    Text(
+                    GsText(
                         text = message ?: if (hasCachedCharacters) "已保留上次缓存，请稍后重试" else "请稍后重试",
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = GsTheme.textStyles.footnote1,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
-                TextButton(
+                GsTextButton(
                     text = "重试",
                     onClick = onRetry,
                     minHeight = 36.dp,
                     insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }
@@ -404,38 +398,38 @@ private fun BoxQuickHubRow(
 private fun BoxQuickHubTile(
     title: String,
     subtitle: String,
-    symbol: VariableSymbol,
+    symbol: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val shapes = GsTheme.shapes
     Column(
         modifier = modifier
-            .squircleClip(shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainer, shapes.cardInner)
-            .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), shapes.cardInner)
+            .gsClip(shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainer, shapes.cardInner)
+            .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), shapes.cardInner)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(
-            painter = rememberSymbolPainter(symbol, weight = SymbolWeights.Medium),
+            imageVector = symbol,
             contentDescription = title,
             tint = colorScheme.primary,
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.height(2.dp))
-        Text(
+        GsText(
             text = title,
-            style = GsTheme.emphasized(MiuixTheme.textStyles.body2, FontWeight.SemiBold),
+            style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.SemiBold),
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
+        GsText(
             text = subtitle,
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -480,23 +474,23 @@ private fun BoxSummaryStat(
     value: String,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Column(
         modifier = modifier
-            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .padding(horizontal = 4.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
+        GsText(
             text = value,
             style = GsTheme.typography.numberTitle,
             color = colorScheme.onSurface,
             maxLines = 1,
         )
         Spacer(Modifier.height(2.dp))
-        Text(
+        GsText(
             text = label,
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -580,14 +574,14 @@ private fun BoxCharacterCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val shapes = GsTheme.shapes
     val colors = GsTheme.colors
     Column(
         modifier = modifier
-            .squircleClip(shapes.card)
-            .squircleBackground(colorScheme.surfaceContainer, shapes.card)
-            .squircleBorder(width = 1.dp, color = colorScheme.outline, cornerRadius = shapes.card)
+            .gsClip(shapes.card)
+            .gsBackground(colorScheme.surfaceContainer, shapes.card)
+            .gsBorder(width = 1.dp, color = colorScheme.outline, cornerRadius = shapes.card)
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -604,9 +598,9 @@ private fun BoxCharacterCard(
                     contentDescription = character.name,
                     modifier = Modifier.matchParentSize(),
                     fallback = {
-                        Text(
+                        GsText(
                             text = character.name.take(1),
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
+                            style = GsTheme.emphasized(GsTheme.textStyles.title3, FontWeight.SemiBold),
                             color = colors.onRarity,
                         )
                     },
@@ -614,22 +608,22 @@ private fun BoxCharacterCard(
             },
         )
         Spacer(Modifier.height(6.dp))
-        Text(
+        GsText(
             text = character.name,
-            style = MiuixTheme.textStyles.footnote1,
+            style = GsTheme.textStyles.footnote1,
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
+        GsText(
             text = "Lv.${character.level}",
             style = GsTheme.typography.numberCaption,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
         )
-        Text(
+        GsText(
             text = character.weapon?.name.orEmpty().ifBlank { "—" },
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -643,12 +637,12 @@ private fun BoxFilterSheet(
     state: BoxUiState,
     onAction: (BoxAction) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
-    OverlayBottomSheet(
+    val colorScheme = GsTheme.colorScheme
+    GsBottomSheet(
         show = state.showFilterSheet,
         title = "筛选与排序",
         onDismissRequest = { onAction(BoxAction.DismissFilterSheet) },
-        surface = gsBottomSheetSurface(),
+        scrollableContent = false,
     ) {
         Column(
             modifier = Modifier
@@ -656,9 +650,9 @@ private fun BoxFilterSheet(
                 .heightIn(max = 480.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
-            Text(
+            GsText(
                 text = "元素",
-                style = MiuixTheme.textStyles.subtitle,
+                style = GsTheme.textStyles.subtitle,
                 color = colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(8.dp))
@@ -676,9 +670,9 @@ private fun BoxFilterSheet(
             }
 
             Spacer(Modifier.height(16.dp))
-            Text(
+            GsText(
                 text = "星级",
-                style = MiuixTheme.textStyles.subtitle,
+                style = GsTheme.textStyles.subtitle,
                 color = colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(8.dp))
@@ -696,9 +690,9 @@ private fun BoxFilterSheet(
             }
 
             Spacer(Modifier.height(16.dp))
-            Text(
+            GsText(
                 text = "排序方式",
-                style = MiuixTheme.textStyles.subtitle,
+                style = GsTheme.textStyles.subtitle,
                 color = colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(8.dp))
@@ -724,17 +718,16 @@ private fun BoxFilterSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
+                GsTextButton(
                     text = "重置",
                     onClick = { onAction(BoxAction.ResetFilters) },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColors(),
                 )
-                TextButton(
+                GsTextButton(
                     text = "完成",
                     onClick = { onAction(BoxAction.DismissFilterSheet) },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }

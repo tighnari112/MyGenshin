@@ -24,23 +24,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.model.ArtifactBuildArchetype
 import com.mygenshin.core.model.ArtifactBuildEvaluator
 import com.mygenshin.core.model.DamageCalcInput
 import com.mygenshin.core.model.EnkaCharacter
 import com.mygenshin.core.model.GenshinDamageEngine
 import com.mygenshin.core.model.GenshinReactionKind
+import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsChip
-import com.mygenshin.core.ui.gsBottomSheetSurface
+import com.mygenshin.core.ui.GsSlider
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import java.util.Locale
 import kotlin.math.roundToInt
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val SimReactionChoices = listOf(
     GenshinReactionKind.NONE to "直伤",
@@ -88,7 +85,7 @@ internal fun EnkaBuildSimulatorSheet(
     character: EnkaCharacter,
     onDismiss: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val archetype = remember(character) {
         ArtifactBuildEvaluator.evaluateEnkaCharacter(character).archetype
@@ -173,11 +170,11 @@ internal fun EnkaBuildSimulatorSheet(
         b to list.first()
     }
 
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = show,
         title = "${character.name} · 圣遗物换装模拟",
         onDismissRequest = onDismiss,
-        surface = gsBottomSheetSurface(),
+        scrollableContent = false,
     ) {
         Column(
             modifier = Modifier
@@ -196,7 +193,7 @@ internal fun EnkaBuildSimulatorSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+                    .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -205,13 +202,13 @@ internal fun EnkaBuildSimulatorSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
+                    GsText(
                         text = "${archetype.displayName} · 200% 倍率",
                         modifier = Modifier.weight(1f),
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = GsTheme.textStyles.footnote1,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
-                    Text(
+                    GsText(
                         text = String.format(Locale.US, "%s%.2f%%", deltaPrefix, comparison.deltaPct),
                         style = GsTheme.typography.numberTitle,
                         color = deltaColor,
@@ -222,24 +219,24 @@ internal fun EnkaBuildSimulatorSheet(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                        GsText(
                             text = "当前期望 / 暴击",
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.onSurfaceVariantSummary,
                         )
-                        Text(
+                        GsText(
                             text = "${baseRes.expected.roundToInt()} / ${baseRes.crit.roundToInt()}",
                             style = GsTheme.typography.numberBody,
                             color = colorScheme.onSurface,
                         )
                     }
                     Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                        Text(
+                        GsText(
                             text = "换装后期望 / 暴击",
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.onSurfaceVariantSummary,
                         )
-                        Text(
+                        GsText(
                             text = "${comparison.expected.roundToInt()} / ${comparison.crit.roundToInt()}",
                             style = GsTheme.typography.numberBody,
                             color = deltaColor,
@@ -271,9 +268,9 @@ internal fun EnkaBuildSimulatorSheet(
                 }
 
                 // One-tap artifact swap presets
-                Text(
+                GsText(
                     text = "一键换装情景",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
+                    style = GsTheme.emphasized(GsTheme.textStyles.subtitle, FontWeight.SemiBold),
                     color = colorScheme.onSurface,
                 )
                 FlowRow(
@@ -321,7 +318,7 @@ internal fun EnkaBuildSimulatorSheet(
                             deltas.base.value = 46.6f
                         },
                     )
-                    TextButton(
+                    GsTextButton(
                         text = if (deltas.canAddCrit) "+2 词条双暴" else "双暴已达上限",
                         enabled = deltas.canAddCrit,
                         onClick = deltas::addCrit,
@@ -361,17 +358,16 @@ internal fun EnkaBuildSimulatorSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextButton(
+                GsTextButton(
                     text = "重置偏移",
                     onClick = deltas::reset,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColors(),
                 )
-                TextButton(
+                GsTextButton(
                     text = "完成",
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
             Spacer(Modifier.height(spacing.xs))
@@ -385,26 +381,26 @@ private fun SimDeltaSlider(
     delta: SimDelta,
     valueText: String,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = label,
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = colorScheme.onSurfaceVariantSummary,
             )
-            Text(
+            GsText(
                 text = valueText,
                 style = GsTheme.typography.numberBody,
                 color = colorScheme.primary,
             )
         }
-        Slider(
+        GsSlider(
             value = delta.value,
             onValueChange = { delta.value = it },
             valueRange = delta.range,

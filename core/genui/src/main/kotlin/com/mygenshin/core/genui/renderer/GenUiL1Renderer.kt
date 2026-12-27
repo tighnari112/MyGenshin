@@ -31,7 +31,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.itos.coui.layout.Divider
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.genui.canvas.GenUiCanvasView
 import com.mygenshin.core.genui.protocol.JsonPointer
 import com.mygenshin.core.genui.state.DynamicValueEvaluator
@@ -43,10 +47,16 @@ import com.mygenshin.core.model.GenUiComponentNode
 import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
-import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsElementChip
+import com.mygenshin.core.ui.GsLinearProgressIndicator
 import com.mygenshin.core.ui.GsNetworkImage
+import com.mygenshin.core.ui.GsSegmentedTabs
+import com.mygenshin.core.ui.GsSlider
+import com.mygenshin.core.ui.GsSwitch
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsTextField
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -57,19 +67,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.TabRow
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.roundToInt
 
 internal data class GenUiRenderContext(
     val surface: GenUiLiveSurfaceState,
@@ -104,7 +101,7 @@ internal fun GenUiRenderNode(
         "Tabs" -> RenderTabs(node, scopePrefix, depth, expandedCounter, ctx, modifier)
         "Collapsible" -> RenderCollapsible(node, scopePrefix, depth, expandedCounter, ctx, modifier)
         "List" -> RenderList(node, scopePrefix, depth, expandedCounter, ctx, modifier)
-        "Divider" -> HorizontalDivider(modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
+        "Divider" -> Divider(modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
         "Spacer" -> {
             val dp = (node.props["size"] as? JsonPrimitive)?.intOrNull?.coerceIn(2, 48) ?: 8
             Spacer(modifier = Modifier.height(dp.dp))
@@ -282,14 +279,14 @@ private fun GenUiNestedCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val shape = GsTheme.shapes.cardInner
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .squircleClip(shape)
-            .squircleBackground(colorScheme.surfaceContainer, shape)
-            .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.35f), shape)
+            .gsClip(shape)
+            .gsBackground(colorScheme.surfaceContainer, shape)
+            .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.35f), shape)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
@@ -311,16 +308,16 @@ private fun RenderCard(
     GenUiNestedCard(modifier = modifier) {
         if (title.isNotBlank()) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+                GsText(
                     text = title,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.headline2, FontWeight.SemiBold),
-                    color = MiuixTheme.colorScheme.onSurface,
+                    style = GsTheme.emphasized(GsTheme.textStyles.headline2, FontWeight.SemiBold),
+                    color = GsTheme.colorScheme.onSurface,
                 )
                 if (subtitle.isNotBlank()) {
-                    Text(
+                    GsText(
                         text = subtitle,
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.footnote1,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
             }
@@ -361,10 +358,10 @@ private fun RenderTabs(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        TabRow(
+        GsSegmentedTabs(
             tabs = tabDefs.map { it.first },
-            selectedTabIndex = boundIndex,
-            onTabSelected = { next ->
+            selectedIndex = boundIndex,
+            onSelect = { next ->
                 localIndex = next
                 if (!selectedPath.isNullOrBlank()) {
                     ctx.onUserInput(JsonPointer.resolvePath(selectedPath, scopePrefix), JsonPrimitive(next))
@@ -389,33 +386,33 @@ private fun RenderCollapsible(
     val defaultExpanded = (node.props["expanded"] as? JsonPrimitive)?.booleanOrNull ?: false
     var expanded by remember(node.id) { mutableStateOf(defaultExpanded) }
     val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix)
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
-            .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), GsTheme.shapes.cardInner)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .squircleClip(GsTheme.shapes.chip)
+                .gsClip(GsTheme.shapes.chip)
                 .clickable { expanded = !expanded }
                 .padding(horizontal = 4.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = title,
-                style = GsTheme.emphasized(MiuixTheme.textStyles.body2, FontWeight.Medium),
+                style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
-            Text(
+            GsText(
                 text = if (expanded) "收起" else "展开",
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.primary,
             )
         }
@@ -446,7 +443,7 @@ private fun RenderList(
         children.forEachIndexed { idx, (cid, childScope) ->
             GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
             if (dividers && idx < children.lastIndex) {
-                HorizontalDivider()
+                Divider()
             }
         }
     }
@@ -463,14 +460,14 @@ private fun RenderHeading(
     if (text.isBlank()) return
     val level = (node.props["level"] as? JsonPrimitive)?.intOrNull?.coerceIn(1, 3) ?: 2
     val style = when (level) {
-        1 -> GsTheme.emphasized(MiuixTheme.textStyles.headline1, FontWeight.SemiBold)
-        3 -> GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium)
-        else -> GsTheme.emphasized(MiuixTheme.textStyles.headline2, FontWeight.SemiBold)
+        1 -> GsTheme.emphasized(GsTheme.textStyles.headline1, FontWeight.SemiBold)
+        3 -> GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium)
+        else -> GsTheme.emphasized(GsTheme.textStyles.headline2, FontWeight.SemiBold)
     }
-    Text(
+    GsText(
         text = text,
         style = style,
-        color = MiuixTheme.colorScheme.onSurface,
+        color = GsTheme.colorScheme.onSurface,
         modifier = modifier.fillMaxWidth(),
     )
 }
@@ -486,16 +483,16 @@ private fun RenderText(
     if (text.isBlank()) return
     val tone = (node.props["tone"] as? JsonPrimitive)?.contentOrNull.orEmpty()
     val tabular = (node.props["tabular"] as? JsonPrimitive)?.booleanOrNull ?: false
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val color = when (tone) {
         "muted" -> colorScheme.onSurfaceVariantSummary
         "primary" -> colorScheme.primary
         "error" -> colorScheme.error
         else -> colorScheme.onSurface
     }
-    val baseStyle = MiuixTheme.textStyles.body2
+    val baseStyle = GsTheme.textStyles.body2
     val style = if (tabular) baseStyle.copy(fontFeatureSettings = "tnum") else baseStyle
-    Text(
+    GsText(
         text = text,
         style = style,
         color = color,
@@ -513,7 +510,7 @@ private fun RenderMetricGrid(
     val columns = (node.props["columns"] as? JsonPrimitive)?.intOrNull?.coerceIn(2, 4) ?: 3
     val resolvedItems = DynamicValueEvaluator.resolveElement(node.props["items"], ctx.surface.dataModel, scopePrefix) as? JsonArray
         ?: return
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -537,20 +534,20 @@ private fun RenderMetricGrid(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+                            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
+                        GsText(
                             text = label,
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.onSurfaceVariantSummary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
+                        GsText(
                             text = if (unit.isNotBlank()) "$value$unit" else value,
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.headline2, FontWeight.SemiBold)
+                            style = GsTheme.emphasized(GsTheme.textStyles.headline2, FontWeight.SemiBold)
                                 .copy(fontFeatureSettings = "tnum"),
                             color = valColor,
                             maxLines = 1,
@@ -587,19 +584,19 @@ private fun RenderProgressBar(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
+                GsText(
                     text = label,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    style = GsTheme.textStyles.footnote1,
+                    color = GsTheme.colorScheme.onSurface,
                 )
-                Text(
+                GsText(
                     text = trailing,
-                    style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
         }
-        LinearProgressIndicator(progress = value, modifier = Modifier.fillMaxWidth())
+        GsLinearProgressIndicator(progress = value, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -619,18 +616,18 @@ private fun RenderBadge(
         return
     }
     val tone = (node.props["tone"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val (bg, fg) = when (tone) {
         "primary" -> colorScheme.primaryContainer to colorScheme.onPrimaryContainer
         "error" -> colorScheme.errorContainer to colorScheme.onErrorContainer
         else -> colorScheme.surfaceContainerHigh to colorScheme.onSurface
     }
-    Text(
+    GsText(
         text = label,
-        style = MiuixTheme.textStyles.footnote2,
+        style = GsTheme.textStyles.footnote2,
         color = fg,
         modifier = modifier
-            .squircleBackground(bg, GsTheme.shapes.chip)
+            .gsBackground(bg, GsTheme.shapes.chip)
             .padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
@@ -645,7 +642,7 @@ private fun RenderChipGroup(
 ) {
     val items = DynamicValueEvaluator.resolveElement(node.props["items"], ctx.surface.dataModel, scopePrefix) as? JsonArray
         ?: return
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -654,12 +651,12 @@ private fun RenderChipGroup(
         items.forEach { el ->
             val label = DynamicValueEvaluator.resolveString(el, ctx.surface.dataModel, scopePrefix)
             if (label.isNotBlank()) {
-                Text(
+                GsText(
                     text = label,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier
-                        .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.chip)
+                        .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.chip)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
@@ -677,7 +674,7 @@ private fun RenderCallout(
     val title = DynamicValueEvaluator.resolveString(node.props["title"], ctx.surface.dataModel, scopePrefix)
     val text = DynamicValueEvaluator.resolveString(node.props["text"], ctx.surface.dataModel, scopePrefix)
     val tone = (node.props["tone"] as? JsonPrimitive)?.contentOrNull.orEmpty()
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val (bg, fg) = when (tone) {
         "error" -> colorScheme.errorContainer to colorScheme.onErrorContainer
         "warning" -> colorScheme.tertiaryContainer to colorScheme.onTertiaryContainer
@@ -686,21 +683,21 @@ private fun RenderCallout(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .squircleBackground(bg, GsTheme.shapes.cardInner)
+            .gsBackground(bg, GsTheme.shapes.cardInner)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (title.isNotBlank()) {
-            Text(
+            GsText(
                 text = title,
-                style = GsTheme.emphasized(MiuixTheme.textStyles.body2, FontWeight.SemiBold),
+                style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.SemiBold),
                 color = fg,
             )
         }
         if (text.isNotBlank()) {
-            Text(
+            GsText(
                 text = text,
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = fg,
             )
         }
@@ -725,15 +722,15 @@ private fun RenderDataTable(
         }
         .orEmpty()
     if (headers.isEmpty() && rows.isEmpty()) return
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val colCount = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0).coerceAtLeast(1)
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
-            .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), GsTheme.shapes.cardInner),
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), GsTheme.shapes.cardInner),
     ) {
         val innerMaxWidthDp = (maxWidth.value - 16f).coerceAtLeast(160f)
         val colGapDp = 10f
@@ -772,9 +769,9 @@ private fun RenderDataTable(
             if (headers.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(colGapDp.dp)) {
                     for (c in 0 until colCount) {
-                        Text(
+                        GsText(
                             text = headers.getOrNull(c).orEmpty(),
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold),
+                            style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold),
                             color = colorScheme.onSurface,
                             modifier = Modifier.width(colWidths[c]),
                             maxLines = 2,
@@ -782,14 +779,14 @@ private fun RenderDataTable(
                         )
                     }
                 }
-                HorizontalDivider()
+                Divider()
             }
             rows.forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(colGapDp.dp)) {
                     for (c in 0 until colCount) {
-                        Text(
+                        GsText(
                             text = row.getOrNull(c).orEmpty(),
-                            style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                            style = GsTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
                             color = colorScheme.onSurfaceVariantSummary,
                             modifier = Modifier.width(colWidths[c]),
                             maxLines = 3,
@@ -821,13 +818,13 @@ private fun RenderImage(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(heightDp.dp)
-                .squircleClip(GsTheme.shapes.cardInner),
+                .gsClip(GsTheme.shapes.cardInner),
         )
         if (caption.isNotBlank()) {
-            Text(
+            GsText(
                 text = caption,
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = GsTheme.textStyles.footnote2,
+                color = GsTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
     }
@@ -866,7 +863,7 @@ private fun RenderButton(
     val completedKey = "$eventName:${(resolvedContext["title"] as? JsonPrimitive)?.contentOrNull.orEmpty()}"
     val isCompleted = eventName.isNotBlank() && completedKey in ctx.completedActionKeys
 
-    TextButton(
+    GsTextButton(
         text = if (isCompleted) "已完成" else label,
         enabled = !isCompleted && (eventName.isNotBlank() || fnCallName.isNotBlank()),
         onClick = {
@@ -877,11 +874,7 @@ private fun RenderButton(
         },
         minHeight = 38.dp,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        colors = if (variant == "primary") {
-            ButtonDefaults.textButtonColorsPrimary()
-        } else {
-            ButtonDefaults.textButtonColors()
-        },
+        primary = variant == "primary",
         modifier = modifier,
     )
 }
@@ -914,22 +907,22 @@ private fun RenderSlider(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = label,
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurface,
+                style = GsTheme.textStyles.footnote1,
+                color = GsTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
+            GsText(
                 text = "${if (step >= 1f || step == 0f && currentVal % 1f == 0f) currentVal.roundToInt().toString() else "%.1f".format(currentVal)}$unit",
-                style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
-                color = MiuixTheme.colorScheme.primary,
+                style = GsTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                color = GsTheme.colorScheme.primary,
                 maxLines = 1,
             )
         }
-        Slider(
+        GsSlider(
             value = currentVal,
             onValueChange = { raw ->
                 val snapped = if (step > 0f) {
@@ -964,16 +957,16 @@ private fun RenderSwitch(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = label, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurface)
+            GsText(text = label, style = GsTheme.textStyles.body2, color = GsTheme.colorScheme.onSurface)
             if (summary.isNotBlank()) {
-                Text(
+                GsText(
                     text = summary,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.footnote2,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
         }
-        Switch(
+        GsSwitch(
             checked = checked,
             onCheckedChange = { ctx.onUserInput(resolvedPath, JsonPrimitive(it)) },
         )
@@ -987,7 +980,7 @@ private fun RenderCheckBox(
     ctx: GenUiRenderContext,
     modifier: Modifier,
 ) {
-    // Uses Miuix Switch-backed toggle row for consistent HyperOS tactile styling
+    // Uses COUI Switch-backed toggle row for consistent ColorOS tactile styling
     RenderSwitch(node, scopePrefix, ctx, modifier)
 }
 
@@ -1045,11 +1038,11 @@ private fun RenderChoicePicker(
     if (options.isEmpty()) return
 
     val selected = (JsonPointer.get(ctx.surface.dataModel, resolvedPath) as? JsonPrimitive)?.contentOrNull.orEmpty()
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (label.isNotBlank()) {
-            Text(text = label, style = MiuixTheme.textStyles.footnote1, color = colorScheme.onSurfaceVariantSummary)
+            GsText(text = label, style = GsTheme.textStyles.footnote1, color = colorScheme.onSurfaceVariantSummary)
         }
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -1058,13 +1051,13 @@ private fun RenderChoicePicker(
         ) {
             options.forEach { (value, optLabel) ->
                 val active = value == selected
-                Text(
+                GsText(
                     text = optLabel,
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = GsTheme.textStyles.footnote1,
                     color = if (active) colorScheme.onPrimary else colorScheme.onSurface,
                     modifier = Modifier
-                        .squircleClip(GsTheme.shapes.chip)
-                        .squircleBackground(
+                        .gsClip(GsTheme.shapes.chip)
+                        .gsBackground(
                             if (active) colorScheme.primary else colorScheme.surfaceContainerHigh,
                             GsTheme.shapes.chip,
                         )
@@ -1100,11 +1093,11 @@ private fun RenderStepper(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
+        GsText(
             text = label,
             modifier = Modifier.weight(1f),
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurface,
+            style = GsTheme.textStyles.body2,
+            color = GsTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1112,27 +1105,25 @@ private fun RenderStepper(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
+            GsTextButton(
                 text = "−",
                 enabled = current > minVal,
                 onClick = { ctx.onUserInput(resolvedPath, JsonPrimitive((current - step).coerceAtLeast(minVal))) },
                 minHeight = 32.dp,
                 insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                colors = ButtonDefaults.textButtonColors(),
             )
-            Text(
+            GsText(
                 text = "$current$unit",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.body2, FontWeight.SemiBold)
+                style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.SemiBold)
                     .copy(fontFeatureSettings = "tnum"),
-                color = MiuixTheme.colorScheme.onSurface,
+                color = GsTheme.colorScheme.onSurface,
             )
-            TextButton(
+            GsTextButton(
                 text = "+",
                 enabled = current < maxVal,
                 onClick = { ctx.onUserInput(resolvedPath, JsonPrimitive((current + step).coerceAtMost(maxVal))) },
                 minHeight = 32.dp,
                 insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                colors = ButtonDefaults.textButtonColors(),
             )
         }
     }
@@ -1154,13 +1145,13 @@ private fun RenderGsCharacterBadge(
     val subtitle = DynamicValueEvaluator.resolveString(node.props["subtitle"], ctx.surface.dataModel, scopePrefix)
     val level = DynamicValueEvaluator.resolveDouble(node.props["level"], ctx.surface.dataModel, scopePrefix)?.roundToInt()
     val constellation = DynamicValueEvaluator.resolveDouble(node.props["constellation"], ctx.surface.dataModel, scopePrefix)?.roundToInt()
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .let { base ->
                 if (matched != null) {
                     base.clickable {
@@ -1208,15 +1199,15 @@ private fun RenderGsCharacterBadge(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                GsText(
                     text = displayName,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.body2, FontWeight.SemiBold),
+                    style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.SemiBold),
                     color = colorScheme.onSurface,
                 )
                 if (matched == null) {
-                    Text(
+                    GsText(
                         text = "未核验",
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.error,
                     )
                 }
@@ -1227,9 +1218,9 @@ private fun RenderGsCharacterBadge(
                 if (subtitle.isNotBlank()) add(subtitle)
             }
             if (metaParts.isNotEmpty()) {
-                Text(
+                GsText(
                     text = metaParts.joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                    style = GsTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
                     color = colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1254,13 +1245,13 @@ private fun RenderGsCharacterCard(
     GenUiNestedCard(modifier = modifier) {
         RenderGsCharacterBadge(node, scopePrefix, ctx, Modifier)
         if (weaponName.isNotBlank() || artifactSet.isNotBlank()) {
-            Text(
+            GsText(
                 text = listOfNotNull(
                     weaponName.takeIf { it.isNotBlank() }?.let { "武器：$it" },
                     artifactSet.takeIf { it.isNotBlank() }?.let { "圣遗物：$it" },
                 ).joinToString("  ·  "),
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = GsTheme.textStyles.footnote1,
+                color = GsTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
         if (metrics != null && metrics.isNotEmpty()) {
@@ -1290,13 +1281,13 @@ private fun RenderGsWeaponBadge(
     val displayName = matched?.name ?: rawName.ifBlank { rawId }
     val level = DynamicValueEvaluator.resolveDouble(node.props["level"], ctx.surface.dataModel, scopePrefix)?.roundToInt()
     val ref = DynamicValueEvaluator.resolveDouble(node.props["refinement"], ctx.surface.dataModel, scopePrefix)?.roundToInt()
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .let { base ->
                 if (matched != null) {
                     base.clickable {
@@ -1321,26 +1312,26 @@ private fun RenderGsWeaponBadge(
             GsNetworkImage(
                 icon = matched.icon,
                 contentDescription = displayName,
-                modifier = Modifier.size(38.dp).squircleClip(GsTheme.shapes.avatarSmall),
+                modifier = Modifier.size(38.dp).gsClip(GsTheme.shapes.avatarSmall),
             )
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            GsText(
                 text = displayName,
-                style = GsTheme.emphasized(MiuixTheme.textStyles.body2, FontWeight.Medium),
+                style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             val meta = listOfNotNull(level?.let { "Lv.$it" }, ref?.let { "精炼 $it" }).joinToString(" · ")
             if (meta.isNotBlank()) {
-                Text(
+                GsText(
                     text = meta,
-                    style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                    style = GsTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
                     color = colorScheme.onSurfaceVariantSummary,
                 )
             }
         }
         if (matched == null) {
-            Text(text = "未核验", style = MiuixTheme.textStyles.footnote2, color = colorScheme.error)
+            GsText(text = "未核验", style = GsTheme.textStyles.footnote2, color = colorScheme.error)
         }
     }
 }
@@ -1355,7 +1346,7 @@ private fun RenderGsArtifactStrip(
     val items = DynamicValueEvaluator.resolveElement(node.props["items"], ctx.surface.dataModel, scopePrefix) as? JsonArray
         ?: return
     val totalCv = DynamicValueEvaluator.resolveDouble(node.props["totalCv"], ctx.surface.dataModel, scopePrefix)
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (totalCv != null) {
@@ -1363,14 +1354,14 @@ private fun RenderGsArtifactStrip(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
+                GsText(
                     text = "圣遗物词条体检",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold),
+                    style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold),
                     color = colorScheme.onSurface,
                 )
-                Text(
+                GsText(
                     text = "总双暴分 %.1f CV".format(totalCv),
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold)
+                    style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold)
                         .copy(fontFeatureSettings = "tnum"),
                     color = colorScheme.primary,
                 )
@@ -1389,7 +1380,7 @@ private fun RenderGsArtifactStrip(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+                    .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -1397,30 +1388,30 @@ private fun RenderGsArtifactStrip(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
+                    GsText(
                         text = listOf(slot, setName).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                        style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
                         color = colorScheme.onSurface,
                     )
                     if (cv != null) {
-                        Text(
+                        GsText(
                             text = "%.1f CV".format(cv),
-                            style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                            style = GsTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
                             color = colorScheme.primary,
                         )
                     }
                 }
                 if (mainStat.isNotBlank()) {
-                    Text(
+                    GsText(
                         text = "主词条：$mainStat",
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
                 if (subs.isNotEmpty()) {
-                    Text(
+                    GsText(
                         text = subs.joinToString("  ·  "),
-                        style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+                        style = GsTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
@@ -1444,20 +1435,20 @@ private fun RenderGsTeamRoster(
     val membersArr = DynamicValueEvaluator.resolveElement(node.props["members"], ctx.surface.dataModel, scopePrefix) as? JsonArray
         ?: return
     val tagsArr = DynamicValueEvaluator.resolveElement(node.props["tags"], ctx.surface.dataModel, scopePrefix) as? JsonArray
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title.isNotBlank()) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+                GsText(
                     text = title,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.headline2, FontWeight.SemiBold),
+                    style = GsTheme.emphasized(GsTheme.textStyles.headline2, FontWeight.SemiBold),
                     color = colorScheme.onSurface,
                 )
                 if (subtitle.isNotBlank()) {
-                    Text(
+                    GsText(
                         text = subtitle,
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = GsTheme.textStyles.footnote1,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
@@ -1471,12 +1462,12 @@ private fun RenderGsTeamRoster(
                 tagsArr.forEach { t ->
                     val label = DynamicValueEvaluator.resolveString(t, ctx.surface.dataModel, scopePrefix)
                     if (label.isNotBlank()) {
-                        Text(
+                        GsText(
                             text = label,
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.onPrimaryContainer,
                             modifier = Modifier
-                                .squircleBackground(colorScheme.primaryContainer, GsTheme.shapes.chip)
+                                .gsBackground(colorScheme.primaryContainer, GsTheme.shapes.chip)
                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                         )
                     }
@@ -1501,8 +1492,8 @@ private fun RenderGsTeamRoster(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .squircleClip(GsTheme.shapes.cardInner)
-                        .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+                        .gsClip(GsTheme.shapes.cardInner)
+                        .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
                         .let { base ->
                             if (matched != null) {
                                 base.clickable {
@@ -1545,26 +1536,26 @@ private fun RenderGsTeamRoster(
                             size = GsAvatarSize.Small,
                         )
                     }
-                    Text(
+                    GsText(
                         text = matched?.name ?: name,
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                        style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
                         color = if (matched != null) colorScheme.onSurface else colorScheme.error,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (role.isNotBlank()) {
-                        Text(
+                        GsText(
                             text = role,
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.onSurfaceVariantSummary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (weapon.isNotBlank()) {
-                        Text(
+                        GsText(
                             text = weapon,
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.onSurfaceVariantSummary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1574,16 +1565,16 @@ private fun RenderGsTeamRoster(
             }
         }
         if (rotation.isNotBlank()) {
-            Text(
+            GsText(
                 text = "输出手法：$rotation",
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = colorScheme.onSurface,
             )
         }
         if (substitutes.isNotBlank()) {
-            Text(
+            GsText(
                 text = "下位替代：$substitutes",
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         }
@@ -1600,13 +1591,13 @@ private fun RenderGsMaterialList(
     val title = DynamicValueEvaluator.resolveString(node.props["title"], ctx.surface.dataModel, scopePrefix)
     val items = DynamicValueEvaluator.resolveElement(node.props["items"], ctx.surface.dataModel, scopePrefix) as? JsonArray
         ?: return
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (title.isNotBlank()) {
-            Text(
+            GsText(
                 text = title,
-                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold),
+                style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold),
                 color = colorScheme.onSurface,
             )
         }
@@ -1618,7 +1609,7 @@ private fun RenderGsMaterialList(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+                    .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -1627,25 +1618,25 @@ private fun RenderGsMaterialList(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
+                    GsText(
                         text = name,
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = GsTheme.textStyles.footnote1,
                         color = colorScheme.onSurface,
                     )
                     if (todayAvailable) {
-                        Text(
+                        GsText(
                             text = "今日可刷",
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.onPrimaryContainer,
                             modifier = Modifier
-                                .squircleBackground(colorScheme.primaryContainer, GsTheme.shapes.chip)
+                                .gsBackground(colorScheme.primaryContainer, GsTheme.shapes.chip)
                                 .padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                     }
                 }
-                Text(
+                GsText(
                     text = "×$count",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold)
+                    style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold)
                         .copy(fontFeatureSettings = "tnum"),
                     color = colorScheme.primary,
                 )
@@ -1656,22 +1647,22 @@ private fun RenderGsMaterialList(
 
 @Composable
 private fun RenderCanvasPlaceholder(node: GenUiComponentNode, modifier: Modifier) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
+        GsText(
             text = "原生 Canvas 视图 (${node.id})",
-            style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold),
+            style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold),
             color = colorScheme.onSurface,
         )
-        Text(
+        GsText(
             text = "L3 矢量绘制引擎将在 Phase G3 激活",
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceVariantSummary,
         )
     }
@@ -1695,20 +1686,20 @@ private fun RenderArtifactCoverCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+                GsText(
                     text = title,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.body2, FontWeight.SemiBold),
-                    color = MiuixTheme.colorScheme.onSurface,
+                    style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.SemiBold),
+                    color = GsTheme.colorScheme.onSurface,
                 )
                 if (summary.isNotBlank()) {
-                    Text(
+                    GsText(
                         text = summary,
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.footnote2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
             }
-            TextButton(
+            GsTextButton(
                 text = "打开",
                 enabled = artifactId.isNotBlank(),
                 onClick = {
@@ -1720,7 +1711,7 @@ private fun RenderArtifactCoverCard(
                 },
                 minHeight = 34.dp,
                 insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
@@ -1728,14 +1719,14 @@ private fun RenderArtifactCoverCard(
 
 @Composable
 private fun RenderFallbackUnknownComponent(node: GenUiComponentNode, modifier: Modifier) {
-    val colorScheme = MiuixTheme.colorScheme
-    Text(
+    val colorScheme = GsTheme.colorScheme
+    GsText(
         text = "未支持组件：${node.component} (#${node.id})",
-        style = MiuixTheme.textStyles.footnote2,
+        style = GsTheme.textStyles.footnote2,
         color = colorScheme.onSurfaceVariantSummary,
         modifier = modifier
             .fillMaxWidth()
-            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .padding(8.dp),
     )
 }

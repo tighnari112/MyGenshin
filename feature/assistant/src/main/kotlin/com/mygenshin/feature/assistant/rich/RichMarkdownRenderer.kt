@@ -46,15 +46,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mygenshin.core.designsystem.theme.GsSyntaxColors
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiWeapon
+import com.mygenshin.core.ui.GsText
 import com.mygenshin.core.ui.rememberGsCopyText
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun RichMarkdownContent(
@@ -74,7 +73,7 @@ internal fun RichMarkdownContent(
         }
     }
     if (blocks.isEmpty()) return
-    val primary = MiuixTheme.colorScheme.primary
+    val primary = GsTheme.colorScheme.primary
     val entities = remember(wikiCharacters, wikiWeapons, onOpenCharacterDetail, onOpenWeaponDetail, primary) {
         val styles = TextLinkStyles(
             style = SpanStyle(color = primary.copy(alpha = 0.88f), textDecoration = TextDecoration.Underline),
@@ -186,9 +185,9 @@ internal class StreamingMarkdownPrefixCache {
 
 @Composable
 private fun RichBlockView(block: RichBlock, entities: WikiEntityLinks?) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val syntax = GsTheme.colors.syntax
-    val bodyStyle = MiuixTheme.textStyles.body2.copy(
+    val bodyStyle = GsTheme.textStyles.body2.copy(
         fontSize = 14.sp,
         lineHeight = 21.sp,
     )
@@ -202,7 +201,7 @@ private fun RichBlockView(block: RichBlock, entities: WikiEntityLinks?) {
                 else -> 14.sp to 21.sp
             }
             val headingStyle = GsTheme.emphasized(
-                style = MiuixTheme.textStyles.main.copy(fontSize = sizeSp, lineHeight = lineSp),
+                style = GsTheme.textStyles.main.copy(fontSize = sizeSp, lineHeight = lineSp),
                 weight = FontWeight.SemiBold,
             )
             RichInlineTextOrMath(
@@ -230,7 +229,7 @@ private fun RichBlockView(block: RichBlock, entities: WikiEntityLinks?) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Min)
-                    .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
+                    .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
                 Box(
@@ -267,7 +266,7 @@ private fun RichBlockView(block: RichBlock, entities: WikiEntityLinks?) {
                             block.ordered -> "${item.ordinal ?: (idx + 1)}."
                             else -> "•"
                         }
-                        Text(
+                        GsText(
                             text = marker,
                             modifier = Modifier.widthIn(min = 20.dp),
                             style = bodyStyle.copy(
@@ -362,7 +361,7 @@ private fun RichInlineTextOrMath(
             )
         }
         SelectionContainer {
-            Text(
+            GsText(
                 text = annotated,
                 style = style,
                 color = textColor,
@@ -376,7 +375,7 @@ private fun RichGfmTableCard(
     table: RichBlock.Table,
     bodyStyle: TextStyle,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val syntax = GsTheme.colors.syntax
     val copyText = rememberGsCopyText("MarkdownTable")
     var copied by remember(table) { mutableStateOf(false) }
@@ -410,9 +409,9 @@ private fun RichGfmTableCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
-            .squircleBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
     ) {
         // Table top toolbar
         Row(
@@ -422,10 +421,10 @@ private fun RichGfmTableCard(
                 .padding(horizontal = 12.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = "表格 · ${table.rows.size}×$colCount",
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.footnote2.copy(
+                style = GsTheme.textStyles.footnote2.copy(
                     fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum",
                 ),
@@ -598,7 +597,7 @@ private fun TableCellView(
         },
     ) {
         SelectionContainer {
-            Text(
+            GsText(
                 text = annotated,
                 style = style,
                 color = textColor,
@@ -662,33 +661,33 @@ private fun buildTableMarkdownText(table: RichBlock.Table, colCount: Int): Strin
 
 @Composable
 private fun RichDetailsDisclosure(block: RichBlock.DetailsBlock, entities: WikiEntityLinks?) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     var expanded by remember(block.summary) { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .squircleClip(GsTheme.shapes.tag)
+                .gsClip(GsTheme.shapes.tag)
                 .clickable { expanded = !expanded }
                 .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = if (expanded) "▾ " else "▸ ",
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = colorScheme.primary,
             )
-            Text(
+            GsText(
                 text = block.summary,
                 modifier = Modifier.weight(1f),
-                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
         }

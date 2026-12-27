@@ -18,8 +18,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -42,12 +40,22 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.genui.protocol.JsonPointer
 import com.mygenshin.core.genui.state.DynamicValueEvaluator
 import com.mygenshin.core.model.GenUiBudgetConfig
 import com.mygenshin.core.model.GenUiComponentNode
+import com.mygenshin.core.ui.GsText
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -59,16 +67,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.cos
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 // ---------------------------------------------------------------------------
 // Public scene / geometry model (pure Kotlin, unit-testable)
@@ -942,7 +940,7 @@ fun GenUiCanvasView(
     onTapAction: (actionName: String, context: JsonObject) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val shapes = GsTheme.shapes
     val palette = rememberCanvasPalette()
     val textMeasurer = rememberTextMeasurer()
@@ -1014,9 +1012,9 @@ fun GenUiCanvasView(
         modifier = modifier
             .fillMaxWidth()
             .height(heightDp.dp)
-            .squircleBackground(colorScheme.surfaceContainer, shapes.cardInner)
-            .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), shapes.cardInner)
-            .squircleClip(shapes.cardInner),
+            .gsBackground(colorScheme.surfaceContainer, shapes.cardInner)
+            .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), shapes.cardInner)
+            .gsClip(shapes.cardInner),
     ) {
         Canvas(
             modifier = Modifier
@@ -1082,23 +1080,23 @@ fun GenUiCanvasView(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 8.dp, start = 8.dp, end = 8.dp)
-                    .squircleBackground(colorScheme.surfaceContainerHighest, shapes.chip)
-                    .squircleBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.5f), shapes.chip)
+                    .gsBackground(colorScheme.surfaceContainerHighest, shapes.chip)
+                    .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.5f), shapes.chip)
                     .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                GsText(
                     text = tooltipText,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurface,
                     maxLines = 2,
                 )
-                Text(
+                GsText(
                     text = "×",
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                     modifier = Modifier
-                        .squircleClip(shapes.chip)
+                        .gsClip(shapes.chip)
                         .clickable { selectedHit = null }
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
@@ -1106,32 +1104,32 @@ fun GenUiCanvasView(
         }
 
         if (panZoomEnabled && (zoom != 1f || panOffset != Offset.Zero)) {
-            Text(
+            GsText(
                 text = "重置视图",
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.primary,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(8.dp)
-                    .squircleClip(shapes.chip)
+                    .gsClip(shapes.chip)
                     .clickable {
                         zoom = 1f
                         panOffset = Offset.Zero
                     }
-                    .squircleBackground(colorScheme.surfaceContainerHigh, shapes.chip)
+                    .gsBackground(colorScheme.surfaceContainerHigh, shapes.chip)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
 
         if (scene.truncatedPrimitives || scene.truncatedPathCommands) {
-            Text(
+            GsText(
                 text = "已按预算截断部分图元",
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(6.dp)
-                    .squircleBackground(colorScheme.surfaceContainerHigh, shapes.tag)
+                    .gsBackground(colorScheme.surfaceContainerHigh, shapes.tag)
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }

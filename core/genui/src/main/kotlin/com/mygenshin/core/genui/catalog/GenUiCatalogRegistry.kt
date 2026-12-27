@@ -23,7 +23,7 @@ data class GenUiComponentSpec(
  * Authoritative catalog registry (`mygenshin://catalog/v1`) shared by:
  * - PTC dynamic catalog discovery (`gs.ui.catalog.list`, `gs.ui.catalog.describe`)
  * - `GenUiValidator` schema checks
- * - L1–L4 Compose + Miuix renderer
+ * - L1–L4 Compose + COUI renderer
  */
 object GenUiCatalogRegistry {
 
@@ -91,7 +91,7 @@ object GenUiCatalogRegistry {
             name = "Card",
             tier = GenUiTier.L1,
             category = "layout",
-            summary = "Miuix 超椭圆卡片容器（GsCard）",
+            summary = "COUI 平滑圆角卡片容器（GsCard）",
             propsSchema = mapOf(
                 "title" to "DynamicString (optional)",
                 "subtitle" to "DynamicString (optional)",
@@ -105,7 +105,7 @@ object GenUiCatalogRegistry {
             name = "Tabs",
             tier = GenUiTier.L1,
             category = "layout",
-            summary = "Miuix TabRow 本地切换容器（零 LLM 重请求）",
+            summary = "COUI 分段控件 本地切换容器（零 LLM 重请求）",
             propsSchema = mapOf(
                 "tabs" to "[{label: DynamicString, child: ComponentId}]",
                 "selectedPath" to "JSON Pointer (optional two-way index binding)",
@@ -263,7 +263,7 @@ object GenUiCatalogRegistry {
             name = "Button",
             tier = GenUiTier.L1,
             category = "input",
-            summary = "Miuix 按钮，触发受控 action.event 或本地 action.functionCall",
+            summary = "COUI 按钮，触发受控 action.event 或本地 action.functionCall",
             propsSchema = mapOf(
                 "label" to "DynamicString",
                 "variant" to "'primary'|'secondary' (default 'secondary')",
@@ -275,7 +275,7 @@ object GenUiCatalogRegistry {
             name = "Slider",
             tier = GenUiTier.L1,
             category = "input",
-            summary = "Miuix 数值滑块，双向绑定 Data Model 路径",
+            summary = "COUI 数值滑块，双向绑定 Data Model 路径",
             propsSchema = mapOf(
                 "label" to "DynamicString",
                 "valuePath" to "JSON Pointer (required, e.g. '/inputs/critRate')",
@@ -291,7 +291,7 @@ object GenUiCatalogRegistry {
             name = "Switch",
             tier = GenUiTier.L1,
             category = "input",
-            summary = "Miuix 开关控件，双向绑定布尔路径",
+            summary = "COUI 开关控件，双向绑定布尔路径",
             propsSchema = mapOf(
                 "label" to "DynamicString",
                 "summary" to "DynamicString (optional)",
@@ -316,7 +316,7 @@ object GenUiCatalogRegistry {
             name = "TextField",
             tier = GenUiTier.L1,
             category = "input",
-            summary = "Miuix 文本/数字输入框，双向绑定路径",
+            summary = "COUI 文本/数字输入框，双向绑定路径",
             propsSchema = mapOf(
                 "label" to "DynamicString",
                 "valuePath" to "JSON Pointer (required)",
