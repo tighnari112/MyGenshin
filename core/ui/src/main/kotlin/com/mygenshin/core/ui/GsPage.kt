@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -47,15 +48,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.itos.coui.effect.CouiFloatingRenderer
+import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.icon.Icon as CouiIcon
 import com.itos.coui.scroll.rememberCouiOverscrollEffect
+import com.itos.coui.search.CouiSearchBarDefaults
 import com.itos.coui.topappbar.CouiTopAppBarDefaults
 import com.itos.coui.topappbar.TopAppBarButton
 import com.itos.coui.topappbar.TopAppBarSurface
 import com.mygenshin.core.designsystem.effect.GsBackdrop
 import com.mygenshin.core.designsystem.effect.gsBackdropSource
 import com.mygenshin.core.designsystem.effect.gsProgressiveTopBarBlur
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
@@ -119,6 +124,7 @@ fun GsCollapsingTopBar(
     alwaysCollapsed: Boolean = false,
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
+    searchBar: (@Composable (GsBackdrop, Float) -> Unit)? = null,
 ) {
     val colorScheme = GsTheme.colorScheme
     val density = LocalDensity.current
@@ -149,76 +155,85 @@ fun GsCollapsingTopBar(
     val subtitleAlpha = (1f - fraction * 1.9f).coerceIn(0f, 1f)
 
     val barContent: @Composable () -> Unit = {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(CouiTopAppBarDefaults.windowInsets)
-                .height(currentHeight),
+                .windowInsetsPadding(CouiTopAppBarDefaults.windowInsets),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(collapsedHeight),
+                    .height(currentHeight),
             ) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 8.dp)
-                        .onSizeChanged { navIconWidthPx = it.width },
-                    contentAlignment = Alignment.CenterStart,
+                        .fillMaxWidth()
+                        .height(collapsedHeight),
                 ) {
-                    navigationIcon()
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 8.dp)
+                            .onSizeChanged { navIconWidthPx = it.width },
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        navigationIcon()
+                    }
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 10.dp)
+                            .onSizeChanged { actionsWidthPx = it.width },
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions,
+                    )
                 }
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 10.dp)
-                        .onSizeChanged { actionsWidthPx = it.width },
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = actions,
-                )
-            }
 
-            GsText(
-                text = title,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth()
-                    .padding(
-                        start = titleStartPadding,
-                        top = titleTopPadding,
-                        end = titleEndPadding,
-                    ),
-                style = GsTheme.emphasized(
-                    style = GsTheme.textStyles.title1.copy(
-                        fontSize = titleFontSize,
-                        lineHeight = titleLineHeight,
-                    ),
-                    weight = FontWeight.SemiBold,
-                ),
-                color = colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            if (hasSubtitle && subtitleAlpha > 0.01f) {
                 GsText(
-                    text = subtitle,
+                    text = title,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .fillMaxWidth()
                         .padding(
-                            start = expandedStart,
-                            top = titleTopPadding + with(density) { titleLineHeight.toDp() },
-                            end = 20.dp,
-                        )
-                        .alpha(subtitleAlpha),
-                    style = GsTheme.textStyles.footnote1.copy(lineHeight = SubtitleLine),
-                    color = colorScheme.onSurfaceVariantSummary,
+                            start = titleStartPadding,
+                            top = titleTopPadding,
+                            end = titleEndPadding,
+                        ),
+                    style = GsTheme.emphasized(
+                        style = GsTheme.textStyles.title1.copy(
+                            fontSize = titleFontSize,
+                            lineHeight = titleLineHeight,
+                        ),
+                        weight = FontWeight.SemiBold,
+                    ),
+                    color = colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+
+                if (hasSubtitle && subtitleAlpha > 0.01f) {
+                    GsText(
+                        text = subtitle,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .fillMaxWidth()
+                            .padding(
+                                start = expandedStart,
+                                top = titleTopPadding + with(density) { titleLineHeight.toDp() },
+                                end = 20.dp,
+                            )
+                            .alpha(subtitleAlpha),
+                        style = GsTheme.textStyles.footnote1.copy(lineHeight = SubtitleLine),
+                        color = colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (searchBar != null) {
+                searchBar(topBackdrop, fraction)
+                Spacer(Modifier.height(4.dp))
             }
         }
     }
@@ -251,6 +266,7 @@ fun GsPage(
     subtitle: String = "",
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
+    searchBar: (@Composable (GsBackdrop, Float) -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     listState: LazyListState = rememberLazyListState(),
     floatingOverlay: (@Composable BoxScope.(GsBackdrop) -> Unit)? = null,
@@ -261,7 +277,8 @@ fun GsPage(
     val overscrollEffect = rememberCouiOverscrollEffect()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val collapseFraction = rememberGsTopBarCollapseFraction(listState)
-    val topContentPadding = statusBarTop + gsTopBarExpandedHeight(subtitle.isNotBlank())
+    val searchBarExtraHeight = if (searchBar != null) CouiSearchBarDefaults.height + 4.dp else 0.dp
+    val topContentPadding = statusBarTop + gsTopBarExpandedHeight(subtitle.isNotBlank()) + searchBarExtraHeight
 
     Box(modifier = Modifier.fillMaxSize().then(modifier)) {
         LazyColumn(
@@ -286,6 +303,7 @@ fun GsPage(
             topBackdrop = topBackdrop,
             navigationIcon = navigationIcon,
             actions = actions,
+            searchBar = searchBar,
             modifier = Modifier.align(Alignment.TopCenter),
         )
         floatingOverlay?.invoke(this, topBackdrop)
@@ -323,7 +341,9 @@ fun GsActionIcon(
     Box(
         modifier = Modifier
             .size(44.dp)
+            .gsSpringPress(enabled = true, inScrollable = false)
             .clip(CircleShape)
+            .gsSpotlight(enabled = true, inScrollable = false, preset = SpotlightPreset.OpaqueSmall2)
             .couiButtonFeedback(GsTheme.isDark, source)
             .clickable(
                 interactionSource = source,

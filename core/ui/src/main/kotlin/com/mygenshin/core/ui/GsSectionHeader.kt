@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.itos.coui.effect.couiButtonFeedback
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsClip
 
@@ -54,6 +55,7 @@ fun GsSectionHeader(
             val source = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
+                    .gsSpringPress(enabled = true, inScrollable = true)
                     .gsClip(GsTheme.shapes.tag)
                     .couiButtonFeedback(GsTheme.isDark, source)
                     .clickable(

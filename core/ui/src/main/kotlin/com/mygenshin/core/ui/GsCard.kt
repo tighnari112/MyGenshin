@@ -15,9 +15,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.shape.CouiShape
 import com.itos.coui.theme.CouiTheme
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 
 @Composable
@@ -33,6 +36,7 @@ fun GsCard(
     val clickModifier = if (onClick != null) {
         val source = remember { MutableInteractionSource() }
         Modifier
+            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
             .couiButtonFeedback(GsTheme.isDark, source, enabled = true, list = true)
             .clickable(
                 interactionSource = source,
@@ -49,6 +53,7 @@ fun GsCard(
             .padding(horizontal = spacing.pageHorizontal)
             .padding(bottom = spacing.cardGap)
             .then(modifier)
+            .gsSpringPress(enabled = onClick != null, inScrollable = true)
             .clip(shape)
             .background(cardColor, shape)
             .then(clickModifier)

@@ -24,7 +24,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.effect.couiButtonFeedback
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.designsystem.theme.gsBorder
@@ -44,6 +47,7 @@ fun GsElementChip(
     val interaction = if (onClick != null) {
         val source = remember { MutableInteractionSource() }
         Modifier
+            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueSmall2)
             .couiButtonFeedback(GsTheme.isDark, source)
             .selectable(
                 selected = selected,
@@ -57,13 +61,16 @@ fun GsElementChip(
     }
     if (!showLabel) {
         Box(
-            modifier = modifier.then(interaction).then(
-                if (onClick != null) {
-                    Modifier.size(40.dp).semantics { contentDescription = element.displayName }
-                } else {
-                    Modifier
-                },
-            ),
+            modifier = modifier
+                .gsSpringPress(enabled = onClick != null, inScrollable = true)
+                .then(interaction)
+                .then(
+                    if (onClick != null) {
+                        Modifier.size(40.dp).semantics { contentDescription = element.displayName }
+                    } else {
+                        Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.size(12.dp).clip(CircleShape).background(elementColors.primary))
@@ -72,6 +79,7 @@ fun GsElementChip(
     }
     Row(
         modifier = modifier
+            .gsSpringPress(enabled = onClick != null, inScrollable = true)
             .gsClip(shapes.chip)
             .gsBackground(color = elementColors.container, cornerRadius = shapes.chip)
             .then(

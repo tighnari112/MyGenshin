@@ -35,7 +35,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.icon.Icon
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
@@ -406,9 +409,11 @@ private fun BoxQuickHubTile(
     val shapes = GsTheme.shapes
     Column(
         modifier = modifier
+            .gsSpringPress(enabled = true, inScrollable = true)
             .gsClip(shapes.cardInner)
             .gsBackground(colorScheme.surfaceContainer, shapes.cardInner)
             .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), shapes.cardInner)
+            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -579,9 +584,11 @@ private fun BoxCharacterCard(
     val colors = GsTheme.colors
     Column(
         modifier = modifier
+            .gsSpringPress(enabled = true, inScrollable = true)
             .gsClip(shapes.card)
             .gsBackground(colorScheme.surfaceContainer, shapes.card)
             .gsBorder(width = 1.dp, color = colorScheme.outline, cornerRadius = shapes.card)
+            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -18,8 +18,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.shape.CouiCapsuleShape
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 
 @Composable
@@ -48,10 +51,16 @@ fun GsChip(
     val unselectedBg = colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.06f)
     Box(
         modifier = modifier
+            .gsSpringPress(enabled = true, inScrollable = true)
             .clip(CouiCapsuleShape)
             .background(
                 color = selectionColor(if (selected) colorScheme.primary else unselectedBg),
                 shape = CouiCapsuleShape,
+            )
+            .gsSpotlight(
+                enabled = true,
+                inScrollable = true,
+                preset = if (selected) SpotlightPreset.OpaqueSmall1 else SpotlightPreset.OpaqueSmall2,
             )
             .couiButtonFeedback(isDark, source)
             .selectable(

@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,14 +66,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.itos.coui.effect.CouiFloatingRenderer
+import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.effect.couiGlassPanel
 import com.itos.coui.effect.couiNavigationFeedback
+import com.itos.coui.effect.rememberCouiSpotlight
 import com.itos.coui.icon.Icon as CouiIcon
 import com.itos.coui.input.CouiHapticFeedback
 import com.itos.coui.input.performCouiHapticFeedback
 import com.itos.coui.layout.Scaffold
 import com.itos.coui.messageinput.CouiMessageInputBarDefaults
+import com.itos.coui.motion.couiPressMotion
 import com.itos.coui.motion.couiScaleVisibility
+import com.itos.coui.motion.rememberCouiPressMotion
 import com.itos.coui.motion.rememberCouiScaleVisibility
 import com.itos.coui.navigation.CouiNavigationBarDefaults
 import com.itos.coui.navigation.CouiNavigationItem
@@ -393,6 +398,13 @@ private fun FullWidthCouiGlassNavBar(
         )
     }
 
+    val barPress = rememberCouiPressMotion()
+    val (barLightInput, barLightDraw) = rememberCouiSpotlight(
+        interactive = visible && effects.animationsEnabled && effects.contourGlowEnabled,
+        preset = SpotlightPreset.TranslucentLarge1,
+        dark = isDark,
+    )
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -404,6 +416,15 @@ private fun FullWidthCouiGlassNavBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(barHeight)
+                .graphicsLayer {
+                    if (effects.animationsEnabled) {
+                        val s = 1f - (1f - barPress.scale.value) * 0.35f
+                        scaleX = s
+                        scaleY = s
+                    }
+                }
+                .couiPressMotion(barPress, enabled = visible && effects.animationsEnabled)
+                .then(barLightInput)
                 .couiGlassPanel(
                     renderer = renderer,
                     dark = isDark,
@@ -412,6 +433,10 @@ private fun FullWidthCouiGlassNavBar(
                     shadow = navShadow,
                     contourGlowEnabled = effects.contourGlowEnabled,
                 )
+                .drawWithContent {
+                    drawContent()
+                    barLightDraw?.invoke(this)
+                }
                 .padding(horizontal = innerPadH, vertical = innerPadV),
         ) {
             val slotWidth = maxWidth / items.size
@@ -486,9 +511,9 @@ private fun FullWidthCouiGlassNavBar(
                         label = "couiNavTabColor",
                     )
                     val scale by animateFloatAsState(
-                        targetValue = if (pressed) 0.92f else 1f,
+                        targetValue = if (pressed) 0.90f else 1f,
                         animationSpec = if (effects.animationsEnabled) {
-                            spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium)
+                            spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium)
                         } else {
                             snap()
                         },

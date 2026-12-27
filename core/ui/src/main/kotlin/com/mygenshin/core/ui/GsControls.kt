@@ -63,6 +63,7 @@ import com.itos.coui.dialog.CouiDialogActionStyle
 import com.itos.coui.dialog.CouiDialogDefaults
 import com.itos.coui.dialog.CouiDialogPlacement
 import com.itos.coui.dialog.Dialog as CouiDialog
+import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.icon.Icon as CouiIcon
 import com.itos.coui.input.CouiHapticFeedback
@@ -81,6 +82,8 @@ import com.itos.coui.switch.Switch as CouiSwitch
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text as CouiText
 import com.mygenshin.core.designsystem.effect.GsBackdrop
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 
@@ -239,7 +242,9 @@ fun GsIconButton(
     Box(
         modifier = modifier
             .size(44.dp)
+            .gsSpringPress(enabled = enabled, inScrollable = false)
             .clip(CircleShape)
+            .gsSpotlight(enabled = enabled, inScrollable = false, preset = SpotlightPreset.OpaqueSmall2)
             .couiButtonFeedback(GsTheme.isDark, source, enabled)
             .clickable(
                 interactionSource = source,

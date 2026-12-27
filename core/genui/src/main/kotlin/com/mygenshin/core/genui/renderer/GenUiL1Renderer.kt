@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.itos.coui.layout.Divider
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.designsystem.theme.gsBorder
@@ -47,6 +48,7 @@ import com.mygenshin.core.model.GenUiComponentNode
 import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
+import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsLinearProgressIndicator
 import com.mygenshin.core.ui.GsNetworkImage
@@ -1065,19 +1067,10 @@ private fun RenderChoicePicker(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             options.forEach { (value, optLabel) ->
-                val active = value == selected
-                GsText(
-                    text = optLabel,
-                    style = GsTheme.textStyles.footnote1,
-                    color = if (active) colorScheme.onPrimary else colorScheme.onSurface,
-                    modifier = Modifier
-                        .gsClip(GsTheme.shapes.chip)
-                        .gsBackground(
-                            if (active) colorScheme.primary else colorScheme.surfaceContainerHigh,
-                            GsTheme.shapes.chip,
-                        )
-                        .clickable { ctx.onUserInput(resolvedPath, JsonPrimitive(value)) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                GsChip(
+                    label = optLabel,
+                    selected = value == selected,
+                    onClick = { ctx.onUserInput(resolvedPath, JsonPrimitive(value)) },
                 )
             }
         }
@@ -1165,6 +1158,7 @@ private fun RenderGsCharacterBadge(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .gsSpringPress(enabled = matched != null, inScrollable = true)
             .gsClip(GsTheme.shapes.cardInner)
             .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .let { base ->
@@ -1301,6 +1295,7 @@ private fun RenderGsWeaponBadge(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .gsSpringPress(enabled = matched != null, inScrollable = true)
             .gsClip(GsTheme.shapes.cardInner)
             .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .let { base ->

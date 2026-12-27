@@ -1,5 +1,7 @@
 package com.mygenshin.feature.wiki
 
+import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -26,7 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -37,9 +42,15 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.icon.Icon as CouiIcon
+import com.itos.coui.search.SearchBar as CouiSearchBar
+import com.itos.coui.search.rememberCouiSearchBarState
 import com.mygenshin.core.designsystem.effect.GsBackdrop
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsClip
@@ -149,6 +160,12 @@ fun WikiScreen(
         state.materials.isEmpty()
     val hasActiveQueryOrFilter = state.query.isNotBlank() || state.filter.activeCountFor(state.selectedTab) > 0
     val selectedCount = state.selectedCharacterIds.size + state.selectedWeaponIds.size
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    val searchBarState = rememberCouiSearchBarState(expanded = searchExpanded)
+
+    BackHandler(enabled = searchExpanded) {
+        searchExpanded = false
+    }
 
     GsPage(
         title = "图鉴",
@@ -164,6 +181,21 @@ fun WikiScreen(
                 onClick = { onAction(WikiAction.OpenFilterSheet) },
             )
         },
+        searchBar = { backdrop, collapseFraction ->
+            WikiSearchBar(
+                query = state.query,
+                searchBarState = searchBarState,
+                backdrop = backdrop,
+                collapseFraction = collapseFraction,
+                onQueryChange = { onAction(WikiAction.UpdateQuery(it)) },
+                onExpandedChange = { expanded ->
+                    searchExpanded = expanded
+                    if (!expanded && state.query.isNotEmpty()) {
+                        onAction(WikiAction.UpdateQuery(""))
+                    }
+                },
+            )
+        },
         contentPadding = contentPadding,
         floatingOverlay = { backdrop ->
             if (state.compareMode) {
@@ -177,12 +209,6 @@ fun WikiScreen(
             }
         },
     ) {
-        item(key = "search_bar") {
-            WikiSearchBar(
-                query = state.query,
-                onQueryChange = { onAction(WikiAction.UpdateQuery(it)) },
-            )
-        }
         val trimmedQuery = state.query.trim()
         val showMechanicChips = state.selectedTab != WikiTab.MATERIAL &&
             (trimmedQuery.isEmpty() || trimmedQuery in WikiMechanicIndex.suggestedMechanicTags)
@@ -378,47 +404,70 @@ fun WikiScreen(
 @Composable
 private fun WikiSearchBar(
     query: String,
+    searchBarState: com.itos.coui.search.CouiSearchBarState,
+    backdrop: GsBackdrop,
+    collapseFraction: Float,
     onQueryChange: (String) -> Unit,
+    onExpandedChange: (Boolean) -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = GsTheme.spacing.pageHorizontal)
-            .padding(bottom = 10.dp),
-    ) {
-        GsTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxWidth(),
-            insideMargin = DpSize(14.dp, 12.dp),
-            cornerRadius = 24.dp,
-            label = "搜索名称、拼音、别名或机制",
-            useLabelAsPlaceholder = true,
-            singleLine = true,
-            leadingIcon = {
-                CouiIcon(
-                    modifier = Modifier
-                        .padding(start = 12.dp, end = 4.dp)
-                        .size(18.dp),
-                    imageVector = GsIcons.Search,
-                    contentDescription = "搜索",
-                    tint = GsTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            },
-            trailingIcon = if (query.isNotEmpty()) {
-                {
-                    GsIconButton(onClick = { onQueryChange("") }) {
-                        CouiIcon(
-                            modifier = Modifier.size(16.dp),
-                            imageVector = GsIcons.Close,
-                            contentDescription = "清空搜索",
-                        )
-                    }
-                }
-            } else {
-                null
-            },
+    val couiBackdrop = backdrop.coui
+    val canUseNativeSearchBar = couiBackdrop != null || Build.VERSION.SDK_INT < 34
+    if (canUseNativeSearchBar) {
+        val effectiveBackdrop = couiBackdrop ?: rememberCouiBackdrop()
+        CouiSearchBar(
+            state = searchBarState,
+            query = query,
+            onQueryChange = onQueryChange,
+            onExpandedChange = onExpandedChange,
+            placeholder = "搜索名称、拼音、别名或机制",
+            cancelText = "取消",
+            clearDescription = "清空搜索",
+            dark = GsTheme.isDark,
+            backdrop = effectiveBackdrop,
+            shadowProgress = maxOf(0.85f, collapseFraction),
         )
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = GsTheme.spacing.pageHorizontal)
+                .padding(bottom = 6.dp)
+                .gsSpringPress(enabled = true, inScrollable = false),
+        ) {
+            GsTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = DpSize(14.dp, 12.dp),
+                cornerRadius = 24.dp,
+                label = "搜索名称、拼音、别名或机制",
+                useLabelAsPlaceholder = true,
+                singleLine = true,
+                leadingIcon = {
+                    CouiIcon(
+                        modifier = Modifier
+                            .padding(start = 12.dp, end = 4.dp)
+                            .size(18.dp),
+                        imageVector = GsIcons.Search,
+                        contentDescription = "搜索",
+                        tint = GsTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        GsIconButton(onClick = { onQueryChange("") }) {
+                            CouiIcon(
+                                modifier = Modifier.size(16.dp),
+                                imageVector = GsIcons.Close,
+                                contentDescription = "清空搜索",
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
+            )
+        }
     }
 }
 
@@ -636,6 +685,7 @@ private fun CharacterGridCard(
     val colors = GsTheme.colors
     Column(
         modifier = modifier
+            .gsSpringPress(enabled = true, inScrollable = true)
             .gsClip(shapes.card)
             .gsBackground(colorScheme.surfaceContainer, shapes.card)
             .gsBorder(
@@ -643,6 +693,7 @@ private fun CharacterGridCard(
                 color = if (selected) colorScheme.primary else colorScheme.outline,
                 cornerRadius = shapes.card,
             )
+            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -743,6 +794,7 @@ private fun WeaponGridCard(
     val colors = GsTheme.colors
     Column(
         modifier = modifier
+            .gsSpringPress(enabled = true, inScrollable = true)
             .gsClip(shapes.card)
             .gsBackground(colorScheme.surfaceContainer, shapes.card)
             .gsBorder(
@@ -750,6 +802,7 @@ private fun WeaponGridCard(
                 color = if (selected) colorScheme.primary else colorScheme.outline,
                 cornerRadius = shapes.card,
             )
+            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

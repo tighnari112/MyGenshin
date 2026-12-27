@@ -28,6 +28,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -35,27 +40,34 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.icon.Icon
 import com.itos.coui.shape.CouiShape
 import com.mygenshin.core.designsystem.effect.GsBackdrop
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
@@ -84,6 +96,7 @@ import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsBottomSheet
+import com.mygenshin.core.ui.GsButton
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsDialog
@@ -178,8 +191,10 @@ private fun ScenarioCard(
     val colorScheme = GsTheme.colorScheme
     Column(
         modifier = modifier
+            .gsSpringPress(enabled = true, inScrollable = true)
             .gsClip(GsTheme.shapes.card)
             .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.card)
+            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
             .clickable(onClick = onClick)
             .padding(GsTheme.spacing.cardInner),
     ) {
@@ -311,8 +326,10 @@ private fun UserActionChip(
     Box(
         modifier = Modifier
             .heightIn(min = 34.dp)
+            .gsSpringPress(enabled = true, inScrollable = true)
             .gsClip(GsTheme.shapes.tag)
             .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
+            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueSmall2)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
@@ -617,7 +634,9 @@ private fun MessageFooterIconAction(
     Box(
         modifier = Modifier
             .size(44.dp)
+            .gsSpringPress(enabled = true, inScrollable = true)
             .gsClip(10.dp)
+            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueSmall2)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1345,10 +1364,15 @@ internal fun AssistantInputBar(
 ) {
     val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
-    val controlHeight = with(LocalDensity.current) { maxOf(50.dp, 26.sp.toDp() + 20.dp) }
+    val controlHeight = with(LocalDensity.current) { maxOf(48.dp, 22.sp.toDp() + 24.dp) }
     val hasInput = state.input.isNotBlank()
     val actionCorner = 24.dp
     val glassShape = CouiShape(actionCorner)
+    val inputTextStyle = GsTheme.textStyles.body1.copy(
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+        color = colorScheme.onSurface,
+    )
     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val barBottom = contentPadding.calculateBottomPadding()
     val effectiveBottomPadding = maxOf(imeBottom, (barBottom - 4.dp).coerceAtLeast(0.dp))
@@ -1403,30 +1427,70 @@ internal fun AssistantInputBar(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
+            val inputState = rememberTextFieldState(initialText = state.input)
+            val latestInput by rememberUpdatedState(state.input)
+            val latestOnAction by rememberUpdatedState(onAction)
+            LaunchedEffect(inputState) {
+                snapshotFlow { inputState.text.toString() }.collect { current ->
+                    if (current != latestInput) {
+                        latestOnAction(AssistantAction.UpdateInput(current))
+                    }
+                }
+            }
+            LaunchedEffect(state.input) {
+                if (inputState.text.toString() != state.input) {
+                    inputState.setTextAndPlaceCursorAtEnd(state.input)
+                }
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .gsSpringPress(enabled = true, inScrollable = false)
                     .gsFrostedSurface(backdrop, shape = glassShape, cornerRadius = actionCorner, withGlassRim = true),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                GsTextField(
-                    value = state.input,
-                    onValueChange = { onAction(AssistantAction.UpdateInput(it)) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = controlHeight),
-                    insideMargin = DpSize(14.dp, 10.dp),
-                    backgroundColor = Color.Transparent,
-                    cornerRadius = actionCorner,
-                    label = "问问配队、养成或机制…",
-                    useLabelAsPlaceholder = true,
-                    singleLine = false,
-                    maxLines = 4,
+                BasicTextField(
+                    state = inputState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = controlHeight),
+                    textStyle = inputTextStyle,
+                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 4),
+                    cursorBrush = SolidColor(colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    onKeyboardAction = {
+                        if (!state.isStreaming && inputState.text.isNotBlank()) {
+                            latestOnAction(AssistantAction.Send)
+                        }
+                    },
+                    decorator = { innerTextField ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = controlHeight)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (inputState.text.isEmpty()) {
+                                GsText(
+                                    text = "问问配队、养成或机制…",
+                                    style = inputTextStyle,
+                                    color = colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
                 )
             }
             val hasCustomQuickParams = state.generationOptions.detailedOutput ||
                 state.generationOptions.reasoningEffort != com.mygenshin.core.model.AiReasoningEffort.DEFAULT
-            Box(
+            GsButton(
+                onClick = { onAction(AssistantAction.OpenQuickParamsSheet) },
                 modifier = Modifier
                     .size(controlHeight)
-                    .gsFrostedSurface(backdrop, shape = glassShape, cornerRadius = actionCorner, withGlassRim = true)
                     .then(
                         if (hasCustomQuickParams) {
                             Modifier.border(
@@ -1437,12 +1501,9 @@ internal fun AssistantInputBar(
                         } else {
                             Modifier
                         },
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onAction(AssistantAction.OpenQuickParamsSheet) },
-                contentAlignment = Alignment.Center,
+                    ),
+                backdrop = backdrop,
+                contentPadding = PaddingValues(0.dp),
             ) {
                 Icon(
                     imageVector = GsIcons.Filter,
@@ -1451,49 +1512,31 @@ internal fun AssistantInputBar(
                     modifier = Modifier.size(19.dp),
                 )
             }
-            val buttonFg = when {
-                state.isStreaming -> colorScheme.onErrorContainer
-                hasInput -> colorScheme.onPrimary
-                else -> colorScheme.onSurfaceVariantSummary
-            }
-            Box(
+            GsButton(
+                onClick = {
+                    if (state.isStreaming) {
+                        onAction(AssistantAction.Stop)
+                    } else {
+                        onAction(AssistantAction.Send)
+                    }
+                },
                 modifier = Modifier
                     .height(controlHeight)
-                    .widthIn(min = 72.dp)
-                    .then(
-                        when {
-                            state.isStreaming -> Modifier
-                                .clip(glassShape)
-                                .background(colorScheme.errorContainer, glassShape)
-                            hasInput -> Modifier
-                                .clip(glassShape)
-                                .background(colorScheme.primary, glassShape)
-                            else -> Modifier.gsFrostedSurface(
-                                backdrop = backdrop,
-                                shape = glassShape,
-                                cornerRadius = actionCorner,
-                                withGlassRim = true,
-                            )
-                        },
-                    )
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        enabled = state.isStreaming || hasInput,
-                    ) {
-                        if (state.isStreaming) {
-                            onAction(AssistantAction.Stop)
-                        } else {
-                            onAction(AssistantAction.Send)
-                        }
-                    }
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.Center,
+                    .widthIn(min = 72.dp),
+                enabled = state.isStreaming || hasInput,
+                primary = state.isStreaming || hasInput,
+                danger = state.isStreaming,
+                backdrop = backdrop,
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
             ) {
                 GsText(
                     text = if (state.isStreaming) "停止" else "发送",
                     style = GsTheme.emphasized(GsTheme.textStyles.button, FontWeight.SemiBold),
-                    color = buttonFg,
+                    color = when {
+                        state.isStreaming -> colorScheme.onPrimary
+                        hasInput -> colorScheme.onPrimary
+                        else -> colorScheme.onSurfaceVariantSummary
+                    },
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -1540,11 +1583,13 @@ private fun ContextChipPill(
     Box(
         modifier = Modifier
             .heightIn(min = 34.dp)
+            .gsSpringPress(enabled = true, inScrollable = true)
             .then(
                 if (selected) {
                     Modifier
                         .gsClip(corner)
                         .gsBackground(colorScheme.primary, corner)
+                        .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueSmall1)
                 } else {
                     Modifier
                         .gsFrostedSurface(backdrop, shape = glassShape, cornerRadius = corner)
@@ -1554,6 +1599,7 @@ private fun ContextChipPill(
                             shape = glassShape,
                         )
                         .gsClip(corner)
+                        .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueSmall2)
                 },
             )
             .clickable(onClick = onClick)

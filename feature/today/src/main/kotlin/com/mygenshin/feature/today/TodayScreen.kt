@@ -41,8 +41,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.effect.SpotlightPreset
 import com.mygenshin.core.designsystem.effect.gsBackdropSource
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
@@ -1369,6 +1372,7 @@ private fun DaySwitcherRow(
                 modifier = Modifier
                     .widthIn(min = 56.dp)
                     .height(48.dp)
+                    .gsSpringPress(enabled = true, inScrollable = true)
                     .gsClip(GsTheme.shapes.chip)
                     .gsBackground(
                         color = if (selected) {
@@ -1377,6 +1381,11 @@ private fun DaySwitcherRow(
                             GsTheme.colorScheme.surfaceContainerHigh
                         },
                         cornerRadius = GsTheme.shapes.chip,
+                    )
+                    .gsSpotlight(
+                        enabled = true,
+                        inScrollable = true,
+                        preset = if (selected) SpotlightPreset.OpaqueSmall1 else SpotlightPreset.OpaqueSmall2,
                     )
                     .clickable { onSelectDay(day) }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1423,7 +1432,9 @@ private fun MatchedMaterialRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .gsSpringPress(enabled = true, inScrollable = true)
             .gsClip(GsTheme.shapes.cardInner)
+            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
             .clickable(onClick = onClick)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
