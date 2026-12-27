@@ -90,6 +90,7 @@ fun ProfileRoute(
     activeAiSummary: String = "未配置",
     onOpenAiSettings: () -> Unit = {},
     onOpenGacha: () -> Unit = {},
+    onOpenTravelerDiary: () -> Unit = {},
     onOpenEnka: () -> Unit = {},
     autoSignInPrefs: AutoSignInPrefs = AutoSignInPrefs(),
     onToggleAutoSignIn: (Boolean) -> Unit = {},
@@ -139,6 +140,7 @@ fun ProfileRoute(
         activeAiSummary = activeAiSummary,
         onOpenAiSettings = onOpenAiSettings,
         onOpenGacha = onOpenGacha,
+        onOpenTravelerDiary = onOpenTravelerDiary,
         onOpenEnka = onOpenEnka,
         autoSignInPrefs = autoSignInPrefs,
         onToggleAutoSignIn = onToggleAutoSignIn,
@@ -167,6 +169,7 @@ fun ProfileScreen(
     activeAiSummary: String = "未配置",
     onOpenAiSettings: () -> Unit = {},
     onOpenGacha: () -> Unit = {},
+    onOpenTravelerDiary: () -> Unit = {},
     onOpenEnka: () -> Unit = {},
     autoSignInPrefs: AutoSignInPrefs = AutoSignInPrefs(),
     onToggleAutoSignIn: (Boolean) -> Unit = {},
@@ -284,6 +287,12 @@ fun ProfileScreen(
                         title = "${activeAccount.activeRoleNickname} · Lv.${activeAccount.activeRoleLevel}",
                         summary = "UID ${activeAccount.activeGameUid} · ${activeAccount.activeServerName}",
                         onClick = onOpenAccountManage,
+                    )
+                    CouiDivider()
+                    GsArrowPreference(
+                        title = "旅行者札记",
+                        summary = "原石与摩拉月度来源分析 · 收支明细与月报导出",
+                        onClick = onOpenTravelerDiary,
                     )
                     CouiDivider()
                     GsSwitchPreference(

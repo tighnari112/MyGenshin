@@ -27,6 +27,7 @@ import com.mygenshin.feature.profile.BattleChronicleRoute
 import com.mygenshin.feature.profile.BuildPlanRoute
 import com.mygenshin.feature.profile.CatalogRoute
 import com.mygenshin.feature.profile.GachaRoute
+import com.mygenshin.feature.profile.TravelerDiaryRoute
 import com.mygenshin.feature.profile.WishPlannerRoute
 import com.mygenshin.feature.wiki.CharacterDetailRoute
 import com.mygenshin.feature.wiki.WeaponDetailRoute
@@ -55,6 +56,9 @@ data object AiSettingsDestination
 
 @Serializable
 data object GachaDestination
+
+@Serializable
+data object TravelerDiaryDestination
 
 @Serializable
 data class WishPlannerDestination(
@@ -128,6 +132,7 @@ fun AppNavHost(
                     onOpenBattleChronicle = { navController.navigate(BattleChronicleDestination) },
                     onOpenAiSettings = { navController.navigate(AiSettingsDestination) },
                     onOpenGacha = { navController.navigate(GachaDestination) },
+                    onOpenTravelerDiary = { navController.navigate(TravelerDiaryDestination) },
                     onOpenEnka = { navController.navigate(EnkaShowcaseDestination) },
                     onOpenPinnedTool = { toolId ->
                         navController.navigate(PinnedToolDestination(toolId = toolId))
@@ -222,6 +227,16 @@ fun AppNavHost(
                         onOpenWishPlanner = { uid ->
                             navController.navigate(WishPlannerDestination(selectedUid = uid))
                         },
+                    )
+                }
+            }
+            composable<TravelerDiaryDestination> {
+                SecondaryScreenContainer {
+                    TravelerDiaryRoute(
+                        accountRepository = container.accountRepository,
+                        playerDataRepository = container.playerDataRepository,
+                        onBack = { navController.popBackStack() },
+                        onOpenLogin = { navController.navigate(AccountLoginDestination) },
                     )
                 }
             }

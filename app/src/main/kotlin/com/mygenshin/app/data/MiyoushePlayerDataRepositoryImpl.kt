@@ -17,7 +17,11 @@ import com.mygenshin.core.model.OwnedCharacter
 import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.SignInResult
 import com.mygenshin.core.model.SignInStatus
+import com.mygenshin.core.model.TravelerDiaryDetailPage
+import com.mygenshin.core.model.TravelerDiaryDetailType
+import com.mygenshin.core.model.TravelerDiarySummary
 import com.mygenshin.core.network.MiyousheApiClient
+import com.mygenshin.core.network.MiyousheCookieParser
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -31,6 +35,7 @@ class MiyoushePlayerDataRepositoryImpl(
 ) : PlayerDataRepository {
 
     private val signInCacheByUid = ConcurrentHashMap<String, SignInStatus>()
+    private val diarySummaryCache = ConcurrentHashMap<String, TravelerDiarySummary>()
 
     override fun observeDailyNote(gameUid: String): Flow<DailyNote?> =
         playerCacheDao.observeDailyNote(gameUid).map { it?.toDomain() }
@@ -203,6 +208,91 @@ class MiyoushePlayerDataRepositoryImpl(
         return results
     }
 
+    override suspend fun getTravelerDiarySummary(
+        month: Int,
+        force: Boolean,
+    ): Result<TravelerDiarySummary> = runCatching {
+        val (account, initialCreds) = requireActiveAccountAndCreds()
+        val cacheKey = "${account.activeGameUid}:$month"
+        val cached = diarySummaryCache[cacheKey]
+        val now = System.currentTimeMillis()
+        if (!force && cached != null && now - cached.fetchedAtMillis < DIARY_THROTTLE_MS) {
+            return@runCatching cached
+        }
+        val fresh = executeWithCookieTokenRetry(account, initialCreds) { creds ->
+            apiClient.getTravelerDiarySummary(
+                credentials = creds,
+                gameUid = account.activeGameUid,
+                server = account.activeServer,
+                month = month,
+            )
+        }
+        diarySummaryCache[cacheKey] = fresh
+        if (fresh.dataMonth in 1..12) {
+            diarySummaryCache["${account.activeGameUid}:${fresh.dataMonth}"] = fresh
+        }
+        fresh
+    }
+
+    override suspend fun getTravelerDiaryDetail(
+        month: Int,
+        type: TravelerDiaryDetailType,
+        page: Int,
+    ): Result<TravelerDiaryDetailPage> = runCatching {
+        val (account, initialCreds) = requireActiveAccountAndCreds()
+        executeWithCookieTokenRetry(account, initialCreds) { creds ->
+            apiClient.getTravelerDiaryDetail(
+                credentials = creds,
+                gameUid = account.activeGameUid,
+                server = account.activeServer,
+                month = month,
+                type = type,
+                page = page,
+            )
+        }
+    }
+
+    private suspend fun <T> executeWithCookieTokenRetry(
+        account: MiyousheAccount,
+        initialCreds: MiyousheCredentials,
+        block: suspend (MiyousheCredentials) -> T,
+    ): T {
+        var creds = initialCreds
+        if (creds.cookieToken.isBlank() && creds.stoken.isNotBlank()) {
+            creds = refreshCookieTokenIfPossible(account, creds)
+        }
+        return try {
+            block(creds)
+        } catch (err: MiyousheApiException) {
+            if (err.kind == MiyousheApiException.Kind.COOKIE_EXPIRED && creds.stoken.isNotBlank()) {
+                val refreshed = refreshCookieTokenIfPossible(account, creds)
+                if (refreshed.cookieToken.isNotBlank() && refreshed.cookieToken != creds.cookieToken) {
+                    return block(refreshed)
+                }
+            }
+            throw err
+        }
+    }
+
+    private suspend fun refreshCookieTokenIfPossible(
+        account: MiyousheAccount,
+        creds: MiyousheCredentials,
+    ): MiyousheCredentials {
+        val newToken = apiClient.fetchCookieTokenBySToken(
+            stoken = creds.stoken,
+            mid = creds.mid,
+            uid = creds.accountId.ifBlank { account.id },
+        ).getOrDefault("")
+        if (newToken.isBlank()) return creds
+        val updated = creds.copy(cookieToken = newToken)
+        val withRaw = updated.copy(rawCookie = MiyousheCookieParser.buildRecordCookieHeader(updated))
+        try {
+            credentialStore.saveCredentials(account.id, withRaw)
+        } catch (_: Throwable) {
+        }
+        return withRaw
+    }
+
     private suspend fun requireActiveAccountAndCreds(): Pair<MiyousheAccount, MiyousheCredentials> {
         val account = accountDao.getActiveAccount()?.toDomain()
             ?: throw MiyousheApiException(
@@ -222,5 +312,6 @@ class MiyoushePlayerDataRepositoryImpl(
         private const val BOX_THROTTLE_MS = 180_000L // 3 minutes
         private const val CHRONICLE_THROTTLE_MS = 180_000L // 3 minutes
         private const val SIGN_STATUS_THROTTLE_MS = 120_000L // 2 minutes
+        private const val DIARY_THROTTLE_MS = 180_000L // 3 minutes
     }
 }

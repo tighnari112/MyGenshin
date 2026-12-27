@@ -115,6 +115,7 @@ fun MainShell(
     onOpenBattleChronicle: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onOpenGacha: () -> Unit,
+    onOpenTravelerDiary: () -> Unit,
     onOpenEnka: () -> Unit,
     onOpenPinnedTool: (String) -> Unit,
     onOpenCharacter: (characterId: String, initialTab: Int) -> Unit,
@@ -263,6 +264,7 @@ fun MainShell(
                         onOpenEnka = onOpenEnka,
                         onOpenBattleChronicle = onOpenBattleChronicle,
                         onOpenGacha = onOpenGacha,
+                        onOpenTravelerDiary = onOpenTravelerDiary,
                     )
                     GsTab.Wiki -> WikiRoute(
                         isActive = pagerState.settledPage == page,
@@ -321,6 +323,7 @@ fun MainShell(
                         activeAiSummary = activeAiSummary,
                         onOpenAiSettings = onOpenAiSettings,
                         onOpenGacha = onOpenGacha,
+                        onOpenTravelerDiary = onOpenTravelerDiary,
                         onOpenEnka = onOpenEnka,
                         autoSignInPrefs = autoSignInPrefs,
                         onToggleAutoSignIn = { enabled ->

@@ -6,16 +6,16 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Environment
 import android.provider.MediaStore
-import android.text.TextPaint
-import android.text.TextUtils
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import com.mygenshin.core.designsystem.theme.DarkGsColors
@@ -25,12 +25,24 @@ import com.mygenshin.core.model.GachaAnalytics
 import com.mygenshin.core.model.GachaMonthlyBucket
 import com.mygenshin.core.model.GachaPoolStats
 import com.mygenshin.core.model.GachaPoolType
-import java.io.File
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
 
+/**
+ * Offscreen 1080px flagship Genshin wish analysis report card generator.
+ * Designed in unified Starlit Obsidian-Gold (Dark) and Pearl Champagne-Frost (Light) aesthetics
+ * with an arc luck gauge, 2×2 KPI strip, reference-grid monthly bar chart, soft-pity threshold
+ * pool meters, and mini 5★ luck tiles.
+ */
 object GachaReportCardExporter {
+
+    private const val CARD_WIDTH = 1080
+    private const val PAD = 44f
+    private const val SHARED_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
+
     suspend fun render(
         summary: GachaAccountSummary,
         months: List<GachaMonthlyBucket>,
@@ -39,11 +51,739 @@ object GachaReportCardExporter {
         hideUid: Boolean,
     ): Bitmap = withContext(Dispatchers.Default) {
         val active = summary.pools.filter { it.totalPulls > 0 }
-        val pools = if (detailed) active else active.filter {
-            it.pool == GachaPoolType.CHARACTER_EVENT || it.pool == GachaPoolType.WEAPON_EVENT ||
-                it.pool == GachaPoolType.PERMANENT
-        }.ifEmpty { active.take(2) }
-        ReportPainter(Palette(dark)).draw(summary, months.takeLast(if (detailed) 12 else 6), pools, hideUid)
+        val pools = if (detailed) {
+            active
+        } else {
+            active.filter {
+                it.pool == GachaPoolType.CHARACTER_EVENT ||
+                    it.pool == GachaPoolType.WEAPON_EVENT ||
+                    it.pool == GachaPoolType.PERMANENT
+            }.ifEmpty { active.take(2) }
+        }
+        renderSync(
+            summary = summary,
+            months = months.takeLast(if (detailed) 12 else 6),
+            pools = pools,
+            darkTheme = dark,
+            hideUid = hideUid,
+        )
+    }
+
+    fun renderSync(
+        summary: GachaAccountSummary,
+        months: List<GachaMonthlyBucket>,
+        pools: List<GachaPoolStats>,
+        darkTheme: Boolean,
+        hideUid: Boolean,
+    ): Bitmap {
+        val tokens = if (darkTheme) DarkGsColors else LightGsColors
+        val goldBright = tokens.geo.primary.toArgb()
+        val goldDeep = tokens.rarity5.start.toArgb()
+        val blueAccent = tokens.hydro.primary.toArgb()
+        val emeraldAccent = tokens.anemo.primary.toArgb()
+        val coralAccent = tokens.pyro.primary.toArgb()
+        val violetAccent = tokens.electro.primary.toArgb()
+
+        val bgTop = if (darkTheme) 0xFF0E111A.toInt() else 0xFFF6F4EF.toInt()
+        val bgBottom = if (darkTheme) 0xFF090B11.toInt() else 0xFFEDEAE2.toInt()
+        val cardBg = if (darkTheme) 0xFF171B26.toInt() else 0xFFFFFFFF.toInt()
+        val innerBg = if (darkTheme) 0xFF212636.toInt() else 0xFFF4F5FA.toInt()
+        val borderArgb = if (darkTheme) 0x22FFFFFF else 0x14151B28
+        val textPrimary = if (darkTheme) 0xFFF4F6FA.toInt() else 0xFF141824.toInt()
+        val textSecondary = if (darkTheme) 0xFF9EA6B8.toInt() else 0xFF666E7F.toInt()
+
+        val heroH = 376f
+        val kpiGridH = 294f
+        val chartH = if (months.isEmpty()) 0f else 366f
+        val chartGap = if (months.isEmpty()) 0f else 24f
+        val poolHeights = pools.map { poolCardHeight(it) }
+        val poolsTotalH = poolHeights.sum() + (pools.size * 24f)
+        val totalHeight = (PAD + heroH + 24f + kpiGridH + 24f + chartH + chartGap + poolsTotalH + 64f).toInt()
+
+        val bitmap = Bitmap.createBitmap(CARD_WIDTH, totalHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+
+        // Atmospheric canvas backdrop
+        canvas.drawRect(
+            0f,
+            0f,
+            CARD_WIDTH.toFloat(),
+            totalHeight.toFloat(),
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(0f, 0f, 0f, totalHeight.toFloat(), bgTop, bgBottom, Shader.TileMode.CLAMP)
+            },
+        )
+        canvas.drawRect(
+            0f,
+            0f,
+            CARD_WIDTH.toFloat(),
+            520f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    CARD_WIDTH - 180f,
+                    160f,
+                    500f,
+                    withAlpha(goldBright, if (darkTheme) 56 else 38),
+                    Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP,
+                )
+            },
+        )
+
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg }
+        val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = innerBg }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderArgb
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+
+        // ======================== 1. Hero Celestial Banner ========================
+        val rating = GachaAnalytics.rate(summary)
+        val heroRect = RectF(PAD, PAD, CARD_WIDTH - PAD, PAD + heroH)
+        drawHeroBanner(
+            canvas = canvas,
+            rect = heroRect,
+            summary = summary,
+            rating = rating,
+            hideUid = hideUid,
+            darkTheme = darkTheme,
+            goldBright = goldBright,
+            goldDeep = goldDeep,
+            emeraldAccent = emeraldAccent,
+        )
+
+        // ======================== 2. 2×2 KPI Grid ========================
+        var y = heroRect.bottom + 24f
+        val fiveStarRateText = if (summary.totalPulls > 0) {
+            String.format(Locale.US, "%.2f%%", summary.totalFiveStars * 100.0 / summary.totalPulls)
+        } else {
+            "—"
+        }
+        val kpis = listOf(
+            KpiSpec("总计祈愿", String.format(Locale.US, "%,d 抽", summary.totalPulls), "全卡池累计记录", blueAccent),
+            KpiSpec("折算原石", String.format(Locale.US, "%,d", summary.totalPulls.toLong() * 160L), "按 160 原石 / 抽折算", goldDeep),
+            KpiSpec("5★ 总出货", "${summary.totalFiveStars} 金", "综合出金率 $fiveStarRateText", goldBright),
+            KpiSpec(
+                "限定小保底",
+                rating.winRate?.let { String.format(Locale.US, "%.1f%%", it * 100.0) } ?: "—",
+                rating.limitedAverage?.let { String.format(Locale.US, "限定均抽 %.1f 抽", it) } ?: "暂无限定出金",
+                emeraldAccent,
+            ),
+        )
+        val kpiGap = 20f
+        val kpiW = (CARD_WIDTH - PAD * 2 - kpiGap) / 2f
+        val kpiH = 137f
+        kpis.forEachIndexed { idx, spec ->
+            val col = idx % 2
+            val row = idx / 2
+            val left = PAD + col * (kpiW + kpiGap)
+            val top = y + row * (kpiH + kpiGap)
+            val rect = RectF(left, top, left + kpiW, top + kpiH)
+            drawKpiTile(canvas, rect, spec, cardPaint, borderPaint, textPrimary, textSecondary)
+        }
+        y += kpiGridH + 24f
+
+        // ======================== 3. Monthly Pulls Bar Chart ========================
+        if (months.isNotEmpty()) {
+            val chartRect = RectF(PAD, y, CARD_WIDTH - PAD, y + chartH)
+            drawMonthlyChartCard(
+                canvas = canvas,
+                rect = chartRect,
+                months = months,
+                cardPaint = cardPaint,
+                borderPaint = borderPaint,
+                goldBright = goldBright,
+                goldDeep = goldDeep,
+                blueAccent = blueAccent,
+                textPrimary = textPrimary,
+                textSecondary = textSecondary,
+                darkTheme = darkTheme,
+            )
+            y = chartRect.bottom + 24f
+        }
+
+        // ======================== 4. Per-Pool Cards ========================
+        pools.forEachIndexed { idx, stats ->
+            val h = poolHeights[idx]
+            val poolRect = RectF(PAD, y, CARD_WIDTH - PAD, y + h)
+            val poolAccent = when (stats.pool) {
+                GachaPoolType.CHARACTER_EVENT -> goldDeep
+                GachaPoolType.WEAPON_EVENT -> blueAccent
+                GachaPoolType.PERMANENT -> violetAccent
+                GachaPoolType.CHRONICLED -> coralAccent
+                GachaPoolType.NOVICE -> emeraldAccent
+            }
+            drawPoolCard(
+                canvas = canvas,
+                rect = poolRect,
+                stats = stats,
+                poolAccent = poolAccent,
+                cardPaint = cardPaint,
+                innerPaint = innerPaint,
+                borderPaint = borderPaint,
+                goldBright = goldBright,
+                goldDeep = goldDeep,
+                emeraldAccent = emeraldAccent,
+                coralAccent = coralAccent,
+                textPrimary = textPrimary,
+                textSecondary = textSecondary,
+                darkTheme = darkTheme,
+            )
+            y = poolRect.bottom + 24f
+        }
+
+        // ======================== 5. Footer ========================
+        val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textSecondary
+            textSize = 23f
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(
+            "Generated by MyGenshin · 祈愿分析战报",
+            CARD_WIDTH / 2f,
+            totalHeight - 24f,
+            footerPaint,
+        )
+        return bitmap
+    }
+
+    private fun poolCardHeight(stats: GachaPoolStats): Float =
+        if (stats.fiveStarHistory.isEmpty()) 224f else 404f
+
+    private data class KpiSpec(
+        val label: String,
+        val value: String,
+        val sub: String,
+        val accent: Int,
+    )
+
+    private fun drawHeroBanner(
+        canvas: Canvas,
+        rect: RectF,
+        summary: GachaAccountSummary,
+        rating: com.mygenshin.core.model.GachaLuckRating,
+        hideUid: Boolean,
+        darkTheme: Boolean,
+        goldBright: Int,
+        goldDeep: Int,
+        emeraldAccent: Int,
+    ) {
+        val heroStart = if (darkTheme) 0xFF171C2D.toInt() else 0xFF1D243B.toInt()
+        val heroMid = if (darkTheme) 0xFF21243B.toInt() else 0xFF282F4B.toInt()
+        val heroEnd = mixArgb(heroMid, goldDeep, 0.45f)
+
+        canvas.drawRoundRect(
+            rect,
+            38f,
+            38f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(
+                    rect.left,
+                    rect.top,
+                    rect.right,
+                    rect.bottom,
+                    intArrayOf(heroStart, heroMid, heroEnd),
+                    floatArrayOf(0f, 0.56f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            },
+        )
+        // Luminous radial aura behind score gauge
+        val gaugeCx = rect.right - 168f
+        val gaugeCy = rect.centerY() + 18f
+        canvas.drawRoundRect(
+            rect,
+            38f,
+            38f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    gaugeCx,
+                    gaugeCy,
+                    220f,
+                    withAlpha(goldBright, 95),
+                    Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP,
+                )
+            },
+        )
+        canvas.drawRoundRect(
+            rect,
+            38f,
+            38f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0x33FFFFFF
+                style = Paint.Style.STROKE
+                strokeWidth = 2f
+            },
+        )
+
+        val left = rect.left + 40f
+        val pillText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xF5FFFFFF.toInt()
+            textSize = 23f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+
+        // Top-left gilded tag
+        val badgeText = "原神祈愿战报"
+        val badgeW = pillText.measureText(badgeText)
+        val badgeRect = RectF(left, rect.top + 32f, left + badgeW + 32f, rect.top + 74f)
+        canvas.drawRoundRect(
+            badgeRect,
+            21f,
+            21f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(badgeRect.left, 0f, badgeRect.right, 0f, goldDeep, goldBright, Shader.TileMode.CLAMP)
+            },
+        )
+        canvas.drawText(badgeText, badgeRect.left + 16f, badgeRect.bottom - 13f, pillText)
+
+        // Top-right UID pill
+        val uidText = if (hideUid || summary.uid.isBlank()) "UID 已隐藏" else "UID ${summary.uid}"
+        val uidW = pillText.measureText(uidText)
+        val uidRect = RectF(rect.right - 36f - uidW - 32f, rect.top + 32f, rect.right - 36f, rect.top + 74f)
+        canvas.drawRoundRect(uidRect, 21f, 21f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x48000000 })
+        canvas.drawRoundRect(
+            uidRect,
+            21f,
+            21f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0x36FFFFFF
+                style = Paint.Style.STROKE
+                strokeWidth = 1.5f
+            },
+        )
+        canvas.drawText(uidText, uidRect.left + 16f, uidRect.bottom - 13f, pillText)
+
+        // Left: Luck tier title + comment + sub-pills
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 66f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText(ellipsize(rating.title, titlePaint, 560f), left, rect.top + 168f, titlePaint)
+
+        val commentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xD2FFFFFF.toInt()
+            textSize = 27f
+        }
+        canvas.drawText(ellipsize(rating.comment, commentPaint, 580f), left, rect.top + 220f, commentPaint)
+
+        // Bottom-left highlight chips
+        var chipX = left
+        val chipTop = rect.top + 266f
+        val avgLabel = rating.limitedAverage?.let { String.format(Locale.US, "限定均抽 %.1f", it) } ?: "蓄力祈愿中"
+        chipX = drawHeroGlassChip(canvas, chipX, chipTop, avgLabel, goldBright)
+        val winRate = rating.winRate
+        if (winRate != null) {
+            val winLabel = String.format(Locale.US, "不歪率 %.1f%%", winRate * 100.0)
+            drawHeroGlassChip(canvas, chipX + 14f, chipTop, winLabel, emeraldAccent)
+        }
+
+        // Right: 270° Luminous Arc Gauge
+        val gaugeR = 104f
+        val gaugeOval = RectF(gaugeCx - gaugeR, gaugeCy - gaugeR, gaugeCx + gaugeR, gaugeCy + gaugeR)
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x26FFFFFF
+            style = Paint.Style.STROKE
+            strokeWidth = 18f
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawArc(gaugeOval, 135f, 270f, false, trackPaint)
+
+        val sweep = if (summary.totalFiveStars > 0) 270f * (rating.score.coerceIn(0, 100) / 100f) else 0f
+        if (sweep > 0f) {
+            val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 18f
+                strokeCap = Paint.Cap.ROUND
+                shader = LinearGradient(
+                    gaugeOval.left,
+                    gaugeOval.bottom,
+                    gaugeOval.right,
+                    gaugeOval.top,
+                    goldDeep,
+                    mixArgb(goldBright, Color.WHITE, 0.3f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawArc(gaugeOval, 135f, sweep, false, progressPaint)
+        }
+
+        // Inner subtle decorative ring
+        canvas.drawCircle(
+            gaugeCx,
+            gaugeCy,
+            gaugeR - 20f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0x24FFFFFF
+                style = Paint.Style.STROKE
+                strokeWidth = 1.5f
+            },
+        )
+
+        val scoreText = if (summary.totalFiveStars == 0) "—" else rating.score.toString()
+        val scorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 72f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val scoreLblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xB8FFFFFF.toInt()
+            textSize = 22f
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText(scoreText, gaugeCx, gaugeCy + 20f, scorePaint)
+        canvas.drawText("欧气指数", gaugeCx, gaugeCy + 56f, scoreLblPaint)
+    }
+
+    private fun drawHeroGlassChip(
+        canvas: Canvas,
+        left: Float,
+        top: Float,
+        label: String,
+        accent: Int,
+    ): Float {
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = mixArgb(accent, Color.WHITE, 0.42f)
+            textSize = 23f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val w = textPaint.measureText(label)
+        val rect = RectF(left, top, left + w + 34f, top + 46f)
+        canvas.drawRoundRect(rect, 23f, 23f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(accent, 48) })
+        canvas.drawRoundRect(
+            rect,
+            23f,
+            23f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = withAlpha(accent, 145)
+                style = Paint.Style.STROKE
+                strokeWidth = 1.5f
+            },
+        )
+        canvas.drawText(label, rect.left + 17f, rect.bottom - 14f, textPaint)
+        return rect.right
+    }
+
+    private fun drawKpiTile(
+        canvas: Canvas,
+        rect: RectF,
+        spec: KpiSpec,
+        cardPaint: Paint,
+        borderPaint: Paint,
+        textPrimary: Int,
+        textSecondary: Int,
+    ) {
+        canvas.drawRoundRect(rect, 28f, 28f, cardPaint)
+        canvas.drawRoundRect(rect, 28f, 28f, borderPaint)
+
+        // Subtle left accent bar
+        val barRect = RectF(rect.left + 18f, rect.top + 30f, rect.left + 25f, rect.bottom - 30f)
+        canvas.drawRoundRect(barRect, 3.5f, 3.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = spec.accent })
+
+        val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textSecondary
+            textSize = 24f
+        }
+        val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textPrimary
+            textSize = 40f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textSecondary
+            textSize = 21f
+        }
+        val textLeft = rect.left + 40f
+        val maxW = rect.width() - 62f
+        canvas.drawText(spec.label, textLeft, rect.top + 42f, lblPaint)
+        canvas.drawText(ellipsize(spec.value, valPaint, maxW), textLeft, rect.top + 92f, valPaint)
+        canvas.drawText(ellipsize(spec.sub, subPaint, maxW), textLeft, rect.top + 122f, subPaint)
+    }
+
+    private fun drawMonthlyChartCard(
+        canvas: Canvas,
+        rect: RectF,
+        months: List<GachaMonthlyBucket>,
+        cardPaint: Paint,
+        borderPaint: Paint,
+        goldBright: Int,
+        goldDeep: Int,
+        blueAccent: Int,
+        textPrimary: Int,
+        textSecondary: Int,
+        darkTheme: Boolean,
+    ) {
+        canvas.drawRoundRect(rect, 34f, 34f, cardPaint)
+        canvas.drawRoundRect(rect, 34f, 34f, borderPaint)
+
+        val sectionPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textPrimary
+            textSize = 33f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText("月度抽数分布", rect.left + 34f, rect.top + 56f, sectionPaint)
+
+        val peak = months.maxBy { it.totalPulls }
+        val peakText = "峰值 ${peak.month} · ${peak.totalPulls} 抽"
+        val peakPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = goldDeep
+            textSize = 22f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val pw = peakPaint.measureText(peakText)
+        val peakRect = RectF(rect.right - 34f - pw - 28f, rect.top + 28f, rect.right - 34f, rect.top + 66f)
+        canvas.drawRoundRect(peakRect, 19f, 19f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(goldBright, if (darkTheme) 44 else 28) })
+        canvas.drawText(peakText, peakRect.left + 14f, peakRect.bottom - 11f, peakPaint)
+
+        // Subtle horizontal dashed gridlines
+        val plotLeft = rect.left + 38f
+        val plotRight = rect.right - 38f
+        val plotTop = rect.top + 124f
+        val plotBottom = rect.bottom - 66f
+        val plotH = plotBottom - plotTop
+
+        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = withAlpha(textSecondary, if (darkTheme) 42 else 36)
+            strokeWidth = 1.5f
+            pathEffect = DashPathEffect(floatArrayOf(8f, 8f), 0f)
+        }
+        canvas.drawLine(plotLeft, plotTop, plotRight, plotTop, gridPaint)
+        canvas.drawLine(plotLeft, plotTop + plotH * 0.5f, plotRight, plotTop + plotH * 0.5f, gridPaint)
+        val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = withAlpha(textSecondary, if (darkTheme) 72 else 64)
+            strokeWidth = 2f
+        }
+        canvas.drawLine(plotLeft, plotBottom, plotRight, plotBottom, basePaint)
+
+        val count = months.size.coerceAtLeast(1)
+        val slotW = (plotRight - plotLeft) / count
+        val barW = minOf(52f, slotW * 0.52f).coerceAtLeast(18f)
+        val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textPrimary
+            textSize = if (count > 9) 20f else 23f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val axisPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textSecondary
+            textSize = if (count > 9) 19f else 22f
+            textAlign = Paint.Align.CENTER
+        }
+
+        months.forEachIndexed { idx, bucket ->
+            val cx = plotLeft + slotW * (idx + 0.5f)
+            val ratio = bucket.totalPulls.toFloat() / peak.totalPulls.coerceAtLeast(1)
+            val barH = (plotH * ratio).coerceAtLeast(10f)
+            val top = plotBottom - barH
+            val barRect = RectF(cx - barW / 2f, top, cx + barW / 2f, plotBottom)
+            val hasGold = bucket.fiveStars > 0
+            val barStart = if (hasGold) goldBright else blueAccent
+            val barEnd = if (hasGold) withAlpha(goldDeep, 175) else withAlpha(blueAccent, 125)
+
+            canvas.drawRoundRect(
+                barRect,
+                10f,
+                10f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(0f, barRect.top, 0f, barRect.bottom, barStart, barEnd, Shader.TileMode.CLAMP)
+                },
+            )
+            if (hasGold) {
+                canvas.drawCircle(cx, top - 34f, 5.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = goldBright })
+            }
+            canvas.drawText(bucket.totalPulls.toString(), cx, top - 11f, numPaint)
+            val label = bucket.month.takeLast(5).replace('-', '/')
+            canvas.drawText(label, cx, plotBottom + 36f, axisPaint)
+        }
+    }
+
+    private fun drawPoolCard(
+        canvas: Canvas,
+        rect: RectF,
+        stats: GachaPoolStats,
+        poolAccent: Int,
+        cardPaint: Paint,
+        innerPaint: Paint,
+        borderPaint: Paint,
+        goldBright: Int,
+        goldDeep: Int,
+        emeraldAccent: Int,
+        coralAccent: Int,
+        textPrimary: Int,
+        textSecondary: Int,
+        darkTheme: Boolean,
+    ) {
+        canvas.drawRoundRect(rect, 34f, 34f, cardPaint)
+        canvas.drawRoundRect(rect, 34f, 34f, borderPaint)
+
+        val padX = 34f
+        val left = rect.left + padX
+        val right = rect.right - padX
+
+        // Accent dot + Pool title + right summary
+        canvas.drawCircle(left + 8f, rect.top + 48f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = poolAccent })
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textPrimary
+            textSize = 34f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText(stats.pool.displayName, left + 26f, rect.top + 59f, titlePaint)
+
+        val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textSecondary
+            textSize = 25f
+            textAlign = Paint.Align.RIGHT
+        }
+        val metaText = "${stats.totalPulls} 抽 · ${stats.fiveStarCount} 金 · ${stats.fourStarCount} 紫"
+        canvas.drawText(metaText, right, rect.top + 56f, metaPaint)
+
+        // Pity info line
+        val pity = stats.currentFiveStarPity
+        val maxPity = stats.pool.hardPity.coerceAtLeast(1)
+        val softPity = if (maxPity <= 80) 63 else 74
+        val pityPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textPrimary
+            textSize = 26f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        canvas.drawText("已垫 $pity / $maxPity 抽", left, rect.top + 118f, pityPaint)
+
+        val avgText = buildString {
+            append("平均 ")
+            append(if (stats.fiveStarCount > 0) String.format(Locale.US, "%.1f 抽", stats.averageFiveStarPity) else "—")
+            stats.fiftyFiftyWinRate?.let { append(String.format(Locale.US, " · 不歪 %.1f%%", it * 100.0)) }
+        }
+        val avgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = goldDeep
+            textSize = 25f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+        }
+        canvas.drawText(avgText, right, rect.top + 118f, avgPaint)
+
+        // Gradient pity meter + soft-pity tick mark
+        val barTop = rect.top + 140f
+        val barH = 18f
+        val barW = right - left
+        val trackRect = RectF(left, barTop, right, barTop + barH)
+        canvas.drawRoundRect(trackRect, 9f, 9f, innerPaint)
+        val progress = (pity.toFloat() / maxPity).coerceIn(0f, 1f)
+        if (progress > 0f) {
+            val fillEnd = left + (barW * progress).coerceAtLeast(barH)
+            val fillRect = RectF(left, barTop, fillEnd, barTop + barH)
+            val startC = if (pity >= softPity) coralAccent else poolAccent
+            val endC = if (pity >= softPity) goldBright else goldBright
+            canvas.drawRoundRect(
+                fillRect,
+                9f,
+                9f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(fillRect.left, 0f, fillRect.right, 0f, startC, endC, Shader.TileMode.CLAMP)
+                },
+            )
+        }
+        if (maxPity >= 80) {
+            val softX = left + barW * (softPity.toFloat() / maxPity)
+            canvas.drawLine(
+                softX,
+                barTop - 4f,
+                softX,
+                barTop + barH + 4f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (darkTheme) 0xBBFFFFFF.toInt() else 0x88141824.toInt()
+                    strokeWidth = 2.5f
+                },
+            )
+            val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = textSecondary
+                textSize = 18f
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText("软保底 $softPity", softX, barTop + barH + 26f, tickPaint)
+        }
+
+        if (stats.fiveStarHistory.isEmpty()) return
+
+        // Recent 5★ mini tiles (up to 5)
+        val recentLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = textSecondary
+            textSize = 23f
+        }
+        canvas.drawText("近期 5★ 出货（最新在左）", left, rect.top + 236f, recentLabelPaint)
+
+        val tileGap = 14f
+        val tileW = (barW - tileGap * 4) / 5f
+        val tileTop = rect.top + 256f
+        val tileH = 116f
+
+        stats.fiveStarHistory.take(5).forEachIndexed { idx, pull ->
+            val tl = left + idx * (tileW + tileGap)
+            val tileRect = RectF(tl, tileTop, tl + tileW, tileTop + tileH)
+            val luckColor = when {
+                pull.pityUsed <= 40 -> emeraldAccent
+                pull.pityUsed < softPity -> goldDeep
+                else -> coralAccent
+            }
+
+            canvas.drawRoundRect(tileRect, 20f, 20f, innerPaint)
+            canvas.drawRoundRect(
+                tileRect,
+                20f,
+                20f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = withAlpha(luckColor, if (darkTheme) 90 else 65)
+                    style = Paint.Style.STROKE
+                    strokeWidth = 2f
+                },
+            )
+
+            // Top colored accent strip
+            val capRect = RectF(tileRect.left + 22f, tileRect.top + 10f, tileRect.right - 22f, tileRect.top + 16f)
+            canvas.drawRoundRect(capRect, 3f, 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = luckColor })
+
+            val pityNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = luckColor
+                textSize = 34f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            val pityLabel = "${pull.pityUsed} 抽"
+            canvas.drawText(pityLabel, tileRect.centerX(), tileRect.top + 58f, pityNumPaint)
+
+            val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = textPrimary
+                textSize = 22f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            val displayName = if (pull.isStandardLoss) "${pull.record.name}·歪" else pull.record.name
+            canvas.drawText(ellipsize(displayName, namePaint, tileW - 18f), tileRect.centerX(), tileRect.bottom - 18f, namePaint)
+        }
+    }
+
+    private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
+        if (text.isEmpty() || paint.measureText(text) <= maxWidth) return text
+        val ellipsis = "…"
+        val target = (maxWidth - paint.measureText(ellipsis)).coerceAtLeast(0f)
+        var end = text.length
+        while (end > 0 && paint.measureText(text, 0, end) > target) end--
+        return text.substring(0, end) + ellipsis
+    }
+
+    private fun withAlpha(argb: Int, alpha: Int): Int =
+        (alpha.coerceIn(0, 255) shl 24) or (argb and 0x00FFFFFF)
+
+    private fun mixArgb(base: Int, overlay: Int, ratio: Float): Int {
+        val r = ratio.coerceIn(0f, 1f)
+        val inv = 1f - r
+        val red = (Color.red(base) * inv + Color.red(overlay) * r).toInt().coerceIn(0, 255)
+        val green = (Color.green(base) * inv + Color.green(overlay) * r).toInt().coerceIn(0, 255)
+        val blue = (Color.blue(base) * inv + Color.blue(overlay) * r).toInt().coerceIn(0, 255)
+        return Color.rgb(red, green, blue)
     }
 
     suspend fun saveToGallery(context: Context, bitmap: Bitmap) = withContext(Dispatchers.IO) {
@@ -68,9 +808,10 @@ object GachaReportCardExporter {
 
     suspend fun createShareIntent(context: Context, bitmap: Bitmap): Intent = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
-        val file = File.createTempFile("MyGenshin_Wish_", ".png", dir)
+        cleanupStaleCacheFiles(dir)
+        val file = File(dir, "MyGenshin_Wish_${System.currentTimeMillis()}.png")
         try {
-            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            FileOutputStream(file).use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             Intent(Intent.ACTION_SEND).apply {
                 type = "image/png"
@@ -83,180 +824,16 @@ object GachaReportCardExporter {
             throw error
         }
     }
-}
 
-// Independent of the current app mode so the preview and the exported PNG share the exact same palette.
-private class Palette(dark: Boolean) {
-    private val tokens = if (dark) DarkGsColors else LightGsColors
-    private val white = tokens.onRarity
-    private val navy = lerp(DarkGsColors.hydro.container, tokens.avatarScrim.copy(alpha = 1f), 0.54f)
-    private val panel = if (dark) lerp(navy, tokens.skillIconContainer, 0.55f) else white
-    private val ink = if (dark) white else navy
-    val background = if (dark) navy.toArgb() else lerp(white, tokens.hydro.container, 0.50f).toArgb()
-    val glow = if (dark) tokens.electro.container.toArgb() else tokens.geo.container.toArgb()
-    val card = panel.toArgb()
-    val text = ink.toArgb()
-    val muted = lerp(ink, panel, 0.35f).toArgb()
-    val track = lerp(panel, ink, 0.10f).toArgb()
-    val gold = (if (dark) tokens.geo.primary else tokens.rarity5.start).toArgb()
-    val blue = tokens.hydro.primary.toArgb()
-    val green = (if (dark) tokens.anemo.primary else tokens.anemo.onContainer).toArgb()
-    val red = (if (dark) tokens.resinFull else tokens.pyro.onContainer).toArgb()
-}
-
-private class ReportPainter(private val colors: Palette) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val type = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private lateinit var canvas: Canvas
-
-    // All section heights include a 24 px gutter. The same calculation drives allocation and drawing.
-    private fun poolHeight(pool: GachaPoolStats) = if (pool.fiveStarHistory.isEmpty()) 236 else 380
-
-    fun draw(
-        summary: GachaAccountSummary,
-        months: List<GachaMonthlyBucket>,
-        pools: List<GachaPoolStats>,
-        hideUid: Boolean,
-    ): Bitmap {
-        val chartHeight = if (months.isEmpty()) 0 else 348
-        val height = 768 + chartHeight + pools.sumOf(::poolHeight) + 112
-        val bitmap = Bitmap.createBitmap(1080, height, Bitmap.Config.ARGB_8888)
-        canvas = Canvas(bitmap)
-        canvas.drawColor(colors.background)
-        paint.shader = LinearGradient(0f, 0f, 480f, 790f, colors.glow, colors.background, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, 1080f, 800f, paint)
-        paint.shader = null
-        header(summary, hideUid)
-        var top = 768f
-        if (months.isNotEmpty()) {
-            chart(top, months)
-            top += chartHeight
-        }
-        pools.forEach {
-            pool(top, it)
-            top += poolHeight(it)
-        }
-        star(280f, top + 42f, 12f)
-        star(800f, top + 42f, 12f)
-        text("Generated by MyGenshin", 540f, top + 52f, 440f, 29f, colors.muted, center = true)
-        return bitmap
-    }
-
-    private fun header(summary: GachaAccountSummary, hideUid: Boolean) {
-        val rating = GachaAnalytics.rate(summary)
-        text("原神祈愿战报", 64f, 112f, 590f, 68f, colors.text, bold = true)
-        pill(if (hideUid) "UID 已隐藏" else "UID ${summary.uid}", 682f, 55f, 340f, colors.muted)
-        star(618f, 181f, 14f)
-        star(659f, 312f, 8f)
-        star(993f, 210f, 18f)
-        star(960f, 373f, 9f)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3f
-        paint.color = colors.gold
-        canvas.drawCircle(826f, 270f, 111f, paint)
-        paint.alpha = 96
-        canvas.drawCircle(826f, 270f, 122f, paint)
-        paint.style = Paint.Style.FILL
-        star(826f, 159f, 16f)
-        val score = if (summary.totalFiveStars == 0) "—" else rating.score.toString()
-        text(score, 826f, 286f, 183f, 90f, colors.gold, bold = true, center = true)
-        text("综合评分", 826f, 330f, 160f, 26f, colors.muted, center = true)
-        pill("祈愿评级", 64f, 172f, 182f, colors.gold)
-        text(rating.title, 64f, 303f, 554f, 62f, colors.gold, bold = true)
-        text(rating.comment, 64f, 367f, 628f, 30f, colors.text)
-        metric(48f, 420f, "总抽数", "%,d".format(Locale.US, summary.totalPulls))
-        metric(552f, 420f, "消耗原石（折算）", "%,d".format(Locale.US, summary.totalPulls * 160L))
-        metric(48f, 594f, "5★ 总数", summary.totalFiveStars.toString())
-        val average = rating.limitedAverage?.let { "%.1f 抽".format(Locale.US, it) } ?: "—"
-        val win = rating.winRate?.let { "%.1f%%".format(Locale.US, it * 100) } ?: "—"
-        metric(552f, 594f, "限定平均出金  /  小保底不歪率", "$average  /  $win")
-    }
-
-    private fun metric(x: Float, y: Float, label: String, value: String) {
-        box(x, y, 480f, 150f, 28f, colors.card)
-        text(label, x + 32f, y + 51f, 416f, 27f, colors.muted)
-        text(value, x + 32f, y + 116f, 416f, 47f, colors.text, bold = true)
-    }
-
-    private fun chart(y: Float, months: List<GachaMonthlyBucket>) {
-        val peak = months.maxBy { it.totalPulls }
-        box(48f, y, 984f, 324f, 32f, colors.card)
-        text("月度抽数", 84f, y + 62f, 270f, 36f, colors.text, bold = true)
-        text("金色为出金月   ·   峰值 ${peak.month}   ${peak.totalPulls} 抽", 371f, y + 60f, 624f, 27f, colors.muted)
-        val slot = 912f / months.size
-        val width = minOf(62f, slot * 0.56f)
-        months.forEachIndexed { index, month ->
-            val x = 84f + slot * (index + 0.5f)
-            val height = (124f * month.totalPulls / peak.totalPulls.coerceAtLeast(1)).coerceAtLeast(6f)
-            val color = if (month.fiveStars > 0) colors.gold else colors.blue
-            box(x - width / 2, y + 254f - height, width, height, 10f, color)
-            text(month.totalPulls.toString(), x, y + 116f + 124f - height, slot - 4, 25f, colors.text, center = true)
-            text(month.month.takeLast(5).replace('-', '/'), x, y + 295f, slot - 4, 24f, colors.muted, center = true)
-        }
-    }
-
-    private fun pool(y: Float, stats: GachaPoolStats) {
-        box(48f, y, 984f, poolHeight(stats) - 24f, 32f, colors.card)
-        text(stats.pool.displayName, 84f, y + 64f, 430f, 39f, colors.text, bold = true)
-        val totals = "${stats.totalPulls} 抽   ·   ${stats.fiveStarCount} 金   ·   ${stats.fourStarCount} 紫"
-        text(totals, 528f, y + 62f, 468f, 30f, colors.muted)
-        val pity = stats.currentFiveStarPity
-        val max = stats.pool.hardPity
-        val average = if (stats.fiveStarCount > 0) "%.1f 抽".format(Locale.US, stats.averageFiveStarPity) else "—"
-        text("已垫 $pity / $max", 84f, y + 127f, 430f, 30f, colors.text)
-        text("平均出金   $average", 528f, y + 127f, 468f, 30f, colors.gold)
-        box(84f, y + 154f, 912f, 16f, 8f, colors.track)
-        box(84f, y + 154f, 912f * (pity.toFloat() / max).coerceIn(0f, 1f), 16f, 8f, colors.gold)
-        if (stats.fiveStarHistory.isEmpty()) return
-        text("近期 5★   ·   最新在左", 84f, y + 227f, 700f, 26f, colors.muted)
-        stats.fiveStarHistory.take(5).forEachIndexed { index, pull ->
-            val color = when (pull.pityUsed) {
-                in 0..40 -> colors.green
-                in 41..73 -> colors.gold
-                else -> colors.red
+    private fun cleanupStaleCacheFiles(dir: File) {
+        val cutoff = System.currentTimeMillis() - SHARED_CACHE_MAX_AGE_MS
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.lastModified() < cutoff) {
+                try {
+                    file.delete()
+                } catch (_: SecurityException) {
+                }
             }
-            val x = 84f + index * 184f
-            val label = "${pull.pityUsed} 抽" + if (pull.isStandardLoss) " · 歪" else ""
-            pill(label, x, y + 246f, 172f, color)
-            text(pull.record.name, x + 86f, y + 333f, 168f, 25f, colors.muted, center = true)
         }
-    }
-
-    private fun pill(label: String, x: Float, y: Float, width: Float, color: Int) {
-        box(x, y, width, 56f, 28f, color, alpha = 32)
-        text(label, x + width / 2, y + 38f, width - 24, 28f, color, bold = true, center = true)
-    }
-
-    private fun box(x: Float, y: Float, w: Float, h: Float, radius: Float, color: Int, alpha: Int = 255) {
-        paint.color = color
-        paint.alpha = alpha
-        canvas.drawRoundRect(x, y, x + w, y + h, radius, radius, paint)
-    }
-
-    private fun star(x: Float, y: Float, r: Float) {
-        val path = Path().apply {
-            moveTo(x, y - r)
-            quadTo(x, y, x + r, y)
-            quadTo(x, y, x, y + r)
-            quadTo(x, y, x - r, y)
-            quadTo(x, y, x, y - r)
-        }
-        paint.color = colors.gold
-        canvas.drawPath(path, paint)
-    }
-
-    private fun text(
-        value: String, x: Float, baseline: Float, width: Float, size: Float, color: Int,
-        bold: Boolean = false, center: Boolean = false,
-    ) {
-        val line = value.take(128).replace('\n', ' ').replace('\r', ' ')
-        type.color = color
-        type.typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        type.textAlign = if (center) Paint.Align.CENTER else Paint.Align.LEFT
-        type.textSize = size
-        val measured = type.measureText(line)
-        if (measured > width) type.textSize = maxOf(size * width / measured, size * 0.75f)
-        val fitted = TextUtils.ellipsize(line, type, width, TextUtils.TruncateAt.END)
-        canvas.drawText(fitted, 0, fitted.length, x, baseline, type)
     }
 }

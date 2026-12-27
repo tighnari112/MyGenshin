@@ -46,4 +46,15 @@ interface PlayerDataRepository {
     suspend fun getSignInStatus(force: Boolean = false): Result<SignInStatus>
     suspend fun performSignIn(geetestValidation: GeetestValidation? = null): Result<SignInResult>
     suspend fun performAutoSignInAllAccounts(): List<Pair<MiyousheAccount, SignInResult>>
+
+    suspend fun getTravelerDiarySummary(
+        month: Int = 0,
+        force: Boolean = false,
+    ): Result<TravelerDiarySummary> = Result.failure(UnsupportedOperationException("当前环境不支持旅行者札记"))
+
+    suspend fun getTravelerDiaryDetail(
+        month: Int,
+        type: TravelerDiaryDetailType,
+        page: Int = 1,
+    ): Result<TravelerDiaryDetailPage> = Result.failure(UnsupportedOperationException("当前环境不支持旅行者札记明细"))
 }

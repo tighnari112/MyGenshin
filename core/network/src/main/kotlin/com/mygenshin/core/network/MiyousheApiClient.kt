@@ -23,6 +23,11 @@ import com.mygenshin.core.model.SignInAward
 import com.mygenshin.core.model.SignInResult
 import com.mygenshin.core.model.SignInStatus
 import com.mygenshin.core.model.SpiralAbyssRecord
+import com.mygenshin.core.model.TravelerDiaryDetailPage
+import com.mygenshin.core.model.TravelerDiaryDetailType
+import com.mygenshin.core.model.TravelerDiaryRecord
+import com.mygenshin.core.model.TravelerDiarySource
+import com.mygenshin.core.model.TravelerDiarySummary
 import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.model.WorldExplorationSummary
 import kotlinx.coroutines.CancellationException
@@ -1719,6 +1724,157 @@ class MiyousheApiClient(
         )
     }
 
+    // ======================== Traveler's Diary (旅行者札记) ========================
+
+    suspend fun getTravelerDiarySummary(
+        credentials: MiyousheCredentials,
+        gameUid: String,
+        server: String,
+        month: Int = 0,
+    ): TravelerDiarySummary = withContext(Dispatchers.IO) {
+        val (deviceId, deviceFp) = ensureDeviceIdentity()
+        val url = URL_LEDGER_MONTH_INFO.toHttpUrl().newBuilder()
+            .addQueryParameter("month", month.coerceIn(0, 12).toString())
+            .addQueryParameter("bind_uid", gameUid)
+            .addQueryParameter("bind_region", server)
+            .addQueryParameter("bbs_presentation_style", "fullscreen")
+            .addQueryParameter("bbs_auth_required", "true")
+            .addQueryParameter("mys_source", "GameRecord")
+            .build()
+        val req = Request.Builder()
+            .url(url)
+            .get()
+            .addLedgerWebHeaders(credentials, deviceId, deviceFp)
+            .build()
+        val data = executeAndUnwrap(req)
+        parseTravelerDiarySummary(data, fallbackUid = gameUid, fallbackServer = server)
+    }
+
+    suspend fun getTravelerDiaryDetail(
+        credentials: MiyousheCredentials,
+        gameUid: String,
+        server: String,
+        month: Int,
+        type: TravelerDiaryDetailType,
+        page: Int = 1,
+        pageSize: Int = 20,
+    ): TravelerDiaryDetailPage = withContext(Dispatchers.IO) {
+        val (deviceId, deviceFp) = ensureDeviceIdentity()
+        val safePage = page.coerceAtLeast(1)
+        val safeSize = pageSize.coerceIn(10, 100)
+        val url = URL_LEDGER_MONTH_DETAIL.toHttpUrl().newBuilder()
+            .addQueryParameter("month", month.coerceIn(1, 12).toString())
+            .addQueryParameter("current_page", safePage.toString())
+            .addQueryParameter("page_size", safeSize.toString())
+            .addQueryParameter("type", type.apiType.toString())
+            .addQueryParameter("bind_uid", gameUid)
+            .addQueryParameter("bind_region", server)
+            .addQueryParameter("bbs_presentation_style", "fullscreen")
+            .addQueryParameter("bbs_auth_required", "true")
+            .build()
+        val req = Request.Builder()
+            .url(url)
+            .get()
+            .addLedgerWebHeaders(credentials, deviceId, deviceFp)
+            .build()
+        val data = executeAndUnwrap(req)
+        parseTravelerDiaryDetail(data, month = month, type = type, page = safePage, pageSize = safeSize)
+    }
+
+    private fun Request.Builder.addLedgerWebHeaders(
+        credentials: MiyousheCredentials,
+        deviceId: String,
+        deviceFp: String,
+    ): Request.Builder {
+        val cookieHeader = MiyousheCookieParser.buildRecordCookieHeader(credentials)
+        return this
+            .header("Cookie", cookieHeader)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Referer", REFERER_RECORD)
+            .header("Origin", ORIGIN_RECORD)
+            .header("x-rpc-device_id", deviceId)
+            .header("x-rpc-device_fp", deviceFp)
+    }
+
+    internal fun parseTravelerDiarySummary(
+        data: JsonObject,
+        fallbackUid: String = "",
+        fallbackServer: String = "",
+    ): TravelerDiarySummary {
+        val dayData = data["day_data"] as? JsonObject
+        val monthData = data["month_data"] as? JsonObject
+        val optionalMonths = (data["optional_month"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }
+            ?.filter { it in 1..12 }
+            ?.distinct()
+            .orEmpty()
+        val sources = (monthData?.get("group_by") as? JsonArray)
+            ?.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                TravelerDiarySource(
+                    actionId = obj.int("action_id"),
+                    actionName = obj.str("action").ifBlank { "其他" },
+                    amount = obj.int("num").coerceAtLeast(0),
+                    percent = obj.int("percent").coerceIn(0, 100),
+                )
+            }
+            .orEmpty()
+        val currentMonth = data.int("month")
+        val dataMonth = data.int("data_month", currentMonth)
+        return TravelerDiarySummary(
+            uid = data.str("uid").ifBlank { fallbackUid },
+            region = data.str("region").ifBlank { fallbackServer },
+            nickname = data.str("nickname"),
+            date = data.str("date"),
+            month = currentMonth,
+            dataMonth = dataMonth,
+            dataLastMonth = data.int("data_last_month"),
+            optionalMonths = optionalMonths.ifEmpty { listOfNotNull(dataMonth.takeIf { it in 1..12 }) },
+            todayPrimogems = dayData?.int("current_primogems")?.coerceAtLeast(0) ?: 0,
+            todayMora = dayData?.int("current_mora")?.coerceAtLeast(0) ?: 0,
+            yesterdayPrimogems = dayData?.int("last_primogems")?.coerceAtLeast(0) ?: 0,
+            yesterdayMora = dayData?.int("last_mora")?.coerceAtLeast(0) ?: 0,
+            monthPrimogems = monthData?.int("current_primogems")?.coerceAtLeast(0) ?: 0,
+            monthMora = monthData?.int("current_mora")?.coerceAtLeast(0) ?: 0,
+            lastMonthPrimogems = monthData?.int("last_primogems")?.coerceAtLeast(0) ?: 0,
+            lastMonthMora = monthData?.int("last_mora")?.coerceAtLeast(0) ?: 0,
+            primogemsRate = monthData?.int("primogems_rate") ?: 0,
+            moraRate = monthData?.int("mora_rate") ?: 0,
+            sources = sources,
+            fetchedAtMillis = System.currentTimeMillis(),
+        )
+    }
+
+    internal fun parseTravelerDiaryDetail(
+        data: JsonObject,
+        month: Int,
+        type: TravelerDiaryDetailType,
+        page: Int,
+        pageSize: Int = 20,
+    ): TravelerDiaryDetailPage {
+        val records = (data["list"] as? JsonArray)
+            ?.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val name = obj.str("action")
+                if (name.isBlank()) return@mapNotNull null
+                TravelerDiaryRecord(
+                    actionId = obj.int("action_id"),
+                    actionName = name,
+                    time = obj.str("time"),
+                    amount = obj.int("num"),
+                )
+            }
+            .orEmpty()
+        return TravelerDiaryDetailPage(
+            month = month,
+            type = type,
+            page = page,
+            records = records,
+            hasMore = records.size >= pageSize,
+        )
+    }
+
     private fun buildSignInUserAgent(profile: MiyousheDeviceProfile): String =
         "Mozilla/5.0 (Linux; Android ${profile.osVersion}; ${profile.model} Build/${profile.display}; wv) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36 " +
@@ -1804,5 +1960,7 @@ class MiyousheApiClient(
         private const val URL_SIGN_HOME = "https://api-takumi.mihoyo.com/event/luna/home"
         private const val URL_SIGN_INFO = "https://api-takumi.mihoyo.com/event/luna/info"
         private const val URL_SIGN_EXECUTE = "https://api-takumi.mihoyo.com/event/luna/sign"
+        private const val URL_LEDGER_MONTH_INFO = "https://hk4e-api.mihoyo.com/event/ys_ledger/monthInfo"
+        private const val URL_LEDGER_MONTH_DETAIL = "https://hk4e-api.mihoyo.com/event/ys_ledger/monthDetail"
     }
 }

@@ -82,6 +82,7 @@ fun BoxRoute(
     onOpenEnka: () -> Unit = {},
     onOpenBattleChronicle: () -> Unit = {},
     onOpenGacha: () -> Unit = {},
+    onOpenTravelerDiary: () -> Unit = {},
 ) {
     val viewModel: BoxViewModel = viewModel(
         factory = BoxViewModel.factory(
@@ -105,6 +106,7 @@ fun BoxRoute(
         onOpenEnka = onOpenEnka,
         onOpenBattleChronicle = onOpenBattleChronicle,
         onOpenGacha = onOpenGacha,
+        onOpenTravelerDiary = onOpenTravelerDiary,
         onStartVerification = { showVerifySheet = true },
     )
 
@@ -127,6 +129,7 @@ fun BoxScreen(
     onOpenEnka: () -> Unit = {},
     onOpenBattleChronicle: () -> Unit = {},
     onOpenGacha: () -> Unit = {},
+    onOpenTravelerDiary: () -> Unit = {},
     onStartVerification: () -> Unit = {},
 ) {
     val filtered = remember(state.characters, state.filter) {
@@ -161,6 +164,7 @@ fun BoxScreen(
                 onOpenEnka = onOpenEnka,
                 onOpenBattleChronicle = onOpenBattleChronicle,
                 onOpenGacha = onOpenGacha,
+                onOpenTravelerDiary = onOpenTravelerDiary,
             )
         }
         if (!state.isLoggedIn) {
@@ -367,35 +371,53 @@ private fun BoxQuickHubRow(
     onOpenEnka: () -> Unit,
     onOpenBattleChronicle: () -> Unit,
     onOpenGacha: () -> Unit,
+    onOpenTravelerDiary: () -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GsTheme.spacing.pageHorizontal)
             .padding(bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        BoxQuickHubTile(
-            title = "Enka 展柜",
-            subtitle = "练度面板",
-            symbol = GsIcons.Search,
-            onClick = onOpenEnka,
-            modifier = Modifier.weight(1f),
-        )
-        BoxQuickHubTile(
-            title = "战绩中心",
-            subtitle = "深渊剧诗",
-            symbol = GsIcons.TabToday,
-            onClick = onOpenBattleChronicle,
-            modifier = Modifier.weight(1f),
-        )
-        BoxQuickHubTile(
-            title = "抽卡统计",
-            subtitle = "记录走势",
-            symbol = GsIcons.Bookmark,
-            onClick = onOpenGacha,
-            modifier = Modifier.weight(1f),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BoxQuickHubTile(
+                title = "Enka 展柜",
+                subtitle = "练度面板",
+                symbol = GsIcons.Search,
+                onClick = onOpenEnka,
+                modifier = Modifier.weight(1f),
+            )
+            BoxQuickHubTile(
+                title = "战绩中心",
+                subtitle = "深渊探索",
+                symbol = GsIcons.TabToday,
+                onClick = onOpenBattleChronicle,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BoxQuickHubTile(
+                title = "抽卡统计",
+                subtitle = "记录走势",
+                symbol = GsIcons.Bookmark,
+                onClick = onOpenGacha,
+                modifier = Modifier.weight(1f),
+            )
+            BoxQuickHubTile(
+                title = "旅行者札记",
+                subtitle = "原石月报",
+                symbol = GsIcons.TabProfile,
+                onClick = onOpenTravelerDiary,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 

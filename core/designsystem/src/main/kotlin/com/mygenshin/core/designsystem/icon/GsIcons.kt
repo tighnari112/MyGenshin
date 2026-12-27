@@ -107,6 +107,8 @@ object GsIcons {
         @Composable get() = CheckVector
     val Redo: ImageVector
         @Composable get() = RedoVector
+    val Share: ImageVector
+        @Composable get() = ShareVector
 }
 
 private fun strokeIcon(
@@ -363,5 +365,17 @@ private val RedoVector: ImageVector by lazy {
         arcTo(5f, 5f, 0f, false, false, 5.5f, 14.5f)
         arcTo(5f, 5f, 0f, false, false, 10.5f, 19.5f)
         lineTo(14.5f, 19.5f)
+    }
+}
+
+private val ShareVector: ImageVector by lazy {
+    strokeIcon("GsShare") {
+        moveTo(12f, 3.5f); lineTo(12f, 14.5f)
+        moveTo(8f, 7.5f); lineTo(12f, 3.5f); lineTo(16f, 7.5f)
+        moveTo(5f, 13.5f); lineTo(5f, 18.5f)
+        arcTo(1.5f, 1.5f, 0f, false, false, 6.5f, 20f)
+        lineTo(17.5f, 20f)
+        arcTo(1.5f, 1.5f, 0f, false, false, 19f, 18.5f)
+        lineTo(19f, 13.5f)
     }
 }
