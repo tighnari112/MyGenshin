@@ -325,6 +325,33 @@ internal fun AssistantQuickParamsSheet(
                 )
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (state.selectedContextChips.isEmpty()) {
+                        "附加特定角色或本地上下文（输入 @ 也可呼出）"
+                    } else {
+                        "已附加 ${state.selectedContextChips.size} 项上下文"
+                    },
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "选择上下文",
+                    onClick = {
+                        onAction(AssistantAction.DismissQuickParamsSheet)
+                        onAction(AssistantAction.OpenContextPickerSheet)
+                    },
+                    minHeight = 40.dp,
+                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    colors = ButtonDefaults.textButtonColors(),
+                )
+            }
+
             Spacer(Modifier.height(spacing.sm))
         }
     }

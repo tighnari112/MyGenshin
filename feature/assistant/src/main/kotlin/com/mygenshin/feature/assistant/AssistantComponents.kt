@@ -63,7 +63,6 @@ import com.mygenshin.core.genui.validation.GenUiWikiIndex
 import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatSession
 import com.mygenshin.core.model.AiContentBlock
-import com.mygenshin.core.model.AiContextChip
 import com.mygenshin.core.model.AiMessageSegment
 import com.mygenshin.core.model.AiTeamCardParser
 import com.mygenshin.core.model.AiTeamMemberSuggestion
@@ -1358,7 +1357,7 @@ internal fun AssistantInputBar(
     val spacing = GsTheme.spacing
     val controlHeight = with(LocalDensity.current) { maxOf(50.dp, 26.sp.toDp() + 20.dp) }
     val hasInput = state.input.isNotBlank()
-    val actionCorner = 18.dp
+    val actionCorner = 24.dp
     val glassShape = RoundedCornerShape(actionCorner)
     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val barBottom = contentPadding.calculateBottomPadding()
@@ -1398,7 +1397,9 @@ internal fun AssistantInputBar(
                 )
             }
         }
-        ContextChipRow(state = state, backdrop = backdrop, onAction = onAction)
+        if (state.selectedContextChips.isNotEmpty()) {
+            AttachedContextChipRow(state = state, backdrop = backdrop, onAction = onAction)
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1510,24 +1511,11 @@ internal fun AssistantInputBar(
 }
 
 @Composable
-private fun ContextChipRow(
+private fun AttachedContextChipRow(
     state: AssistantUiState,
     backdrop: GsBackdrop,
     onAction: (AssistantAction) -> Unit,
 ) {
-    val characterChips = state.selectedContextChips.filterIsInstance<AiContextChip.Character>()
-    val modelShort = remember(state.activeConfig?.model) {
-        state.activeConfig?.model
-            ?.substringAfterLast('/')
-            ?.take(18)
-            ?.ifBlank { "未选模型" }
-            ?: "未配置 AI"
-    }
-    val effortTag = if (state.generationOptions.reasoningEffort != com.mygenshin.core.model.AiReasoningEffort.DEFAULT) {
-        "·${state.generationOptions.reasoningEffort.displayName}"
-    } else {
-        ""
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1536,38 +1524,9 @@ private fun ContextChipRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ContextChipPill(
-            label = "$modelShort$effortTag",
-            selected = false,
-            backdrop = backdrop,
-            onClick = { onAction(AssistantAction.OpenQuickParamsSheet) },
-        )
-        ContextChipPill(
-            label = if (state.generationOptions.detailedOutput) "详尽解析" else "简洁输出",
-            selected = state.generationOptions.detailedOutput,
-            backdrop = backdrop,
-            onClick = { onAction(AssistantAction.ToggleDetailedOutput) },
-        )
-        ContextChipPill(
-            label = "+ @角色",
-            selected = characterChips.isNotEmpty(),
-            backdrop = backdrop,
-            onClick = { onAction(AssistantAction.OpenContextPickerSheet) },
-        )
-        BaseContextChips.forEach { chip ->
-            val selected = state.selectedContextChips.any {
-                contextChipKey(it) == contextChipKey(chip)
-            }
+        state.selectedContextChips.forEach { chip ->
             ContextChipPill(
-                label = chip.label,
-                selected = selected,
-                backdrop = backdrop,
-                onClick = { onAction(AssistantAction.ToggleContextChip(chip)) },
-            )
-        }
-        characterChips.forEach { chip ->
-            ContextChipPill(
-                label = chip.label,
+                label = "${chip.label} ×",
                 selected = true,
                 backdrop = backdrop,
                 onClick = { onAction(AssistantAction.RemoveContextChip(chip)) },

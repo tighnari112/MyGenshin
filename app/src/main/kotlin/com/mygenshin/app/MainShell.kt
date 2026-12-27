@@ -1,9 +1,23 @@
 package com.mygenshin.app
 
+import android.view.RoundedCorner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -14,14 +28,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mygenshin.core.designsystem.effect.GsBackdrop
 import com.mygenshin.core.designsystem.effect.gsBackdropSource
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
+import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.model.AutoSignInPrefs
 import com.mygenshin.core.model.WikiSyncStatus
@@ -32,12 +56,12 @@ import com.mygenshin.feature.today.TodayRoute
 import com.mygenshin.feature.wiki.WikiRoute
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class GsTab(val label: String, val symbol: VariableSymbol) {
@@ -73,11 +97,6 @@ fun MainShell(
     val stateHolder = rememberSaveableStateHolder()
     val backdrop = rememberGsBackdrop()
     val coroutineScope = rememberCoroutineScope()
-    val vectors = remember {
-        GsTab.entries.associateWith { tab ->
-            tab.symbol.toImageVector(weight = SymbolWeights.Medium)
-        }
-    }
 
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
@@ -105,30 +124,13 @@ fun MainShell(
         .collectAsStateWithLifecycle(initialValue = com.mygenshin.core.model.AiChatGenerationOptions())
     val activeAiSummary = activeAiConfig?.let { "${it.name} · ${it.model}" } ?: "未配置"
 
-    val floatingBarShape = RoundedCornerShape(32.dp)
     Scaffold(
         bottomBar = {
-            FloatingNavigationBar(
-                modifier = Modifier
-                    .gsFrostedSurface(backdrop, floatingBarShape)
-                    .border(
-                        width = 0.75.dp,
-                        color = MiuixTheme.colorScheme.outline.copy(alpha = 0.45f),
-                        shape = floatingBarShape,
-                    ),
-                color = Color.Transparent,
-                cornerRadius = 32.dp,
-                showDivider = false,
-            ) {
-                GsTab.entries.forEach { tab ->
-                    FloatingNavigationBarItem(
-                        selected = tab == current,
-                        onClick = { current = tab },
-                        icon = vectors.getValue(tab),
-                        label = tab.label,
-                    )
-                }
-            }
+            ConcentricFloatingNavBar(
+                current = current,
+                backdrop = backdrop,
+                onSelect = { current = it },
+            )
         },
     ) { innerPadding ->
         Box(
@@ -235,6 +237,116 @@ fun MainShell(
                         onExportBackupJson = { container.backupManager.exportBackupJson() },
                         onParseBackupJson = { raw -> container.backupManager.parseBackupJson(raw) },
                         onRestoreBackup = { env -> container.backupManager.restoreBackup(env) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Full-width frosted floating bottom navigation bar with hardware-concentric corner alignment.
+ *
+ * Reads Android 12+ physical screen bottom corner radius (`RoundedCorner.POSITION_BOTTOM_LEFT`)
+ * and subtracts the bar's edge inset so the floating capsule traces the display bezel concentrically,
+ * while spanning full card width (`horizontalMargin = 14.dp`) with 5 evenly weighted tabs.
+ */
+@Composable
+private fun ConcentricFloatingNavBar(
+    current: GsTab,
+    backdrop: GsBackdrop,
+    onSelect: (GsTab) -> Unit,
+) {
+    val colorScheme = MiuixTheme.colorScheme
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val navInsetsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    val horizontalMargin = GsTheme.spacing.pageHorizontal
+    val bottomMargin = maxOf(horizontalMargin, navInsetsBottom - 4.dp)
+    val barHeight = 64.dp
+
+    val screenCornerDp = remember(view, density, navInsetsBottom) {
+        val insets = view.rootWindowInsets
+        val cornerPx = insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius
+            ?: insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius
+            ?: 0
+        if (cornerPx > 0) with(density) { cornerPx.toDp() } else 44.dp
+    }
+    val concentricRadius = (screenCornerDp - horizontalMargin).coerceIn(20.dp, barHeight / 2)
+    val barShape = RoundedCornerShape(concentricRadius)
+    val itemPillShape = RoundedCornerShape((concentricRadius - 6.dp).coerceAtLeast(16.dp))
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = horizontalMargin, end = horizontalMargin, bottom = bottomMargin),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(barHeight)
+                .gsFrostedSurface(backdrop, barShape)
+                .border(
+                    width = 0.75.dp,
+                    color = colorScheme.outline.copy(alpha = 0.45f),
+                    shape = barShape,
+                )
+                .clip(barShape)
+                .selectableGroup()
+                .padding(horizontal = 6.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GsTab.entries.forEach { tab ->
+                val selected = tab == current
+                val itemColor = if (selected) {
+                    colorScheme.primary
+                } else {
+                    colorScheme.onSurfaceVariantSummary
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clip(itemPillShape)
+                        .then(
+                            if (selected) {
+                                Modifier.background(
+                                    color = colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                    shape = itemPillShape,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .semantics { this.selected = selected }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onSelect(tab) },
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                ) {
+                    Icon(
+                        painter = rememberSymbolPainter(
+                            symbol = tab.symbol,
+                            weight = if (selected) SymbolWeights.Medium else SymbolWeights.Regular,
+                        ),
+                        contentDescription = tab.label,
+                        tint = itemColor,
+                        modifier = Modifier.size(23.dp),
+                    )
+                    Text(
+                        text = tab.label,
+                        style = GsTheme.emphasized(
+                            MiuixTheme.textStyles.footnote2.copy(fontSize = 10.5.sp, lineHeight = 12.sp),
+                            if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = itemColor,
+                        maxLines = 1,
                     )
                 }
             }
