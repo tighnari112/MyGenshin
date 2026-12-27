@@ -19,11 +19,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.Rarity
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class GsAvatarSize(val size: Dp, val dot: Dp) {
     Small(40.dp, 12.dp),
@@ -55,7 +53,7 @@ fun GsAvatar(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .squircleClip(cornerRadius = radius)
+                .gsClip(cornerRadius = radius)
                 .background(colors.rarity(rarity).brush())
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
             contentAlignment = Alignment.Center,
@@ -63,10 +61,10 @@ fun GsAvatar(
             if (image != null) {
                 image()
             } else {
-                Text(
+                GsText(
                     text = name.take(1),
                     color = colors.onRarity,
-                    style = (if (size == GsAvatarSize.Small) MiuixTheme.textStyles.body1 else MiuixTheme.textStyles.title3)
+                    style = (if (size == GsAvatarSize.Small) GsTheme.textStyles.body1 else GsTheme.textStyles.title3)
                         .copy(fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
                 )
@@ -80,7 +78,7 @@ fun GsAvatar(
                         .background(colors.avatarScrim),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
+                    GsText(
                         text = badgeText,
                         style = GsTheme.typography.badge,
                         color = colors.onRarity,
@@ -98,7 +96,7 @@ fun GsAvatar(
                     .size(dotSize)
                     .clip(CircleShape)
                     .background(colors.element(element).primary)
-                    .border(1.5.dp, MiuixTheme.colorScheme.surfaceContainer, CircleShape),
+                    .border(1.5.dp, GsTheme.colorScheme.surfaceContainer, CircleShape),
             )
         }
     }

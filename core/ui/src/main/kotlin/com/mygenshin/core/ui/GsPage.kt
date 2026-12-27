@@ -1,7 +1,9 @@
 package com.mygenshin.core.ui
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -32,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -42,19 +45,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
+import com.itos.coui.effect.CouiFloatingRenderer
+import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.icon.Icon as CouiIcon
+import com.itos.coui.scroll.rememberCouiOverscrollEffect
+import com.itos.coui.topappbar.TopAppBarButton
+import com.itos.coui.topappbar.TopAppBarSurface
 import com.mygenshin.core.designsystem.effect.GsBackdrop
 import com.mygenshin.core.designsystem.effect.gsBackdropSource
 import com.mygenshin.core.designsystem.effect.gsProgressiveTopBarBlur
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 private val ExpandedTitleLine = 46.sp
 private val CollapsedTitleLine = 30.sp
@@ -102,14 +104,8 @@ fun rememberGsTopBarCollapseFraction(listState: LazyListState): Float {
 }
 
 /**
- * Continuous left-aligned collapsing top bar backed by progressive blur.
- *
- * - Single `Text` title smoothly interpolates font size (`38.sp -> 24.sp`) and position as scroll
- *   progresses: zero cross-fade discontinuity, zero center-vs-left teleport.
- * - Collapsed title is ALWAYS anchored at top-left (at `20.dp` on root tabs, or cleanly beside
- *   the navigation icon on secondary screens).
- * - Set [alwaysCollapsed] to `true` for non-collapsing screens (like chat) so the title rests
- *   cleanly in the top-left collapsed position with zero excess vertical space.
+ * Continuous left-aligned collapsing top bar backed by COUI-Kit's `TopAppBarSurface`
+ * progressive blur on API 33+ and clean gradient fallback on API 31–32 / `reduceEffects`.
  */
 @Composable
 fun GsCollapsingTopBar(
@@ -122,7 +118,7 @@ fun GsCollapsingTopBar(
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val density = LocalDensity.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val fraction = if (alwaysCollapsed) 1f else collapseFraction.coerceIn(0f, 1f)
@@ -142,7 +138,6 @@ fun GsCollapsingTopBar(
     } else {
         20.dp
     }
-    // Reserve the entire action area before the title reaches the icon row.
     val insetFraction = (fraction * 10f).coerceIn(0f, 1f)
     val titleStartPadding = lerp(expandedStart, collapsedStart, insetFraction)
     val titleEndPadding = lerp(20.dp, maxOf(20.dp, actionsWidthDp + 16.dp), insetFraction)
@@ -152,78 +147,98 @@ fun GsCollapsingTopBar(
     val titleLineHeight = lerp(ExpandedTitleLine, CollapsedTitleLine, fraction)
     val subtitleAlpha = (1f - fraction * 1.9f).coerceIn(0f, 1f)
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .gsProgressiveTopBarBlur(topBackdrop)
-            .padding(top = statusBarTop)
-            .height(currentHeight),
-    ) {
+    val barContent: @Composable () -> Unit = {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(collapsedHeight),
+                .height(currentHeight),
         ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .padding(start = 4.dp)
-                    .onSizeChanged { navIconWidthPx = it.width },
-                contentAlignment = Alignment.CenterStart,
+                    .fillMaxWidth()
+                    .height(collapsedHeight),
             ) {
-                navigationIcon()
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 8.dp)
+                        .onSizeChanged { navIconWidthPx = it.width },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    navigationIcon()
+                }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 10.dp)
+                        .onSizeChanged { actionsWidthPx = it.width },
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions,
+                )
             }
-            Row(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 8.dp)
-                    .onSizeChanged { actionsWidthPx = it.width },
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = actions,
-            )
-        }
 
-        // Single continuous left-aligned title morphing smoothly in-place (inherits custom font weight)
-        Text(
-            text = title,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .padding(
-                    start = titleStartPadding,
-                    top = titleTopPadding,
-                    end = titleEndPadding,
-                ),
-            style = GsTheme.emphasized(
-                style = MiuixTheme.textStyles.title1.copy(
-                    fontSize = titleFontSize,
-                    lineHeight = titleLineHeight,
-                ),
-                weight = FontWeight.SemiBold,
-            ),
-            color = colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-
-        if (hasSubtitle && subtitleAlpha > 0.01f) {
-            Text(
-                text = subtitle,
+            GsText(
+                text = title,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
                     .padding(
-                        start = expandedStart,
-                        top = titleTopPadding + with(density) { titleLineHeight.toDp() },
-                        end = 20.dp,
-                    )
-                    .alpha(subtitleAlpha),
-                style = MiuixTheme.textStyles.footnote1.copy(lineHeight = SubtitleLine),
-                color = colorScheme.onSurfaceVariantSummary,
+                        start = titleStartPadding,
+                        top = titleTopPadding,
+                        end = titleEndPadding,
+                    ),
+                style = GsTheme.emphasized(
+                    style = GsTheme.textStyles.title1.copy(
+                        fontSize = titleFontSize,
+                        lineHeight = titleLineHeight,
+                    ),
+                    weight = FontWeight.SemiBold,
+                ),
+                color = colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+
+            if (hasSubtitle && subtitleAlpha > 0.01f) {
+                GsText(
+                    text = subtitle,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .padding(
+                            start = expandedStart,
+                            top = titleTopPadding + with(density) { titleLineHeight.toDp() },
+                            end = 20.dp,
+                        )
+                        .alpha(subtitleAlpha),
+                    style = GsTheme.textStyles.footnote1.copy(lineHeight = SubtitleLine),
+                    color = colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+
+    val couiBackdrop = topBackdrop.coui
+    if (GsTheme.effects.blurEnabled && couiBackdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        TopAppBarSurface(
+            modifier = modifier.fillMaxWidth(),
+            backdrop = couiBackdrop,
+            dark = GsTheme.isDark,
+            gradientColor = colorScheme.background,
+        ) {
+            barContent()
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .gsProgressiveTopBarBlur(topBackdrop)
+                .padding(top = statusBarTop),
+        ) {
+            barContent()
         }
     }
 }
@@ -242,6 +257,7 @@ fun GsPage(
 ) {
     val spacing = GsTheme.spacing
     val topBackdrop = rememberGsBackdrop()
+    val overscrollEffect = rememberCouiOverscrollEffect()
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val collapseFraction = rememberGsTopBarCollapseFraction(listState)
     val topContentPadding = statusBarTop + gsTopBarExpandedHeight(subtitle.isNotBlank())
@@ -249,11 +265,11 @@ fun GsPage(
     Box(modifier = Modifier.fillMaxSize().then(modifier)) {
         LazyColumn(
             state = listState,
+            overscrollEffect = overscrollEffect,
             modifier = Modifier
                 .fillMaxSize()
                 .gsBackdropSource(topBackdrop)
-                .background(MiuixTheme.colorScheme.surface)
-                .overScrollVertical(),
+                .background(GsTheme.colorScheme.background),
             contentPadding = PaddingValues(
                 start = 0.dp,
                 top = topContentPadding + spacing.xs,
@@ -275,19 +291,52 @@ fun GsPage(
     }
 }
 
+/**
+ * Top bar action icon button: renders native ColorOS 17 floating glass `TopAppBarButton`
+ * on API 34+ when inside `TopAppBarSurface`, and degrades gracefully to a tactile circular
+ * COUI feedback button on API 31–33 or when `reduceEffects` is enabled.
+ */
 @Composable
 fun GsActionIcon(
-    symbol: VariableSymbol,
+    symbol: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
 ) {
+    if (Build.VERSION.SDK_INT >= 34 && GsTheme.effects.blurEnabled) {
+        val renderer = remember { runCatching { CouiFloatingRenderer.standalone() }.getOrNull() }
+        if (renderer != null) {
+            TopAppBarButton(
+                onClick = onClick,
+                renderer = renderer,
+            ) {
+                CouiIcon(
+                    modifier = Modifier.size(20.dp),
+                    imageVector = symbol,
+                    contentDescription = contentDescription,
+                )
+            }
+            return
+        }
+    }
+    val source = remember { MutableInteractionSource() }
     Box(
-        modifier = Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .couiButtonFeedback(GsTheme.isDark, source)
+            .clickable(
+                interactionSource = source,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = rememberSymbolPainter(symbol, weight = SymbolWeights.Regular),
+        CouiIcon(
+            modifier = Modifier.size(22.dp),
+            imageVector = symbol,
             contentDescription = contentDescription,
+            tint = GsTheme.colorScheme.onSurface,
         )
     }
 }
@@ -303,16 +352,16 @@ private fun GsPagePreviewContent() {
     ) {
         item {
             GsCard {
-                Text(
+                GsText(
                     text = "卡片内容",
-                    style = MiuixTheme.textStyles.main,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    style = GsTheme.textStyles.main,
+                    color = GsTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(GsTheme.spacing.sm))
-                Text(
+                GsText(
                     text = "大标题平滑连续左对齐收起，顶栏渐进式模糊。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.body2,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
         }
@@ -321,7 +370,7 @@ private fun GsPagePreviewContent() {
         }
         item {
             GsCard {
-                Text(text = "第二张卡片", style = MiuixTheme.textStyles.main)
+                GsText(text = "第二张卡片", style = GsTheme.textStyles.main)
             }
         }
     }

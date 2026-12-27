@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -37,16 +36,10 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.GeetestChallenge
 import com.mygenshin.core.model.GeetestValidation
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * Interactive user-driven Geetest v3 verification sheet for Miyoushe retcode 1034.
@@ -63,7 +56,7 @@ fun GsGeetestVerifySheet(
     onVerified: () -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val scope = rememberCoroutineScope()
 
     var reloadNonce by remember { mutableIntStateOf(0) }
@@ -98,24 +91,23 @@ fun GsGeetestVerifySheet(
             }
     }
 
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = show,
         title = "米游社安全验证",
         onDismissRequest = onDismiss,
-        surface = gsBottomSheetSurface(),
+        scrollableContent = false,
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding(),
+                .fillMaxWidth(),
         ) {
-            Text(
+            GsText(
                 text = if (useOfficialWebFallback) {
                     "请在下方米游社官方战绩页完成安全验证（若弹出滑块/点选请完成），看到实时便笺后点击「已完成，刷新数据」。"
                 } else {
                     "请在下方手动完成米游社极验安全验证，通过后将自动继续刷新数据。"
                 },
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(spacing.md))
@@ -126,16 +118,16 @@ fun GsGeetestVerifySheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(440.dp)
-                            .squircleClip(GsTheme.shapes.cardInner),
+                            .gsClip(GsTheme.shapes.cardInner),
                     ) {
                         if (LocalInspectionMode.current) {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
+                                GsText(
                                     text = "米游社官方战绩页验证（预览）",
-                                    style = MiuixTheme.textStyles.body2,
+                                    style = GsTheme.textStyles.body2,
                                     color = colorScheme.onSurfaceVariantSummary,
                                 )
                             }
@@ -156,11 +148,11 @@ fun GsGeetestVerifySheet(
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        InfiniteProgressIndicator(Modifier.fillMaxWidth(0.6f))
+                        GsInfiniteProgressIndicator(Modifier.fillMaxWidth(0.6f))
                         Spacer(Modifier.height(spacing.md))
-                        Text(
+                        GsText(
                             text = "正在请求米游社安全验证…",
-                            style = MiuixTheme.textStyles.body2,
+                            style = GsTheme.textStyles.body2,
                             color = colorScheme.onSurfaceVariantSummary,
                         )
                     }
@@ -174,11 +166,11 @@ fun GsGeetestVerifySheet(
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        InfiniteProgressIndicator(Modifier.fillMaxWidth(0.6f))
+                        GsInfiniteProgressIndicator(Modifier.fillMaxWidth(0.6f))
                         Spacer(Modifier.height(spacing.md))
-                        Text(
+                        GsText(
                             text = "正在提交验证结果…",
-                            style = MiuixTheme.textStyles.body2,
+                            style = GsTheme.textStyles.body2,
                             color = colorScheme.primary,
                         )
                     }
@@ -194,9 +186,9 @@ fun GsGeetestVerifySheet(
                         verticalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
                         SelectionContainer {
-                            Text(
+                            GsText(
                                 text = errorMessage.orEmpty(),
-                                style = MiuixTheme.textStyles.body2,
+                                style = GsTheme.textStyles.body2,
                                 color = colorScheme.error,
                             )
                         }
@@ -204,21 +196,20 @@ fun GsGeetestVerifySheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         ) {
-                            TextButton(
+                            GsTextButton(
                                 text = if (copied) "已复制" else "复制错误信息",
                                 onClick = {
                                     copyText(errorMessage.orEmpty())
                                     copied = true
                                 },
-                                colors = ButtonDefaults.textButtonColors(),
                             )
-                            TextButton(
+                            GsTextButton(
                                 text = "改用官方网页验证",
                                 onClick = {
                                     errorMessage = null
                                     useOfficialWebFallback = true
                                 },
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                primary = true,
                             )
                         }
                     }
@@ -230,16 +221,16 @@ fun GsGeetestVerifySheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(420.dp)
-                            .squircleClip(GsTheme.shapes.cardInner),
+                            .gsClip(GsTheme.shapes.cardInner),
                     ) {
                         if (LocalInspectionMode.current) {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
+                                GsText(
                                     text = "极验安全验证区域（预览）",
-                                    style = MiuixTheme.textStyles.body2,
+                                    style = GsTheme.textStyles.body2,
                                     color = colorScheme.onSurfaceVariantSummary,
                                 )
                             }
@@ -279,33 +270,31 @@ fun GsGeetestVerifySheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
+                GsTextButton(
                     text = "关闭",
                     onClick = onDismiss,
-                    colors = ButtonDefaults.textButtonColors(),
                 )
                 if (useOfficialWebFallback) {
-                    TextButton(
+                    GsTextButton(
                         text = "已完成，刷新数据",
                         onClick = {
                             onDismiss()
                             onVerified()
                         },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 } else {
-                    TextButton(
+                    GsTextButton(
                         text = "官方网页验证",
                         onClick = {
                             errorMessage = null
                             useOfficialWebFallback = true
                         },
-                        colors = ButtonDefaults.textButtonColors(),
                     )
-                    TextButton(
+                    GsTextButton(
                         text = "重新获取验证",
                         onClick = { reloadNonce += 1 },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }

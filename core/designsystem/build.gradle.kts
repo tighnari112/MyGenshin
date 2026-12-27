@@ -40,11 +40,8 @@ dependencies {
     api(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
-    api(libs.miuix.ui)
-    api(libs.miuix.preference)
-    api(libs.miuix.icons.symbol)
-    api(libs.miuix.squircle)
-    api(libs.miuix.blur)
+    api(libs.coui)
+    api(libs.coui.icons)
 
     testImplementation(libs.junit)
 }

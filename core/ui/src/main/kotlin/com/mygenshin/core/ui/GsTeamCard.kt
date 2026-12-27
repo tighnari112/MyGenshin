@@ -20,17 +20,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.itos.coui.icon.Icon as CouiIcon
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.Rarity
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
 data class GsTeamMember(
@@ -52,7 +48,7 @@ fun GsTeamCard(
     require(members.size <= 4) { "GsTeamCard supports at most 4 members" }
     val spacing = GsTheme.spacing
     val shapes = GsTheme.shapes
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     GsCard(modifier = modifier, onClick = onClick) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -60,15 +56,15 @@ fun GsTeamCard(
             verticalAlignment = Alignment.Top,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                GsText(
                     text = title,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                 )
                 if (subtitle != null) {
-                    Text(
+                    GsText(
                         text = subtitle,
-                        style = MiuixTheme.textStyles.body2,
+                        style = GsTheme.textStyles.body2,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
@@ -100,10 +96,10 @@ fun GsTeamCard(
                             badgeText = member.badgeText,
                         )
                         Spacer(Modifier.height(spacing.xs))
-                        Text(
+                        GsText(
                             text = member.name,
                             modifier = Modifier.fillMaxWidth(),
-                            style = MiuixTheme.textStyles.footnote1,
+                            style = GsTheme.textStyles.footnote1,
                             color = colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -114,17 +110,18 @@ fun GsTeamCard(
                     Box(
                         modifier = Modifier
                             .size(GsAvatarSize.Medium.size)
-                            .squircleBorder(
+                            .gsBorder(
                                 width = 1.dp,
                                 color = colorScheme.outline,
                                 cornerRadius = shapes.avatarMedium,
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            painter = rememberSymbolPainter(GsIcons.Add, weight = SymbolWeights.Regular),
-                            contentDescription = null,
+                        CouiIcon(
                             modifier = Modifier.size(20.dp),
+                            imageVector = GsIcons.Add,
+                            contentDescription = null,
+                            tint = colorScheme.onSurfaceVariantSummary,
                         )
                     }
                 }
@@ -137,15 +134,15 @@ fun GsTeamCard(
                     Box(
                         modifier = Modifier
                             .wrapContentWidth()
-                            .squircleBackground(
+                            .gsBackground(
                                 color = colorScheme.surfaceContainerHigh,
                                 cornerRadius = shapes.tag,
                             )
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
-                        Text(
+                        GsText(
                             text = tag,
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.onSurfaceContainer,
                             maxLines = 1,
                         )

@@ -9,7 +9,6 @@ import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun GsPreviewSurface(
@@ -19,7 +18,7 @@ fun GsPreviewSurface(
     GsTheme(GsThemeConfig(mode = if (dark) GsThemeMode.Dark else GsThemeMode.Light)) {
         Box(
             modifier = Modifier
-                .background(MiuixTheme.colorScheme.surface)
+                .background(GsTheme.colorScheme.background)
                 .padding(12.dp),
         ) {
             content()

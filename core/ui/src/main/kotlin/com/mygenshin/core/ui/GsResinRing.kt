@@ -22,8 +22,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsResinStateOf
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun GsResinRing(
@@ -85,26 +83,26 @@ fun GsResinRing(
                 )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
+                GsText(
                     text = current.toString(),
                     style = if (size >= 88.dp) typography.numberDisplay else typography.numberTitle,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    color = GsTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
-                Text(
+                GsText(
                     text = "/$max",
                     style = typography.numberCaption,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                 )
             }
         }
         if (caption != null) {
             Spacer(Modifier.height(spacing.xs))
-            Text(
+            GsText(
                 text = caption,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = GsTheme.textStyles.body2,
+                color = GsTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
     }

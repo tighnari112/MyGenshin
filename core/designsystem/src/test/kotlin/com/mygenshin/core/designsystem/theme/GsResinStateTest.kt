@@ -1,10 +1,9 @@
 package com.mygenshin.core.designsystem.theme
 
+import com.mygenshin.core.model.ElementType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import top.yukonga.miuix.kmp.theme.ColorSchemeMode
-import com.mygenshin.core.model.ElementType
 
 class GsResinStateTest {
 
@@ -38,72 +37,50 @@ class GsResinStateTest {
 class GsThemeConfigTest {
 
     @Test
-    fun `mode without monet or accent maps directly`() {
+    fun `mode without monet or accent resolves to native`() {
+        assertEquals(GsAccentSource.Native, resolveGsAccentSource(GsThemeConfig(mode = GsThemeMode.System)))
+        assertEquals(GsAccentSource.Native, resolveGsAccentSource(GsThemeConfig(mode = GsThemeMode.Light)))
+        assertEquals(GsAccentSource.Native, resolveGsAccentSource(GsThemeConfig(mode = GsThemeMode.Dark)))
+    }
+
+    @Test
+    fun `monet without accent resolves to monet`() {
         assertEquals(
-            ColorSchemeMode.System,
-            resolveMiuixColorSchemeMode(GsThemeConfig(mode = GsThemeMode.System)),
+            GsAccentSource.Monet,
+            resolveGsAccentSource(GsThemeConfig(mode = GsThemeMode.System, monet = true)),
         )
         assertEquals(
-            ColorSchemeMode.Light,
-            resolveMiuixColorSchemeMode(GsThemeConfig(mode = GsThemeMode.Light)),
-        )
-        assertEquals(
-            ColorSchemeMode.Dark,
-            resolveMiuixColorSchemeMode(GsThemeConfig(mode = GsThemeMode.Dark)),
+            GsAccentSource.Monet,
+            resolveGsAccentSource(GsThemeConfig(mode = GsThemeMode.Dark, monet = true)),
         )
     }
 
     @Test
-    fun `monet without accent maps to monet modes`() {
-        assertEquals(
-            ColorSchemeMode.MonetSystem,
-            resolveMiuixColorSchemeMode(GsThemeConfig(mode = GsThemeMode.System, monet = true)),
-        )
-        assertEquals(
-            ColorSchemeMode.MonetLight,
-            resolveMiuixColorSchemeMode(GsThemeConfig(mode = GsThemeMode.Light, monet = true)),
-        )
-        assertEquals(
-            ColorSchemeMode.MonetDark,
-            resolveMiuixColorSchemeMode(GsThemeConfig(mode = GsThemeMode.Dark, monet = true)),
-        )
-    }
-
-    @Test
-    fun `accent overrides monet regardless of monet switch`() {
+    fun `accent element overrides monet regardless of monet switch`() {
         for (monet in listOf(false, true)) {
             assertEquals(
-                ColorSchemeMode.MonetSystem,
-                resolveMiuixColorSchemeMode(
+                GsAccentSource.Element,
+                resolveGsAccentSource(
                     GsThemeConfig(mode = GsThemeMode.System, monet = monet, accentElement = ElementType.PYRO),
                 ),
             )
             assertEquals(
-                ColorSchemeMode.MonetLight,
-                resolveMiuixColorSchemeMode(
-                    GsThemeConfig(mode = GsThemeMode.Light, monet = monet, accentElement = ElementType.HYDRO),
-                ),
-            )
-            assertEquals(
-                ColorSchemeMode.MonetDark,
-                resolveMiuixColorSchemeMode(
-                    GsThemeConfig(mode = GsThemeMode.Dark, monet = monet, accentElement = ElementType.GEO),
+                GsAccentSource.Element,
+                resolveGsAccentSource(
+                    GsThemeConfig(mode = GsThemeMode.Dark, monet = monet, accentElement = ElementType.HYDRO),
                 ),
             )
         }
     }
 
     @Test
-    fun `key color is set only by accent element`() {
-        assertNull(resolveMiuixKeyColor(GsThemeConfig()))
-        assertNull(resolveMiuixKeyColor(GsThemeConfig(monet = true)))
+    fun `element accent color resolves only when accent element is set`() {
+        assertNull(resolveGsElementAccentColor(GsThemeConfig()))
+        assertNull(resolveGsElementAccentColor(GsThemeConfig(monet = true)))
         for (element in ElementType.entries) {
             val config = GsThemeConfig(accentElement = element)
-            assertEquals(LightGsColors.element(element).primary, resolveMiuixKeyColor(config))
-            assertEquals(
-                LightGsColors.element(element).primary,
-                resolveMiuixKeyColor(config.copy(monet = true)),
-            )
+            assertEquals(LightGsColors.element(element).primary, resolveGsElementAccentColor(config, isDark = false))
+            assertEquals(DarkGsColors.element(element).primary, resolveGsElementAccentColor(config, isDark = true))
         }
     }
 }

@@ -22,9 +22,9 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.squircle.squircleClip
 
 @Composable
 fun GsQrCodeImage(
@@ -44,7 +44,7 @@ fun GsQrCodeImage(
     Box(
         modifier = modifier
             .size(size)
-            .squircleClip(GsTheme.shapes.cardInner)
+            .gsClip(GsTheme.shapes.cardInner)
             .background(Color.White)
             .padding(GsTheme.spacing.sm),
         contentAlignment = Alignment.Center,

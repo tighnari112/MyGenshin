@@ -10,19 +10,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.itos.coui.icon.Icon as CouiIcon
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // Preserve positional calls with a sixth-argument callback as well as trailing lambdas.
 @Composable
@@ -30,7 +24,7 @@ fun GsEmptyState(
     title: String,
     modifier: Modifier,
     description: String?,
-    icon: VariableSymbol,
+    icon: ImageVector,
     actionText: String?,
     onAction: (() -> Unit)?,
 ) = GsEmptyState(title, modifier, description, icon, actionText, compact = false, onAction = onAction)
@@ -40,7 +34,7 @@ fun GsEmptyState(
     title: String,
     modifier: Modifier = Modifier,
     description: String? = null,
-    icon: VariableSymbol = GsIcons.Info,
+    icon: ImageVector = GsIcons.Info,
     actionText: String? = null,
     compact: Boolean = false,
     onAction: (() -> Unit)? = null,
@@ -52,36 +46,36 @@ fun GsEmptyState(
             .padding(vertical = if (compact) spacing.sm else spacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            painter = rememberSymbolPainter(icon, weight = SymbolWeights.Light),
+        CouiIcon(
+            modifier = Modifier.size(if (compact) 32.dp else 44.dp),
+            imageVector = icon,
             contentDescription = null,
-            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.size(if (compact) 32.dp else 48.dp),
+            tint = GsTheme.colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(if (compact) spacing.sm else spacing.md))
-        Text(
+        GsText(
             text = title,
-            style = MiuixTheme.textStyles.title4,
-            color = MiuixTheme.colorScheme.onSurface,
+            style = GsTheme.textStyles.title4,
+            color = GsTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         if (description != null) {
             Spacer(Modifier.height(spacing.xs))
-            Text(
+            GsText(
                 text = description,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = GsTheme.textStyles.body2,
+                color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 textAlign = TextAlign.Center,
             )
         }
         if (actionText != null && onAction != null) {
             Spacer(Modifier.height(if (compact) spacing.md else 20.dp))
-            TextButton(
+            GsTextButton(
                 text = actionText,
                 onClick = onAction,
+                primary = true,
                 minWidth = 148.dp,
                 insideMargin = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
             )
         }
     }
