@@ -6,7 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * Theme tokens converted from the live Miuix/Gs theme palette into CSS color strings
+ * Theme tokens converted from the live COUI/Gs theme palette into CSS color strings
  * injected into an isolated L4 artifact document. All values are host-resolved hex colors,
  * never authored by the model.
  */

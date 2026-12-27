@@ -37,6 +37,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
+import com.mygenshin.core.ui.GsDialog
+import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.model.BuildPlan
@@ -61,17 +67,8 @@ import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
-import com.mygenshin.core.ui.gsDialogSurface
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -130,7 +127,7 @@ fun BuildPlanScreen(
     var showCompletedMaterials by remember { mutableStateOf(false) }
     var expandedMaterialId by remember { mutableStateOf<Int?>(null) }
 
-    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { inner ->
+    Scaffold(containerColor = GsTheme.colorScheme.surface) { inner ->
         GsPage(
             title = "养成计划",
             contentPadding = inner,
@@ -176,15 +173,15 @@ fun BuildPlanScreen(
                             Box(
                                 modifier = Modifier
                                     .heightIn(min = 40.dp)
-                                    .squircleClip(GsTheme.shapes.tag)
+                                    .gsClip(GsTheme.shapes.tag)
                                     .clickable { showClearInventoryDialog = true }
                                     .padding(horizontal = 10.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
+                                GsText(
                                     text = "清空库存",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.error,
+                                    style = GsTheme.textStyles.footnote1,
+                                    color = GsTheme.colorScheme.error,
                                 )
                             }
                         }
@@ -196,10 +193,10 @@ fun BuildPlanScreen(
                         val remainingItems = deficits.filter { it.remainingDeficit > 0 }
                         val completedItems = deficits.filter { it.remainingDeficit == 0 }
                         if (deficits.isEmpty()) {
-                            Text(
+                            GsText(
                                 text = "当前计划暂无材料需求",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = GsTheme.textStyles.body2,
+                                color = GsTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         } else {
                             remainingItems.forEachIndexed { index, deficit ->
@@ -209,7 +206,7 @@ fun BuildPlanScreen(
                                             .fillMaxWidth()
                                             .padding(vertical = GsTheme.spacing.xs)
                                             .height(1.dp)
-                                            .background(MiuixTheme.colorScheme.dividerLine),
+                                            .background(GsTheme.colorScheme.dividerLine),
                                     )
                                 }
                                 MaterialDeficitRow(
@@ -239,28 +236,28 @@ fun BuildPlanScreen(
                                             .fillMaxWidth()
                                             .padding(vertical = GsTheme.spacing.sm)
                                             .height(1.dp)
-                                            .background(MiuixTheme.colorScheme.dividerLine),
+                                            .background(GsTheme.colorScheme.dividerLine),
                                     )
                                 }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 44.dp)
-                                        .squircleClip(GsTheme.shapes.tag)
+                                        .gsClip(GsTheme.shapes.tag)
                                         .clickable { showCompletedMaterials = !showCompletedMaterials }
                                         .padding(horizontal = 4.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
+                                    GsText(
                                         text = "已备齐 ${completedItems.size} 种材料",
-                                        style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
-                                        color = MiuixTheme.colorScheme.primary,
+                                        style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
+                                        color = GsTheme.colorScheme.primary,
                                     )
-                                    Text(
+                                    GsText(
                                         text = if (showCompletedMaterials) "收起" else "展开",
-                                        style = MiuixTheme.textStyles.footnote2,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        style = GsTheme.textStyles.footnote2,
+                                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                                     )
                                 }
                                 if (showCompletedMaterials) {
@@ -271,7 +268,7 @@ fun BuildPlanScreen(
                                                     .fillMaxWidth()
                                                     .padding(vertical = GsTheme.spacing.xs)
                                                     .height(1.dp)
-                                                    .background(MiuixTheme.colorScheme.dividerLine),
+                                                    .background(GsTheme.colorScheme.dividerLine),
                                             )
                                         }
                                         MaterialDeficitRow(
@@ -321,72 +318,42 @@ fun BuildPlanScreen(
             }
         }
 
-        OverlayDialog(
+        GsDialog(
             show = showClearInventoryDialog,
             title = "清空已记录库存",
             summary = "将清空已记录的 ${state.ownedInventory.size} 项材料库存数量，所有养成计划本身不会被删除。",
             onDismissRequest = { showClearInventoryDialog = false },
-            surface = gsDialogSurface(),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GsTheme.spacing.md),
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showClearInventoryDialog = false },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColors(),
-                )
-                TextButton(
-                    text = "清空",
-                    onClick = {
-                        showClearInventoryDialog = false
-                        onAction(BuildPlanAction.ClearInventory)
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
-        }
+            confirmText = "清空",
+            confirmDanger = true,
+            onConfirm = {
+                showClearInventoryDialog = false
+                onAction(BuildPlanAction.ClearInventory)
+            },
+            dismissText = "取消",
+        )
 
-        OverlayDialog(
-            show = state.pendingDelete != null,
+        val pendingPlanDelete = state.pendingDelete
+        GsDialog(
+            show = pendingPlanDelete != null,
             title = "删除养成计划",
-            summary = state.pendingDelete?.let { "确认删除「${it.targetName}」的养成计划？" }.orEmpty(),
+            summary = pendingPlanDelete?.let { "确认删除「${it.targetName}」的养成计划？" }.orEmpty(),
             onDismissRequest = { onAction(BuildPlanAction.DismissDelete) },
-            surface = gsDialogSurface(),
-        ) {
-            val pending = state.pendingDelete
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GsTheme.spacing.md),
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { onAction(BuildPlanAction.DismissDelete) },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColors(),
-                )
-                TextButton(
-                    text = "删除",
-                    onClick = {
-                        if (pending != null) {
-                            onAction(BuildPlanAction.ConfirmDelete(pending.id))
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
-        }
+            confirmText = "删除",
+            confirmDanger = true,
+            onConfirm = {
+                if (pendingPlanDelete != null) {
+                    onAction(BuildPlanAction.ConfirmDelete(pendingPlanDelete.id))
+                }
+            },
+            dismissText = "取消",
+        )
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ResinScheduleSummaryCard(schedule: BuildPlanResinSchedule) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val missingCount = schedule.materials.count { it.remainingDeficit > 0 }
     val allSatisfied = schedule.materials.all { it.remainingDeficit == 0 }
@@ -397,24 +364,24 @@ private fun ResinScheduleSummaryCard(schedule: BuildPlanResinSchedule) {
     }
 
     GsCard {
-        Text(
+        GsText(
             text = "剩余体力与清体估算",
-            style = MiuixTheme.textStyles.footnote1,
+            style = GsTheme.textStyles.footnote1,
             color = colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(2.dp))
-        Text(
+        GsText(
             text = headline,
-            style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.Bold).copy(
+            style = GsTheme.emphasized(GsTheme.textStyles.title3, FontWeight.Bold).copy(
                 fontFeatureSettings = "tnum",
             ),
             color = if (allSatisfied) colorScheme.primary else colorScheme.onSurface,
         )
         if (!allSatisfied && schedule.totalResinNeeded > 0) {
             Spacer(Modifier.height(2.dp))
-            Text(
+            GsText(
                 text = "按每日自然恢复 180 树脂估算 · 含 3合1 低阶合成折算",
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         }
@@ -427,10 +394,10 @@ private fun ResinScheduleSummaryCard(schedule: BuildPlanResinSchedule) {
                 schedule.resinBreakdown.forEach { item ->
                     Box(
                         modifier = Modifier
-                            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
+                            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
-                        Text(
+                        GsText(
                             text = "${item.source.displayName} ${formatPlanMaterialCount(item.resin)}",
                             style = GsTheme.typography.numberCaption,
                             color = colorScheme.onSurface,
@@ -448,7 +415,7 @@ private fun WeeklyResinRoadmapCard(
     selectedDay: DayOfWeekKey,
     onSelectDay: (DayOfWeekKey) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val today = remember { currentGenshinDayOfWeek() }
     val dayPlan = remember(schedule, selectedDay) {
@@ -473,8 +440,8 @@ private fun WeeklyResinRoadmapCard(
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .widthIn(min = 52.dp)
-                        .squircleClip(GsTheme.shapes.chip)
-                        .squircleBackground(
+                        .gsClip(GsTheme.shapes.chip)
+                        .gsBackground(
                             color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
                             cornerRadius = GsTheme.shapes.chip,
                         )
@@ -483,10 +450,10 @@ private fun WeeklyResinRoadmapCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(
+                    GsText(
                         text = if (count > 0) "${day.displayName} ($count)" else day.displayName,
                         style = GsTheme.emphasized(
-                            MiuixTheme.textStyles.footnote1,
+                            GsTheme.textStyles.footnote1,
                             if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         ),
                         color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
@@ -509,10 +476,10 @@ private fun WeeklyResinRoadmapCard(
         Spacer(Modifier.height(spacing.md))
         val domains = dayPlan?.domains.orEmpty()
         if (domains.isEmpty()) {
-            Text(
+            GsText(
                 text = dayPlan?.fallback?.ifBlank { "当日无必刷秘境，建议优先清理世界 Boss、周本或地脉花。" }
                     ?: "当日无必刷秘境，建议优先清理世界 Boss、周本或地脉花。",
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         } else {
@@ -526,7 +493,7 @@ private fun WeeklyResinRoadmapCard(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+                            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -535,24 +502,24 @@ private fun WeeklyResinRoadmapCard(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
+                            GsText(
                                 text = domain.domainName,
-                                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.SemiBold),
+                                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.SemiBold),
                                 color = colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                             if (targetSummary.isNotEmpty()) {
-                                Text(
+                                GsText(
                                     text = targetSummary,
-                                    style = MiuixTheme.textStyles.footnote2,
+                                    style = GsTheme.textStyles.footnote2,
                                     color = colorScheme.primary,
                                     maxLines = 1,
                                 )
                             }
                         }
-                        Text(
+                        GsText(
                             text = domain.deficits.joinToString("  ·  ") {
                                 "${it.name} 缺 ${formatPlanMaterialCount(it.remainingDeficit)}"
                             },
@@ -574,7 +541,7 @@ private fun MaterialDeficitRow(
     onUpdateOwned: (Int) -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val step = when {
         deficit.materialId == BuildPlanCalculator.MORA_ITEM_ID -> 50_000
         deficit.requiredCount >= 100 -> 10
@@ -592,7 +559,7 @@ private fun MaterialDeficitRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
+            .gsClip(GsTheme.shapes.cardInner)
             .clickable(onClick = onToggleExpand)
             .padding(vertical = 8.dp, horizontal = 2.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -609,14 +576,14 @@ private fun MaterialDeficitRow(
             )
             Spacer(Modifier.width(spacing.md))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
+                GsText(
                     text = deficit.name,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                     color = if (done) colorScheme.onSurfaceVariantSummary else colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                GsText(
                     text = subLine,
                     style = GsTheme.typography.numberCaption,
                     color = if (deficit.craftedFromLowerCount > 0) {
@@ -629,7 +596,7 @@ private fun MaterialDeficitRow(
                 )
             }
             Spacer(Modifier.width(spacing.sm))
-            Text(
+            GsText(
                 text = if (done) "已齐" else "缺 ${formatPlanMaterialCount(deficit.remainingDeficit)}",
                 style = GsTheme.typography.numberBody,
                 color = if (done) colorScheme.primary else colorScheme.onSurface,
@@ -648,7 +615,7 @@ private fun MaterialDeficitRow(
                     onClick = { onUpdateOwned((deficit.ownedCount - step).coerceAtLeast(0)) },
                     modifier = Modifier.weight(1f),
                 )
-                Text(
+                GsText(
                     text = formatPlanMaterialCount(deficit.ownedCount),
                     style = GsTheme.typography.numberBody,
                     color = colorScheme.onSurface,
@@ -685,12 +652,12 @@ private fun InventoryActionPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Box(
         modifier = modifier
             .heightIn(min = 42.dp)
-            .squircleClip(GsTheme.shapes.tag)
-            .squircleBackground(
+            .gsClip(GsTheme.shapes.tag)
+            .gsBackground(
                 color = if (highlighted) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
                 cornerRadius = GsTheme.shapes.tag,
             )
@@ -698,7 +665,7 @@ private fun InventoryActionPill(
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        GsText(
             text = label,
             style = GsTheme.typography.numberCaption,
             color = when {
@@ -734,9 +701,9 @@ private fun BuildPlanCard(
                         contentDescription = plan.targetName,
                         modifier = Modifier.fillMaxSize(),
                         fallback = {
-                            Text(
+                            GsText(
                                 text = plan.targetName.take(1),
-                                style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
+                                style = GsTheme.emphasized(GsTheme.textStyles.title3, FontWeight.SemiBold),
                                 color = GsTheme.colors.onRarity,
                                 maxLines = 1,
                             )
@@ -746,17 +713,17 @@ private fun BuildPlanCard(
             )
             Spacer(Modifier.width(spacing.md))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                GsText(
                     text = plan.targetName,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                    color = MiuixTheme.colorScheme.onSurface,
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                    color = GsTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                GsText(
                     text = buildPlanSummary(plan),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.body2,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -791,7 +758,7 @@ private fun BuildPlanMaterialSwatch(
     Box(
         modifier = Modifier
             .size(size)
-            .squircleClip(cornerRadius = radius)
+            .gsClip(cornerRadius = radius)
             .background(GsTheme.colors.rarity(rarity).brush())
             .padding(if (large) 4.dp else 2.dp),
         contentAlignment = Alignment.Center,
@@ -801,9 +768,9 @@ private fun BuildPlanMaterialSwatch(
             contentDescription = name,
             modifier = Modifier.fillMaxSize(),
             fallback = {
-                Text(
+                GsText(
                     text = name.take(1),
-                    style = if (large) MiuixTheme.textStyles.footnote1 else MiuixTheme.textStyles.footnote2,
+                    style = if (large) GsTheme.textStyles.footnote1 else GsTheme.textStyles.footnote2,
                     color = GsTheme.colors.onRarity,
                     maxLines = 1,
                 )

@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.ui.GsText
 import com.mygenshin.core.genui.canvas.GenUiCanvasView
 import com.mygenshin.core.model.GachaPoolStats
 import com.mygenshin.core.model.GenUiBudgetConfig
@@ -22,8 +23,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * Native 120Hz L3 Canvas bar chart showing recent 5★ pity counts for a gacha pool.
@@ -54,7 +53,7 @@ internal fun GachaPityCanvasCard(
         )
     }
     val emptyData = remember { buildJsonObject {} }
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
 
     GsCard(modifier = modifier) {
         Row(
@@ -63,14 +62,14 @@ internal fun GachaPityCanvasCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                GsText(
                     text = "${stats.pool.displayName} · 近期 5★ 抽数走势",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.subtitle, FontWeight.Medium),
                     color = colorScheme.onSurface,
                 )
-                Text(
+                GsText(
                     text = "点击柱条查看详情 · 橙线为软保底 ($softPity 抽)",
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
             }

@@ -22,18 +22,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsInfiniteProgressIndicator
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.MaterialRequirement
 import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsNetworkImage
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun WikiChip(
@@ -55,19 +54,19 @@ internal fun WikiTag(
     text: String,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Box(
         modifier = modifier
-            .squircleBackground(
+            .gsBackground(
                 color = colorScheme.surfaceContainerHigh,
                 cornerRadius = GsTheme.shapes.tag,
             )
             .padding(horizontal = 8.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        GsText(
             text = text,
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceContainer,
             maxLines = 1,
             softWrap = false,
@@ -88,7 +87,7 @@ internal fun MaterialIconBox(
     Box(
         modifier = modifier
             .size(size)
-            .squircleClip(cornerRadius = cornerRadius)
+            .gsClip(cornerRadius = cornerRadius)
             .background(colors.rarity(rarity).brush()),
         contentAlignment = Alignment.Center,
     ) {
@@ -97,9 +96,9 @@ internal fun MaterialIconBox(
             contentDescription = contentDescription,
             modifier = Modifier.matchParentSize(),
             fallback = {
-                Text(
+                GsText(
                     text = contentDescription.take(1),
-                    style = MiuixTheme.textStyles.body2,
+                    style = GsTheme.textStyles.body2,
                     color = colors.onRarity,
                     maxLines = 1,
                 )
@@ -131,7 +130,7 @@ internal fun FlatIconBox(
     Box(
         modifier = modifier
             .size(size)
-            .squircleClip(cornerRadius = GsTheme.shapes.cardInner)
+            .gsClip(cornerRadius = GsTheme.shapes.cardInner)
             .background(containerColor)
             .padding(5.dp),
         contentAlignment = Alignment.Center,
@@ -141,9 +140,9 @@ internal fun FlatIconBox(
             contentDescription = contentDescription,
             modifier = Modifier.matchParentSize(),
             fallback = {
-                Text(
+                GsText(
                     text = contentDescription.take(1),
-                    style = MiuixTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
+                    style = GsTheme.textStyles.body2.copy(fontWeight = FontWeight.Medium),
                     color = colors.onRarity,
                     maxLines = 1,
                 )
@@ -183,13 +182,13 @@ internal fun StepButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Box(
         modifier = modifier
             .size(36.dp)
-            .squircleClip(GsTheme.shapes.chip)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.chip)
-            .squircleBorder(
+            .gsClip(GsTheme.shapes.chip)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.chip)
+            .gsBorder(
                 width = 1.dp,
                 color = colorScheme.outline.copy(alpha = 0.55f),
                 cornerRadius = GsTheme.shapes.chip,
@@ -197,9 +196,9 @@ internal fun StepButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        GsText(
             text = label,
-            style = MiuixTheme.textStyles.title4,
+            style = GsTheme.textStyles.title4,
             color = colorScheme.onSurface,
             maxLines = 1,
         )
@@ -211,7 +210,7 @@ internal fun MaterialRequirementRow(
     requirement: MaterialRequirement,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -227,24 +226,24 @@ internal fun MaterialRequirementRow(
                 .weight(1f)
                 .padding(horizontal = 10.dp),
         ) {
-            Text(
+            GsText(
                 text = requirement.name,
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (requirement.category.isNotBlank()) {
-                Text(
+                GsText(
                     text = requirement.category,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        Text(
+        GsText(
             text = "×${requirement.count}",
             style = GsTheme.typography.numberBody,
             color = colorScheme.onSurface,
@@ -259,21 +258,21 @@ internal fun StatTile(
     value: String,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Column(
         modifier = modifier
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
             .padding(12.dp),
     ) {
-        Text(
+        GsText(
             text = label,
-            style = MiuixTheme.textStyles.footnote1,
+            style = GsTheme.textStyles.footnote1,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(4.dp))
-        Text(
+        GsText(
             text = value,
             style = GsTheme.typography.numberTitle,
             color = colorScheme.onSurface,
@@ -287,11 +286,11 @@ internal fun StarsText(
     rarity: Rarity,
     modifier: Modifier = Modifier,
 ) {
-    Text(
+    GsText(
         text = "★".repeat(rarity.stars),
         modifier = modifier,
         style = GsTheme.typography.numberCaption,
-        color = MiuixTheme.colorScheme.primary,
+        color = GsTheme.colorScheme.primary,
         maxLines = 1,
     )
 }
@@ -301,11 +300,11 @@ internal fun CardSubtitle(
     text: String,
     modifier: Modifier = Modifier,
 ) {
-    Text(
+    GsText(
         text = text,
         modifier = modifier,
-        style = MiuixTheme.textStyles.subtitle,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        style = GsTheme.textStyles.subtitle,
+        color = GsTheme.colorScheme.onSurfaceVariantSummary,
     )
 }
 
@@ -316,12 +315,12 @@ internal fun LoadingCard(message: String) {
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            InfiniteProgressIndicator(Modifier.fillMaxWidth())
+            GsInfiniteProgressIndicator(Modifier.fillMaxWidth())
             Spacer(Modifier.height(12.dp))
-            Text(
+            GsText(
                 text = message,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = GsTheme.textStyles.body2,
+                color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 textAlign = TextAlign.Center,
             )
         }

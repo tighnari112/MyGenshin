@@ -4,9 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,23 +31,19 @@ import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsDialog
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsTextField
-import com.mygenshin.core.ui.gsDialogSurface
 import com.mygenshin.core.ui.rememberGsCopyText
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 @Composable
 fun PinnedToolRoute(
@@ -129,7 +126,7 @@ fun PinnedToolFullScreen(
     onRename: (String) -> Unit = {},
     onDelete: () -> Unit = {},
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val copyText = rememberGsCopyText("PinnedGenUiTool")
     val wikiIndex = remember(wikiCharacters, wikiWeapons) {
@@ -144,142 +141,137 @@ fun PinnedToolFullScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var copiedSnapshot by remember(tool?.id) { mutableStateOf(false) }
 
-    Scaffold(containerColor = colorScheme.surface) { innerPadding ->
-        GsPage(
-            title = tool?.title ?: "钉选工具",
-            actions = {
-                if (tool != null) {
-                    GsActionIcon(
-                        symbol = GsIcons.Refresh,
-                        contentDescription = "重置为默认参数",
-                        onClick = { onResetDefaults(tool) },
-                    )
-                    GsActionIcon(
-                        symbol = if (copiedSnapshot) GsIcons.Check else GsIcons.Copy,
-                        contentDescription = "复制当前参数快照",
-                        onClick = {
-                            copyText(tool.surface.activeDataModel.toString())
-                            copiedSnapshot = true
-                        },
-                    )
-                }
-            },
-            contentPadding = innerPadding,
-        ) {
-            if (tool == null) {
-                item(key = "missing") {
-                    GsCard {
-                        GsEmptyState(
-                            title = "工具不存在或已移除",
-                            description = "返回助手工具箱可重新选择其他已钉选工具。",
-                            icon = GsIcons.TabBox,
-                            compact = true,
-                        )
-                    }
-                }
-            } else {
-                item(key = "tool_meta") {
-                    val dateLabel = remember(tool.updatedAtMillis) {
-                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-                            .format(Date(tool.updatedAtMillis))
-                    }
-                    GsCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${tool.category} · 更新于 $dateLabel",
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = colorScheme.onSurfaceVariantSummary,
-                                )
-                                Text(
-                                    text = "所有滑块与开关调整均自动持久化保存在本地",
-                                    style = MiuixTheme.textStyles.footnote2,
-                                    color = colorScheme.onSurfaceVariantSummary,
-                                )
-                            }
-                            TextButton(
-                                text = "重命名",
-                                onClick = {
-                                    renameDraft = tool.title
-                                    showRenameDialog = true
-                                },
-                                minHeight = 40.dp,
-                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                colors = ButtonDefaults.textButtonColors(),
-                            )
-                            AssistantDeleteButton(onClick = { showDeleteDialog = true })
-                        }
-                    }
-                }
-                item(key = "tool_surface_${tool.id}_${tool.surface.stateRevision}") {
-                    GsCard {
-                        GenUiSurfaceHost(
-                            surface = tool.surface,
-                            wikiIndex = wikiIndex,
-                            actionDispatcher = effectiveDispatcher,
-                            onPersistUserState = { _, model, rev, compRev ->
-                                onPersistState(model, rev, compRev)
-                            },
-                        )
-                    }
-                }
-            }
-        }
-
-        OverlayDialog(
-            show = showRenameDialog,
-            title = "重命名工具",
-            onDismissRequest = { showRenameDialog = false },
-            surface = gsDialogSurface(),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(spacing.md),
-            ) {
-                GsTextField(
-                    value = renameDraft,
-                    onValueChange = { renameDraft = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = "输入新工具名称",
-                    useLabelAsPlaceholder = true,
-                    singleLine = true,
+    GsPage(
+        contentPadding = WindowInsets.navigationBars.asPaddingValues(),
+        title = tool?.title ?: "钉选工具",
+        actions = {
+            if (tool != null) {
+                GsActionIcon(
+                    symbol = GsIcons.Refresh,
+                    contentDescription = "重置为默认参数",
+                    onClick = { onResetDefaults(tool) },
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { showRenameDialog = false },
-                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                        colors = ButtonDefaults.textButtonColors(),
+                GsActionIcon(
+                    symbol = if (copiedSnapshot) GsIcons.Check else GsIcons.Copy,
+                    contentDescription = "复制当前参数快照",
+                    onClick = {
+                        copyText(tool.surface.activeDataModel.toString())
+                        copiedSnapshot = true
+                    },
+                )
+            }
+        },
+    ) {
+        if (tool == null) {
+            item(key = "missing") {
+                GsCard {
+                    GsEmptyState(
+                        title = "工具不存在或已移除",
+                        description = "返回助手工具箱可重新选择其他已钉选工具。",
+                        icon = GsIcons.TabBox,
+                        compact = true,
                     )
-                    TextButton(
-                        text = "保存",
-                        onClick = {
-                            onRename(renameDraft)
-                            showRenameDialog = false
+                }
+            }
+        } else {
+            item(key = "tool_meta") {
+                val dateLabel = remember(tool.updatedAtMillis) {
+                    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                        .format(Date(tool.updatedAtMillis))
+                }
+                GsCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            GsText(
+                                text = "${tool.category} · 更新于 $dateLabel",
+                                style = GsTheme.textStyles.footnote1,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                            GsText(
+                                text = "所有滑块与开关调整均自动持久化保存在本地",
+                                style = GsTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        GsTextButton(
+                            text = "重命名",
+                            onClick = {
+                                renameDraft = tool.title
+                                showRenameDialog = true
+                            },
+                            minHeight = 40.dp,
+                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                        AssistantDeleteButton(onClick = { showDeleteDialog = true })
+                    }
+                }
+            }
+            item(key = "tool_surface_${tool.id}_${tool.surface.stateRevision}") {
+                GsCard {
+                    GenUiSurfaceHost(
+                        surface = tool.surface,
+                        wikiIndex = wikiIndex,
+                        actionDispatcher = effectiveDispatcher,
+                        onPersistUserState = { _, model, rev, compRev ->
+                            onPersistState(model, rev, compRev)
                         },
-                        enabled = renameDraft.isNotBlank(),
-                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
                     )
                 }
             }
         }
-
-        AssistantDeleteDialog(
-            kind = "工具",
-            name = if (showDeleteDialog) tool?.title else null,
-            onDismiss = { showDeleteDialog = false },
-            onConfirm = {
-                showDeleteDialog = false
-                onDelete()
-            },
-        )
     }
+
+    GsDialog(
+        show = showRenameDialog,
+        title = "重命名工具",
+        onDismissRequest = { showRenameDialog = false },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(spacing.md),
+        ) {
+            GsTextField(
+                value = renameDraft,
+                onValueChange = { renameDraft = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = "输入新工具名称",
+                useLabelAsPlaceholder = true,
+                singleLine = true,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GsTextButton(
+                    text = "取消",
+                    onClick = { showRenameDialog = false },
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                )
+                GsTextButton(
+                    text = "保存",
+                    onClick = {
+                        onRename(renameDraft)
+                        showRenameDialog = false
+                    },
+                    enabled = renameDraft.isNotBlank(),
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                    primary = true,
+                )
+            }
+        }
+    }
+
+    AssistantDeleteDialog(
+        kind = "工具",
+        name = if (showDeleteDialog) tool?.title else null,
+        onDismiss = { showDeleteDialog = false },
+        onConfirm = {
+            showDeleteDialog = false
+            onDelete()
+        },
+    )
 }

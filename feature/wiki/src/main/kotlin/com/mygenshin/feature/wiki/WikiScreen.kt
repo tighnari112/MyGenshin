@@ -37,10 +37,18 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.icon.Icon as CouiIcon
 import com.mygenshin.core.designsystem.effect.GsBackdrop
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.ui.GsTextButton
+import com.mygenshin.core.ui.GsInfiniteProgressIndicator
+import com.mygenshin.core.ui.GsIconButton
+import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.model.DayOfWeekKey
@@ -66,21 +74,8 @@ import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSegmentedTabs
+import com.mygenshin.core.ui.GsText
 import com.mygenshin.core.ui.GsTextField
-import com.mygenshin.core.ui.gsBottomSheetSurface
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun WikiRoute(
@@ -223,14 +218,14 @@ fun WikiScreen(
         }
         if (trimmedQuery.isNotEmpty() && activeTabMechanicCount > 0) {
             item(key = "mechanic_match_hint") {
-                Text(
+                GsText(
                     text = "机制检索命中 $activeTabMechanicCount 项（基于已缓存图鉴详情）",
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                         .padding(bottom = 8.dp),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.primary,
+                    style = GsTheme.textStyles.footnote2,
+                    color = GsTheme.colorScheme.primary,
                 )
             }
         }
@@ -401,22 +396,22 @@ private fun WikiSearchBar(
             useLabelAsPlaceholder = true,
             singleLine = true,
             leadingIcon = {
-                Icon(
-                    painter = rememberSymbolPainter(GsIcons.Search, weight = SymbolWeights.Regular),
-                    contentDescription = "搜索",
+                CouiIcon(
                     modifier = Modifier
                         .padding(start = 12.dp, end = 4.dp)
                         .size(18.dp),
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    imageVector = GsIcons.Search,
+                    contentDescription = "搜索",
+                    tint = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
             },
             trailingIcon = if (query.isNotEmpty()) {
                 {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(
-                            painter = rememberSymbolPainter(GsIcons.Close, weight = SymbolWeights.Regular),
-                            contentDescription = "清空搜索",
+                    GsIconButton(onClick = { onQueryChange("") }) {
+                        CouiIcon(
                             modifier = Modifier.size(16.dp),
+                            imageVector = GsIcons.Close,
+                            contentDescription = "清空搜索",
                         )
                     }
                 }
@@ -435,7 +430,7 @@ private fun FloatingCompareBar(
     onAction: (WikiAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val barCorner = 22.dp
     val barShape = RoundedCornerShape(barCorner)
     Row(
@@ -443,52 +438,45 @@ private fun FloatingCompareBar(
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = contentPadding.calculateBottomPadding() + 8.dp)
-            .gsFrostedSurface(backdrop, barShape)
-            .border(
-                width = 0.75.dp,
-                color = colorScheme.outline.copy(alpha = 0.45f),
-                shape = barShape,
-            )
-            .squircleClip(barCorner)
+            .gsFrostedSurface(backdrop, shape = barShape, cornerRadius = barCorner, withGlassRim = true)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            GsText(
                 text = "已选 $count / $MAX_COMPARE_SELECTION",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.SemiBold).copy(
+                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.SemiBold).copy(
                     fontFeatureSettings = "tnum",
                 ),
                 color = colorScheme.onSurface,
                 maxLines = 1,
             )
-            Text(
+            GsText(
                 text = when {
                     count >= MAX_COMPARE_SELECTION -> "已达上限，请开始对比或取消已选项"
                     count < 2 -> "再选 ${2 - count} 个同类条目即可对比"
                     else -> "点击同类条目加入对比"
                 },
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        TextButton(
+        GsTextButton(
             text = "取消",
             onClick = { onAction(WikiAction.ExitCompareMode) },
             minHeight = 40.dp,
             insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            colors = ButtonDefaults.textButtonColors(),
         )
-        TextButton(
+        GsTextButton(
             text = "对比",
             onClick = { onAction(WikiAction.OpenCompareSheet) },
             enabled = count >= 2,
             minHeight = 40.dp,
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
+            primary = true,
         )
     }
 }
@@ -643,14 +631,14 @@ private fun CharacterGridCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val shapes = GsTheme.shapes
     val colors = GsTheme.colors
     Column(
         modifier = modifier
-            .squircleClip(shapes.card)
-            .squircleBackground(colorScheme.surfaceContainer, shapes.card)
-            .squircleBorder(
+            .gsClip(shapes.card)
+            .gsBackground(colorScheme.surfaceContainer, shapes.card)
+            .gsBorder(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = if (selected) colorScheme.primary else colorScheme.outline,
                 cornerRadius = shapes.card,
@@ -671,9 +659,9 @@ private fun CharacterGridCard(
                     contentDescription = item.name,
                     modifier = Modifier.matchParentSize(),
                     fallback = {
-                        Text(
+                        GsText(
                             text = item.name.take(1),
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
+                            style = GsTheme.emphasized(GsTheme.textStyles.title3, FontWeight.SemiBold),
                             color = colors.onRarity,
                         )
                     },
@@ -681,16 +669,16 @@ private fun CharacterGridCard(
             },
         )
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
+        GsText(
             text = item.name,
-            style = MiuixTheme.textStyles.footnote1,
+            style = GsTheme.textStyles.footnote1,
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
+        GsText(
             text = "${item.rarity.stars}★ · ${item.element?.displayName ?: "无"} · ${item.weaponType.displayName}",
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -750,14 +738,14 @@ private fun WeaponGridCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val shapes = GsTheme.shapes
     val colors = GsTheme.colors
     Column(
         modifier = modifier
-            .squircleClip(shapes.card)
-            .squircleBackground(colorScheme.surfaceContainer, shapes.card)
-            .squircleBorder(
+            .gsClip(shapes.card)
+            .gsBackground(colorScheme.surfaceContainer, shapes.card)
+            .gsBorder(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = if (selected) colorScheme.primary else colorScheme.outline,
                 cornerRadius = shapes.card,
@@ -777,9 +765,9 @@ private fun WeaponGridCard(
                     contentDescription = item.name,
                     modifier = Modifier.matchParentSize(),
                     fallback = {
-                        Text(
+                        GsText(
                             text = item.name.take(1),
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
+                            style = GsTheme.emphasized(GsTheme.textStyles.title3, FontWeight.SemiBold),
                             color = colors.onRarity,
                         )
                     },
@@ -787,16 +775,16 @@ private fun WeaponGridCard(
             },
         )
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
+        GsText(
             text = item.name,
-            style = MiuixTheme.textStyles.footnote1,
+            style = GsTheme.textStyles.footnote1,
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
+        GsText(
             text = "${item.rarity.stars}★ · ${item.weaponType.displayName} · ${item.specialPropName}",
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -828,21 +816,21 @@ private fun LazyListScope.artifactList(
                         .weight(1f)
                         .padding(start = 12.dp),
                 ) {
-                    Text(
+                    GsText(
                         text = item.name,
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                        color = MiuixTheme.colorScheme.onSurface,
+                        style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                        color = GsTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     StarsText(rarity = item.maxRarity)
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
+                    GsText(
                         text = GenshinTextFormatter.cleanDescription(item.twoPieceBonus)
                             .ifBlank { "暂无 2 件套效果描述" },
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -876,18 +864,18 @@ private fun LazyListScope.materialList(
                         .weight(1f)
                         .padding(start = 12.dp),
                 ) {
-                    Text(
+                    GsText(
                         text = item.name,
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                        color = MiuixTheme.colorScheme.onSurface,
+                        style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                        color = GsTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(modifier = Modifier.height(2.dp))
-                    Text(
+                    GsText(
                         text = "${item.rarity.stars}★ · ${item.typeDisplayName}",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -934,11 +922,10 @@ private fun WikiFilterSheet(
     state: WikiUiState,
     onAction: (WikiAction) -> Unit,
 ) {
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = state.showFilterSheet,
         title = "高级筛选与排序",
         onDismissRequest = { onAction(WikiAction.DismissFilterSheet) },
-        surface = gsBottomSheetSurface(),
     ) {
         val filter = state.filter
         val regions = remember(state.characters) {
@@ -1070,15 +1057,14 @@ private fun WikiFilterSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
+                GsTextButton(
                     text = "重置",
                     onClick = { onAction(WikiAction.ResetFilters) },
-                    colors = ButtonDefaults.textButtonColors(),
                 )
-                TextButton(
+                GsTextButton(
                     text = "完成",
                     onClick = { onAction(WikiAction.DismissFilterSheet) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }
@@ -1090,11 +1076,10 @@ private fun WikiCompareSheet(
     state: WikiUiState,
     onAction: (WikiAction) -> Unit,
 ) {
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = state.showCompareSheet,
         title = "横向对比",
         onDismissRequest = { onAction(WikiAction.DismissCompareSheet) },
-        surface = gsBottomSheetSurface(),
     ) {
         Column(
             modifier = Modifier
@@ -1111,10 +1096,10 @@ private fun WikiCompareSheet(
             }
             val compareWeapons = weapons.isNotEmpty() && characters.isEmpty()
             if ((compareWeapons && weapons.isEmpty()) || (!compareWeapons && characters.isEmpty())) {
-                Text(
+                GsText(
                     text = "请先选择要对比的条目",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.body2,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
             } else if (compareWeapons) {
                 Row(
@@ -1166,10 +1151,9 @@ private fun WikiCompareSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextButton(
+                GsTextButton(
                     text = "关闭",
                     onClick = { onAction(WikiAction.DismissCompareSheet) },
-                    colors = ButtonDefaults.textButtonColors(),
                 )
             }
         }
@@ -1184,12 +1168,12 @@ private fun CompareColumn(
     element: ElementType?,
     rows: List<Pair<String, String>>,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val colors = GsTheme.colors
     Column(
         modifier = Modifier
             .width(142.dp)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.card)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.card)
             .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1204,9 +1188,9 @@ private fun CompareColumn(
                     contentDescription = name,
                     modifier = Modifier.matchParentSize(),
                     fallback = {
-                        Text(
+                        GsText(
                             text = name.take(1),
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
+                            style = GsTheme.emphasized(GsTheme.textStyles.title3, FontWeight.SemiBold),
                             color = colors.onRarity,
                         )
                     },
@@ -1214,9 +1198,9 @@ private fun CompareColumn(
             },
         )
         Spacer(modifier = Modifier.height(8.dp))
-        Text(
+        GsText(
             text = name,
-            style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+            style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1229,15 +1213,15 @@ private fun CompareColumn(
                     .fillMaxWidth()
                     .padding(vertical = 3.dp),
             ) {
-                Text(
+                GsText(
                     text = label,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                 )
-                Text(
+                GsText(
                     text = value,
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = GsTheme.textStyles.footnote1,
                     color = colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1253,11 +1237,10 @@ private fun ArtifactDetailSheet(
     onAction: (WikiAction) -> Unit,
 ) {
     val artifact = state.selectedArtifact
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = artifact != null,
         title = artifact?.name ?: "圣遗物",
         onDismissRequest = { onAction(WikiAction.DismissArtifactSheet) },
-        surface = gsBottomSheetSurface(),
     ) {
         if (artifact != null) {
             Column(
@@ -1282,10 +1265,10 @@ private fun ArtifactDetailSheet(
                             .weight(1f)
                             .padding(start = 12.dp),
                     ) {
-                        Text(
+                        GsText(
                             text = artifact.name,
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                            color = MiuixTheme.colorScheme.onSurface,
+                            style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                            color = GsTheme.colorScheme.onSurface,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         StarsText(rarity = artifact.maxRarity)
@@ -1298,31 +1281,31 @@ private fun ArtifactDetailSheet(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            InfiniteProgressIndicator(Modifier.fillMaxWidth())
+                            GsInfiniteProgressIndicator(Modifier.fillMaxWidth())
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text(
+                            GsText(
                                 text = "正在加载圣遗物详情…",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = GsTheme.textStyles.body2,
+                                color = GsTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         }
                     }
 
                     state.artifactDetailError != null -> {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
+                            GsText(
                                 text = "详情加载失败：${state.artifactDetailError}",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.error,
+                                style = GsTheme.textStyles.body2,
+                                color = GsTheme.colorScheme.error,
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End,
                             ) {
-                                TextButton(
+                                GsTextButton(
                                     text = "重试",
                                     onClick = { onAction(WikiAction.RetryArtifactDetail(artifact.id)) },
-                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                    primary = true,
                                 )
                             }
                         }
@@ -1338,27 +1321,27 @@ private fun ArtifactDetailSheet(
                         ).ifBlank { "暂无描述" }
                         CardSubtitle("2 件套效果")
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(
+                        GsText(
                             text = twoPiece,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = GsTheme.textStyles.body2,
+                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         CardSubtitle("4 件套效果")
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(
+                        GsText(
                             text = fourPiece,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = GsTheme.textStyles.body2,
+                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         CardSubtitle("部位列表")
                         Spacer(modifier = Modifier.height(8.dp))
                         if (detail.pieces.isEmpty()) {
-                            Text(
+                            GsText(
                                 text = "暂无部位信息",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = GsTheme.textStyles.body2,
+                                color = GsTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         } else {
                             detail.pieces.forEach { piece ->
@@ -1379,17 +1362,17 @@ private fun ArtifactDetailSheet(
                                             .weight(1f)
                                             .padding(start = 10.dp),
                                     ) {
-                                        Text(
+                                        GsText(
                                             text = "${piece.slotName} · ${piece.name}",
-                                            style = MiuixTheme.textStyles.body2,
-                                            color = MiuixTheme.colorScheme.onSurface,
+                                            style = GsTheme.textStyles.body2,
+                                            color = GsTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        Text(
+                                        GsText(
                                             text = GenshinTextFormatter.cleanDescription(piece.description),
-                                            style = MiuixTheme.textStyles.footnote2,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                            style = GsTheme.textStyles.footnote2,
+                                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -1406,10 +1389,9 @@ private fun ArtifactDetailSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(
+                    GsTextButton(
                         text = "关闭",
                         onClick = { onAction(WikiAction.DismissArtifactSheet) },
-                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
             }
@@ -1423,11 +1405,10 @@ private fun MaterialDetailSheet(
     onAction: (WikiAction) -> Unit,
 ) {
     val material = state.selectedMaterial
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = material != null,
         title = material?.name ?: "材料",
         onDismissRequest = { onAction(WikiAction.DismissMaterialSheet) },
-        surface = gsBottomSheetSurface(),
     ) {
         if (material != null) {
             Column(
@@ -1452,18 +1433,18 @@ private fun MaterialDetailSheet(
                             .weight(1f)
                             .padding(start = 12.dp),
                     ) {
-                        Text(
+                        GsText(
                             text = material.name,
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                            color = MiuixTheme.colorScheme.onSurface,
+                            style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                            color = GsTheme.colorScheme.onSurface,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         StarsText(rarity = material.rarity)
                         Spacer(modifier = Modifier.height(2.dp))
-                        Text(
+                        GsText(
                             text = material.typeDisplayName,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = GsTheme.textStyles.body2,
+                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     }
                 }
@@ -1472,14 +1453,14 @@ private fun MaterialDetailSheet(
                 Spacer(modifier = Modifier.height(6.dp))
                 val matched = state.allDailyDomains.filter { material.id in it.rewardMaterialIds }
                 if (matched.isEmpty()) {
-                    Text(
+                    GsText(
                         text = if (state.syncStatus is WikiSyncStatus.Syncing) {
                             "正在同步掉落秘境信息…"
                         } else {
                             "暂未查询到掉落秘境"
                         },
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 } else {
                     matched.groupBy { it.id }.values.forEach { entries ->
@@ -1489,21 +1470,21 @@ private fun MaterialDetailSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
-                                .squircleBackground(
-                                    color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                                .gsBackground(
+                                    color = GsTheme.colorScheme.surfaceContainerHigh,
                                     cornerRadius = GsTheme.shapes.cardInner,
                                 )
                                 .padding(10.dp),
                         ) {
-                            Text(
+                            GsText(
                                 text = first.name,
-                                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                                color = MiuixTheme.colorScheme.onSurface,
+                                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                                color = GsTheme.colorScheme.onSurface,
                             )
-                            Text(
+                            GsText(
                                 text = "${first.cityName} · $days",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = GsTheme.textStyles.body2,
+                                color = GsTheme.colorScheme.onSurfaceVariantSummary,
                             )
                         }
                     }
@@ -1513,10 +1494,9 @@ private fun MaterialDetailSheet(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
                 ) {
-                    TextButton(
+                    GsTextButton(
                         text = "关闭",
                         onClick = { onAction(WikiAction.DismissMaterialSheet) },
-                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
             }

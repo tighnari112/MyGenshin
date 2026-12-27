@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -41,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -50,10 +50,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.itos.coui.icon.Icon
+import com.itos.coui.shape.CouiShape
 import com.mygenshin.core.designsystem.effect.GsBackdrop
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.genui.action.GenUiActionDispatcher
 import com.mygenshin.core.genui.protocol.AiMessageBlockMigrator
 import com.mygenshin.core.genui.protocol.GenUiMarkdownExtractor
@@ -64,7 +69,6 @@ import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatSession
 import com.mygenshin.core.model.AiContentBlock
 import com.mygenshin.core.model.AiMessageSegment
-import com.mygenshin.core.model.AiTeamCardParser
 import com.mygenshin.core.model.AiTeamMemberSuggestion
 import com.mygenshin.core.model.AiTeamSuggestion
 import com.mygenshin.core.model.AiTokenMeter
@@ -77,13 +81,16 @@ import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
+import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsChip
+import com.mygenshin.core.ui.GsDialog
+import com.mygenshin.core.ui.GsInfiniteProgressIndicator
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsTextField
-import com.mygenshin.core.ui.gsBottomSheetSurface
-import com.mygenshin.core.ui.gsDialogSurface
 import com.mygenshin.core.ui.rememberGsCopyText
 import com.mygenshin.feature.assistant.rich.RichCodeBlockCard
 import com.mygenshin.feature.assistant.rich.RichMarkdownContent
@@ -91,34 +98,16 @@ import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextFieldDefaults
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 @Composable
-private fun chatBodyTextStyle(): TextStyle = MiuixTheme.textStyles.body2.copy(
+private fun chatBodyTextStyle(): TextStyle = GsTheme.textStyles.body2.copy(
     fontSize = 14.sp,
     lineHeight = 21.sp,
 )
 
 @Composable
 internal fun AiConfigBanner(onOpenAiSettings: () -> Unit) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     GsCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -126,24 +115,24 @@ internal fun AiConfigBanner(onOpenAiSettings: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                GsText(
                     text = "尚未配置 AI 服务商",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
+                GsText(
                     text = "填入 API Key 即可对话，本机加密存储",
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = GsTheme.textStyles.footnote1,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
             }
-            TextButton(
+            GsTextButton(
                 text = "去配置",
                 onClick = onOpenAiSettings,
                 minHeight = 36.dp,
                 insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
@@ -184,26 +173,26 @@ private fun ScenarioCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
-    Card(
-        modifier = modifier,
-        cornerRadius = GsTheme.shapes.card,
-        insideMargin = PaddingValues(GsTheme.spacing.cardInner),
-        pressFeedbackType = PressFeedbackType.Sink,
-        onClick = onClick,
+    val colorScheme = GsTheme.colorScheme
+    Column(
+        modifier = modifier
+            .gsClip(GsTheme.shapes.card)
+            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.card)
+            .clickable(onClick = onClick)
+            .padding(GsTheme.spacing.cardInner),
     ) {
-        Text(
+        GsText(
             text = scenario.title,
-            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+            style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(GsTheme.spacing.xxs))
-        Text(
+        GsText(
             text = scenario.description,
             modifier = Modifier.height(with(LocalDensity.current) { 20.sp.toDp() * 2 }),
-            style = MiuixTheme.textStyles.body2.copy(lineHeight = 20.sp),
+            style = GsTheme.textStyles.body2.copy(lineHeight = 20.sp),
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -219,7 +208,7 @@ internal fun UserMessageBubble(
     onEdit: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val shapes = GsTheme.shapes
     val spacing = GsTheme.spacing
     val copyText = rememberGsCopyText("UserMessage")
@@ -261,12 +250,12 @@ internal fun UserMessageBubble(
             }
             Box(
                 modifier = Modifier
-                    .squircleClip(shapes.cardInner)
-                    .squircleBackground(colorScheme.primaryContainer, shapes.cardInner)
+                    .gsClip(shapes.cardInner)
+                    .gsBackground(colorScheme.primaryContainer, shapes.cardInner)
                     .clickable { showActions = !showActions }
                     .padding(horizontal = spacing.md, vertical = spacing.sm),
             ) {
-                Text(
+                GsText(
                     text = message.content,
                     style = chatBodyTextStyle(),
                     color = colorScheme.onPrimaryContainer,
@@ -316,19 +305,19 @@ private fun UserActionChip(
     danger: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Box(
         modifier = Modifier
             .heightIn(min = 34.dp)
-            .squircleClip(GsTheme.shapes.tag)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
+            .gsClip(GsTheme.shapes.tag)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        GsText(
             text = label,
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = if (danger) colorScheme.error else colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
         )
@@ -355,7 +344,7 @@ internal fun AssistantMessageCard(
     showContinueButton: Boolean = false,
     onContinueGeneration: () -> Unit = {},
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val copyText = rememberGsCopyText("AssistantMessage")
     var copied by remember(message.id) { mutableStateOf(false) }
@@ -473,9 +462,9 @@ internal fun AssistantMessageCard(
                         }
                         is AiContentBlock.Reasoning -> {
                             if (block.text.isNotBlank()) {
-                                Text(
+                                GsText(
                                     text = block.text,
-                                    style = MiuixTheme.textStyles.footnote1,
+                                    style = GsTheme.textStyles.footnote1,
                                     color = colorScheme.onSurfaceVariantSummary,
                                 )
                             }
@@ -497,7 +486,7 @@ internal fun AssistantMessageCard(
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .squircleClip(GsTheme.shapes.tag)
+                                                .gsClip(GsTheme.shapes.tag)
                                                 .clickable(enabled = !isPinned, role = Role.Button) {
                                                     onPinSurface(
                                                         inferDefaultToolTitle(surfaceRecord),
@@ -509,9 +498,9 @@ internal fun AssistantMessageCard(
                                                 .padding(horizontal = 10.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Text(
+                                            GsText(
                                                 text = if (isPinned) "已钉选" else "☆ 钉选",
-                                                style = MiuixTheme.textStyles.footnote1,
+                                                style = GsTheme.textStyles.footnote1,
                                                 color = if (isPinned) colorScheme.onSurfaceVariantSummary else colorScheme.primary,
                                             )
                                         }
@@ -527,9 +516,9 @@ internal fun AssistantMessageCard(
                             }
                         }
                         is AiContentBlock.ArtifactRef -> {
-                            Text(
+                            GsText(
                                 text = "交互视图：${block.title}",
-                                style = MiuixTheme.textStyles.footnote1,
+                                style = GsTheme.textStyles.footnote1,
                                 color = colorScheme.primary,
                             )
                         }
@@ -562,13 +551,13 @@ internal fun AssistantMessageCard(
             }
             Spacer(Modifier.weight(1f))
             if (compactUsage.isNotEmpty()) {
-                Text(
+                GsText(
                     text = compactUsage,
                     modifier = Modifier
-                        .squircleClip(GsTheme.shapes.tag)
+                        .gsClip(GsTheme.shapes.tag)
                         .clickable { showTokenDetail = !showTokenDetail }
                         .padding(horizontal = 8.dp, vertical = 5.dp),
-                    style = MiuixTheme.textStyles.footnote2.copy(
+                    style = GsTheme.textStyles.footnote2.copy(
                         fontFeatureSettings = "tnum",
                     ),
                     color = colorScheme.onSurfaceVariantSummary,
@@ -579,10 +568,10 @@ internal fun AssistantMessageCard(
         }
         if (showTokenDetail && detailedUsage.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
-            Text(
+            GsText(
                 text = detailedUsage,
                 modifier = Modifier.fillMaxWidth(),
-                style = MiuixTheme.textStyles.footnote2.copy(
+                style = GsTheme.textStyles.footnote2.copy(
                     fontFeatureSettings = "tnum",
                 ),
                 color = colorScheme.onSurfaceVariantSummary,
@@ -618,7 +607,7 @@ internal fun AssistantMessageCard(
 
 @Composable
 private fun MessageFooterIconAction(
-    symbol: VariableSymbol,
+    symbol: ImageVector,
     contentDescription: String,
     tint: Color,
     onClick: () -> Unit,
@@ -626,12 +615,12 @@ private fun MessageFooterIconAction(
     Box(
         modifier = Modifier
             .size(44.dp)
-            .squircleClip(10.dp)
+            .gsClip(10.dp)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = rememberSymbolPainter(symbol, weight = SymbolWeights.Regular),
+            imageVector = symbol,
             contentDescription = contentDescription,
             modifier = Modifier.size(18.dp),
             tint = tint,
@@ -655,7 +644,7 @@ internal fun StreamingMessageCard(
     onOpenCharacterDetail: (String) -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val wikiIndex = remember(wikiCharacters, wikiWeapons) {
         GenUiWikiIndex(characters = wikiCharacters, weapons = wikiWeapons)
     }
@@ -754,10 +743,10 @@ internal fun StreamingMessageCard(
         }
         if (liveMetrics.isNotEmpty() && (hasAnswerContent || hasReasoning)) {
             Spacer(Modifier.height(spacing.sm))
-            Text(
+            GsText(
                 text = "生成中 · $liveMetrics",
                 modifier = Modifier.fillMaxWidth(),
-                style = MiuixTheme.textStyles.footnote2.copy(
+                style = GsTheme.textStyles.footnote2.copy(
                     fontFeatureSettings = "tnum",
                 ),
                 color = colorScheme.onSurfaceVariantSummary,
@@ -827,20 +816,20 @@ private fun AssistantSegments(
 
 @Composable
 private fun TeamCardLoadingPlaceholder() {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
             .padding(GsTheme.spacing.md),
     ) {
-        Text(
+        GsText(
             text = "正在生成配队方案卡片…",
-            style = MiuixTheme.textStyles.body2,
+            style = GsTheme.textStyles.body2,
             color = colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(GsTheme.spacing.sm))
-        InfiniteProgressIndicator(Modifier.fillMaxWidth())
+        GsInfiniteProgressIndicator(Modifier.fillMaxWidth())
     }
 }
 
@@ -851,21 +840,21 @@ private fun TeamSuggestionSection(
     onSave: () -> Unit,
     onOpenCharacterDetail: (String) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val shapes = GsTheme.shapes
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
+        GsText(
             text = suggestion.title,
-            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+            style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
             color = colorScheme.onSurface,
         )
         if (suggestion.subtitle.isNotBlank()) {
             Spacer(Modifier.height(spacing.xxs))
-            Text(
+            GsText(
                 text = suggestion.subtitle,
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         }
@@ -886,12 +875,12 @@ private fun TeamSuggestionSection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .squircleBackground(colorScheme.primaryContainer, shapes.tag)
+                    .gsBackground(colorScheme.primaryContainer, shapes.tag)
                     .padding(horizontal = spacing.sm, vertical = spacing.xs),
             ) {
-                Text(
+                GsText(
                     text = "含图鉴未识别角色，请以游戏实际为准",
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onPrimaryContainer,
                 )
             }
@@ -908,9 +897,9 @@ private fun TeamSuggestionSection(
             Spacer(Modifier.height(spacing.sm))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 memberLines.forEach { line ->
-                    Text(
+                    GsText(
                         text = line,
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
@@ -919,30 +908,30 @@ private fun TeamSuggestionSection(
 
         if (suggestion.rotation.isNotBlank()) {
             Spacer(Modifier.height(spacing.sm))
-            Text(
+            GsText(
                 text = "输出手法",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(2.dp))
-            Text(
+            GsText(
                 text = suggestion.rotation,
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         }
 
         if (suggestion.substitutes.isNotBlank()) {
             Spacer(Modifier.height(spacing.sm))
-            Text(
+            GsText(
                 text = "替代方案",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(2.dp))
-            Text(
+            GsText(
                 text = suggestion.substitutes,
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         }
@@ -953,10 +942,10 @@ private fun TeamSuggestionSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
+            GsTextButton(
                 text = if (saved) "已收藏" else "收藏配队",
                 onClick = { if (!saved) onSave() },
-                colors = if (saved) ButtonDefaults.textButtonColors() else ButtonDefaults.textButtonColorsPrimary(),
+                primary = !saved,
             )
         }
     }
@@ -967,7 +956,7 @@ private fun TeamMemberSlots(
     members: List<AiTeamMemberSuggestion>,
     onOpenCharacterDetail: (String) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val shapes = GsTheme.shapes
     Row(
@@ -990,7 +979,7 @@ private fun TeamMemberSlots(
                     Box(
                         modifier = Modifier
                             .size(GsAvatarSize.Medium.size)
-                            .squircleBorder(
+                            .gsBorder(
                                 width = 1.dp,
                                 color = colorScheme.outline,
                                 cornerRadius = shapes.avatarMedium,
@@ -998,15 +987,15 @@ private fun TeamMemberSlots(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painter = rememberSymbolPainter(GsIcons.Add, weight = SymbolWeights.Regular),
+                            imageVector = GsIcons.Add,
                             contentDescription = "空槽位",
                             modifier = Modifier.size(20.dp),
                         )
                     }
                     Spacer(Modifier.height(spacing.xs))
-                    Text(
+                    GsText(
                         text = "空位",
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
                     )
@@ -1021,7 +1010,7 @@ private fun TeamMemberSlot(
     member: AiTeamMemberSuggestion,
     onOpenCharacterDetail: (String) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val verifiedCharacterId = member.verifiedCharacterId
     val clickableId = if (member.isVerified && verifiedCharacterId != null) verifiedCharacterId else null
@@ -1039,9 +1028,9 @@ private fun TeamMemberSlot(
                     contentDescription = member.name,
                     modifier = Modifier.matchParentSize(),
                     fallback = {
-                        Text(
+                        GsText(
                             text = member.name.take(1),
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
+                            style = GsTheme.emphasized(GsTheme.textStyles.title3, FontWeight.SemiBold),
                             color = GsTheme.colors.onRarity,
                             maxLines = 1,
                         )
@@ -1054,20 +1043,20 @@ private fun TeamMemberSlot(
         onClick = clickableId?.let { id -> { onOpenCharacterDetail(id) } },
     )
     Spacer(Modifier.height(spacing.xs))
-    Text(
+    GsText(
         text = member.name,
         modifier = Modifier.fillMaxWidth(),
-        style = MiuixTheme.textStyles.footnote1,
+        style = GsTheme.textStyles.footnote1,
         color = colorScheme.onSurface,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,
     )
     if (member.roleLabel.isNotBlank()) {
-        Text(
+        GsText(
             text = member.roleLabel,
             modifier = Modifier.fillMaxWidth(),
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1080,25 +1069,25 @@ private fun TeamMemberSlot(
 private fun ThinkingStatusBanner(
     text: String,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .padding(horizontal = spacing.sm + 2.dp, vertical = spacing.sm),
     ) {
-        Text(
+        GsText(
             text = text,
-            style = MiuixTheme.textStyles.footnote1,
+            style = GsTheme.textStyles.footnote1,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(spacing.xs))
-        InfiniteProgressIndicator(Modifier.fillMaxWidth())
+        GsInfiniteProgressIndicator(Modifier.fillMaxWidth())
     }
 }
 
@@ -1121,7 +1110,7 @@ private fun CollapsibleReasoningSection(
     stateKey: String,
     defaultExpanded: Boolean = false,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     var expanded by rememberSaveable(stateKey) { mutableStateOf(defaultExpanded) }
     var userToggled by remember(stateKey) { mutableStateOf(false) }
@@ -1138,8 +1127,8 @@ private fun CollapsibleReasoningSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .padding(horizontal = spacing.sm + 2.dp),
     ) {
         Row(
@@ -1152,18 +1141,18 @@ private fun CollapsibleReasoningSection(
                 .heightIn(min = 40.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = headerText,
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = if (isThinking) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.size(spacing.sm))
-            Text(
+            GsText(
                 text = if (expanded) "收起" else "展开",
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
             )
@@ -1176,29 +1165,29 @@ private fun CollapsibleReasoningSection(
                     scrollState.scrollTo(scrollState.maxValue)
                 }
                 SelectionContainer {
-                    Text(
+                    GsText(
                         text = reasoning.trim(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 180.dp)
                             .verticalScroll(scrollState),
-                        style = MiuixTheme.textStyles.footnote1.copy(lineHeight = 19.sp),
+                        style = GsTheme.textStyles.footnote1.copy(lineHeight = 19.sp),
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
             } else {
                 SelectionContainer {
-                    Text(
+                    GsText(
                         text = reasoning.trim(),
                         modifier = Modifier.fillMaxWidth(),
-                        style = MiuixTheme.textStyles.footnote1.copy(lineHeight = 19.sp),
+                        style = GsTheme.textStyles.footnote1.copy(lineHeight = 19.sp),
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
             }
         }
         if (isThinking) {
-            InfiniteProgressIndicator(Modifier.fillMaxWidth())
+            GsInfiniteProgressIndicator(Modifier.fillMaxWidth())
         }
     }
 }
@@ -1208,7 +1197,7 @@ private fun CollapsibleToolSteps(
     traces: List<AiToolCallTrace>,
     stateKey: String,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     var expanded by rememberSaveable(stateKey) { mutableStateOf(false) }
     val summary = remember(traces) { toolStepsSummary(traces) }
@@ -1216,8 +1205,8 @@ private fun CollapsibleToolSteps(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .padding(horizontal = spacing.sm + 2.dp),
     ) {
         Row(
@@ -1227,18 +1216,18 @@ private fun CollapsibleToolSteps(
                 .heightIn(min = 40.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = summary,
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.size(spacing.sm))
-            Text(
+            GsText(
                 text = if (expanded) "收起" else "展开",
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
             )
@@ -1253,36 +1242,36 @@ private fun CollapsibleToolSteps(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
+                    GsText(
                         text = trace.displayTitle.ifBlank { trace.toolName },
                         modifier = Modifier.weight(1f),
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                        style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
                         color = if (trace.isError) colorScheme.error else colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (isPtc && trace.argumentsSummary.isNotBlank()) {
                         Spacer(Modifier.size(spacing.xs))
-                        Text(
+                        GsText(
                             text = if (showScript) "隐藏脚本" else "查看脚本",
                             modifier = Modifier
-                                .squircleClip(GsTheme.shapes.tag)
+                                .gsClip(GsTheme.shapes.tag)
                                 .clickable { showScript = !showScript }
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.primary,
                             maxLines = 1,
                         )
                     }
                 }
-                Text(
+                GsText(
                     text = when {
                         trace.isRunning -> if (isPtc) "正在 QuickJS 沙盒中执行…" else "正在调用…"
                         trace.isError && trace.resultSummary.isBlank() -> "调用失败"
                         trace.resultSummary.isNotBlank() -> trace.resultSummary
                         else -> "已完成"
                     },
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = if (trace.isError) colorScheme.error else colorScheme.onSurfaceVariantSummary,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
@@ -1304,17 +1293,17 @@ internal fun AssistantErrorCard(
     message: String,
     onDismiss: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val copyText = rememberGsCopyText("AssistantError")
     var copied by remember(message) { mutableStateOf(false) }
 
     GsCard {
         SelectionContainer {
-            Text(
+            GsText(
                 text = message,
                 modifier = Modifier.fillMaxWidth(),
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.error,
             )
         }
@@ -1324,7 +1313,7 @@ internal fun AssistantErrorCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
+            GsTextButton(
                 text = if (copied) "已复制" else "复制错误",
                 onClick = {
                     copyText(message)
@@ -1332,14 +1321,13 @@ internal fun AssistantErrorCard(
                 },
                 minHeight = 34.dp,
                 insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                colors = ButtonDefaults.textButtonColors(),
             )
-            TextButton(
+            GsTextButton(
                 text = "关闭",
                 onClick = onDismiss,
                 minHeight = 34.dp,
                 insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
@@ -1353,12 +1341,12 @@ internal fun AssistantInputBar(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val controlHeight = with(LocalDensity.current) { maxOf(50.dp, 26.sp.toDp() + 20.dp) }
     val hasInput = state.input.isNotBlank()
     val actionCorner = 24.dp
-    val glassShape = RoundedCornerShape(actionCorner)
+    val glassShape = CouiShape(actionCorner)
     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val barBottom = contentPadding.calculateBottomPadding()
     val effectiveBottomPadding = maxOf(imeBottom, barBottom)
@@ -1373,26 +1361,26 @@ internal fun AssistantInputBar(
                     .fillMaxWidth()
                     .padding(horizontal = spacing.pageHorizontal)
                     .padding(bottom = 6.dp)
-                    .squircleBackground(colorScheme.primaryContainer, GsTheme.shapes.tag)
+                    .gsBackground(colorScheme.primaryContainer, GsTheme.shapes.tag)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                GsText(
                     text = "正在编辑历史消息 · 发送后将从此轮重新生成",
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onPrimaryContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
+                GsText(
                     text = "取消",
                     modifier = Modifier
-                        .squircleClip(GsTheme.shapes.tag)
+                        .gsClip(GsTheme.shapes.tag)
                         .clickable { onAction(AssistantAction.CancelEditMessage) }
                         .padding(horizontal = 8.dp, vertical = 2.dp),
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.footnote2, FontWeight.SemiBold),
+                    style = GsTheme.emphasized(GsTheme.textStyles.footnote2, FontWeight.SemiBold),
                     color = colorScheme.primary,
                 )
             }
@@ -1410,19 +1398,14 @@ internal fun AssistantInputBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .gsFrostedSurface(backdrop, glassShape, withGlassRim = true)
-                    .clip(glassShape),
+                    .gsFrostedSurface(backdrop, shape = glassShape, cornerRadius = actionCorner, withGlassRim = true),
             ) {
                 GsTextField(
                     value = state.input,
                     onValueChange = { onAction(AssistantAction.UpdateInput(it)) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = controlHeight),
                     insideMargin = DpSize(14.dp, 10.dp),
-                    colors = TextFieldDefaults.textFieldColors(
-                        backgroundColor = Color.Transparent,
-                        labelColor = colorScheme.onSurfaceVariantSummary,
-                        borderColor = colorScheme.primary,
-                    ),
+                    backgroundColor = Color.Transparent,
                     cornerRadius = actionCorner,
                     label = "问问配队、养成或机制…",
                     useLabelAsPlaceholder = true,
@@ -1435,7 +1418,7 @@ internal fun AssistantInputBar(
             Box(
                 modifier = Modifier
                     .size(controlHeight)
-                    .gsFrostedSurface(backdrop, glassShape, withGlassRim = !hasCustomQuickParams)
+                    .gsFrostedSurface(backdrop, shape = glassShape, cornerRadius = actionCorner, withGlassRim = true)
                     .then(
                         if (hasCustomQuickParams) {
                             Modifier.border(
@@ -1452,7 +1435,7 @@ internal fun AssistantInputBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = rememberSymbolPainter(GsIcons.Filter, weight = SymbolWeights.Medium),
+                    imageVector = GsIcons.Filter,
                     contentDescription = "快捷调整模型与参数",
                     tint = if (hasCustomQuickParams) colorScheme.primary else colorScheme.onSurface,
                     modifier = Modifier.size(19.dp),
@@ -1467,19 +1450,16 @@ internal fun AssistantInputBar(
                 modifier = Modifier
                     .height(controlHeight)
                     .widthIn(min = 72.dp)
-                    .then(
-                        when {
-                            state.isStreaming -> Modifier
-                                .clip(glassShape)
-                                .background(colorScheme.errorContainer, glassShape)
-                            hasInput -> Modifier
-                                .clip(glassShape)
-                                .background(colorScheme.primary, glassShape)
-                            else -> Modifier
-                                .gsFrostedSurface(backdrop, glassShape, withGlassRim = true)
-                                .clip(glassShape)
+                    .gsFrostedSurface(backdrop, shape = glassShape, cornerRadius = actionCorner, withGlassRim = true)
+                    .background(
+                        color = when {
+                            state.isStreaming -> colorScheme.errorContainer
+                            hasInput -> colorScheme.primary
+                            else -> Color.Transparent
                         },
+                        shape = glassShape,
                     )
+                    .clip(glassShape)
                     .clickable(enabled = state.isStreaming || hasInput) {
                         if (state.isStreaming) {
                             onAction(AssistantAction.Stop)
@@ -1490,9 +1470,9 @@ internal fun AssistantInputBar(
                     .padding(horizontal = 18.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                GsText(
                     text = if (state.isStreaming) "停止" else "发送",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.button, FontWeight.SemiBold),
+                    style = GsTheme.emphasized(GsTheme.textStyles.button, FontWeight.SemiBold),
                     color = buttonFg,
                     maxLines = 1,
                     softWrap = false,
@@ -1534,35 +1514,35 @@ private fun ContextChipPill(
     backdrop: GsBackdrop,
     onClick: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val corner = GsTheme.shapes.chip
-    val glassShape = RoundedCornerShape(corner)
+    val glassShape = CouiShape(corner)
     Box(
         modifier = Modifier
             .heightIn(min = 34.dp)
             .then(
                 if (selected) {
                     Modifier
-                        .squircleClip(corner)
-                        .squircleBackground(colorScheme.primary, corner)
+                        .gsClip(corner)
+                        .gsBackground(colorScheme.primary, corner)
                 } else {
                     Modifier
-                        .gsFrostedSurface(backdrop, glassShape)
+                        .gsFrostedSurface(backdrop, shape = glassShape, cornerRadius = corner)
                         .border(
                             width = 0.75.dp,
                             color = colorScheme.outline.copy(alpha = 0.45f),
                             shape = glassShape,
                         )
-                        .squircleClip(corner)
+                        .gsClip(corner)
                 },
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        GsText(
             text = label,
-            style = MiuixTheme.textStyles.footnote1.copy(
+            style = GsTheme.textStyles.footnote1.copy(
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             ),
             color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
@@ -1582,13 +1562,13 @@ private fun LabelPill(
 ) {
     Box(
         modifier = modifier
-            .squircleBackground(container, GsTheme.shapes.tag)
+            .gsBackground(container, GsTheme.shapes.tag)
             .padding(horizontal = 8.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        GsText(
             text = text,
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = content,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -1607,11 +1587,11 @@ internal fun HistorySheet(
     var renameDraft by remember(renamingSession?.id) { mutableStateOf(renamingSession?.title.orEmpty()) }
     val displayedSessions = state.historySearchResults ?: state.sessions
 
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = state.showHistorySheet,
         title = "历史会话",
         onDismissRequest = { onAction(AssistantAction.DismissHistorySheet) },
-        surface = gsBottomSheetSurface(),
+        scrollableContent = false,
     ) {
         Column(
             modifier = Modifier
@@ -1626,18 +1606,18 @@ internal fun HistorySheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                Text(
+                GsText(
                     text = "共 ${state.sessions.size} 个会话",
                     modifier = Modifier.weight(1f),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.footnote1,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
-                TextButton(
+                GsTextButton(
                     text = "新建对话",
                     onClick = { onAction(AssistantAction.NewConversation) },
                     minHeight = 40.dp,
                     insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
             if (state.sessions.size > 1 || state.historySearchQuery.isNotEmpty()) {
@@ -1662,7 +1642,7 @@ internal fun HistorySheet(
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 if (displayedSessions.isEmpty()) {
-                    Text(
+                    GsText(
                         text = if (state.historySearchQuery.isNotBlank()) {
                             "没有匹配「${state.historySearchQuery}」的会话"
                         } else {
@@ -1671,8 +1651,8 @@ internal fun HistorySheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = spacing.lg),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         textAlign = TextAlign.Center,
                     )
                 } else {
@@ -1693,11 +1673,10 @@ internal fun HistorySheet(
             }
         }
     }
-    OverlayDialog(
+    GsDialog(
         show = renamingSession != null,
         title = "重命名会话",
         onDismissRequest = { renamingSession = null },
-        surface = gsDialogSurface(),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -1715,16 +1694,16 @@ internal fun HistorySheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TextButton(
+                GsTextButton(
                     text = "取消",
                     modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     onClick = { renamingSession = null },
                 )
-                TextButton(
+                GsTextButton(
                     text = "保存",
                     modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     enabled = renameDraft.isNotBlank(),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                     onClick = {
                         renamingSession?.let { onAction(AssistantAction.RenameSession(it.id, renameDraft)) }
                         renamingSession = null
@@ -1751,15 +1730,14 @@ internal fun AssistantDeleteDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    OverlayDialog(
+    GsDialog(
         show = name != null,
         title = "删除$kind",
         summary = "确定删除$kind「" + name.orEmpty().ifBlank { "未命名$kind" } + "」吗？删除后无法恢复。",
         onDismissRequest = onDismiss,
-        surface = gsDialogSurface(),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(
+            GsTextButton(
                 text = "取消",
                 modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                 onClick = onDismiss,
@@ -1773,14 +1751,14 @@ internal fun AssistantDeleteDialog(
 internal fun AssistantDeleteButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
-            .squircleClip(GsTheme.shapes.tag)
+            .gsClip(GsTheme.shapes.tag)
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 44.dp)
             .widthIn(min = 44.dp)
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = "删除", style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error)
+        GsText(text = "删除", style = GsTheme.textStyles.body2, color = GsTheme.colorScheme.error)
     }
 }
 
@@ -1792,13 +1770,13 @@ private fun HistorySessionRow(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(
                 color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
                 cornerRadius = GsTheme.shapes.cardInner,
             ),
@@ -1815,10 +1793,10 @@ private fun HistorySessionRow(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                GsText(
                     text = session.title,
                     modifier = Modifier.weight(1f),
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                     color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1834,9 +1812,9 @@ private fun HistorySessionRow(
             }
             if (session.lastMessagePreview.isNotBlank()) {
                 Spacer(Modifier.height(2.dp))
-                Text(
+                GsText(
                     text = session.lastMessagePreview,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariantSummary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -1845,16 +1823,16 @@ private fun HistorySessionRow(
         }
         Box(
             modifier = Modifier
-                .squircleClip(GsTheme.shapes.tag)
+                .gsClip(GsTheme.shapes.tag)
                 .clickable(role = Role.Button, onClick = onRename)
                 .heightIn(min = 44.dp)
                 .widthIn(min = 44.dp)
                 .padding(horizontal = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
+            GsText(
                 text = "改名",
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = if (selected) colorScheme.onPrimaryContainer else colorScheme.primary,
             )
         }
@@ -1868,11 +1846,11 @@ internal fun SavedTeamsSheet(
     onAction: (AssistantAction) -> Unit,
     onOpenCharacterDetail: (String) -> Unit,
 ) {
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = state.showSavedTeamsSheet,
         title = "配队收藏",
         onDismissRequest = { onAction(AssistantAction.DismissSavedTeamsSheet) },
-        surface = gsBottomSheetSurface(),
+        scrollableContent = false,
     ) {
         Column(
             modifier = Modifier
@@ -1882,13 +1860,13 @@ internal fun SavedTeamsSheet(
                 .navigationBarsPadding(),
         ) {
             if (state.savedTeams.isEmpty()) {
-                Text(
+                GsText(
                     text = "暂无收藏配队。与 AI 对话生成配队卡片后，点击卡片下方「收藏配队」即可保存到这里。",
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = GsTheme.spacing.lg),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.body2,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     textAlign = TextAlign.Center,
                 )
             } else {
@@ -1912,12 +1890,12 @@ private fun SavedTeamRow(
     onDelete: () -> Unit,
     onOpenCharacterDetail: (String) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
             .padding(spacing.md),
     ) {
         Row(
@@ -1925,24 +1903,23 @@ private fun SavedTeamRow(
             verticalAlignment = Alignment.Top,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                GsText(
                     text = plan.title,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                 )
                 if (plan.subtitle.isNotBlank()) {
                     Spacer(Modifier.height(spacing.xxs))
-                    Text(
+                    GsText(
                         text = plan.subtitle,
-                        style = MiuixTheme.textStyles.body2,
+                        style = GsTheme.textStyles.body2,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
             }
-            TextButton(
+            GsTextButton(
                 text = "删除",
                 onClick = onDelete,
-                colors = ButtonDefaults.textButtonColors(),
             )
         }
         if (plan.members.isNotEmpty()) {
@@ -1956,9 +1933,9 @@ private fun SavedTeamRow(
                 Spacer(Modifier.height(spacing.sm))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     memberLines.forEach { line ->
-                        Text(
+                        GsText(
                             text = line,
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.onSurfaceVariantSummary,
                         )
                     }
@@ -1979,29 +1956,29 @@ private fun SavedTeamRow(
         }
         if (plan.rotation.isNotBlank()) {
             Spacer(Modifier.height(spacing.sm))
-            Text(
+            GsText(
                 text = "输出手法",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(2.dp))
-            Text(
+            GsText(
                 text = plan.rotation,
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         }
         if (plan.substitutes.isNotBlank()) {
             Spacer(Modifier.height(spacing.sm))
-            Text(
+            GsText(
                 text = "替代方案",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(2.dp))
-            Text(
+            GsText(
                 text = plan.substitutes,
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         }

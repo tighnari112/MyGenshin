@@ -11,10 +11,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,9 +25,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.mygenshin.core.designsystem.effect.LocalGsOverlayBackdrop
-import com.mygenshin.core.designsystem.effect.gsBackdropSource
-import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
+import com.mygenshin.core.designsystem.effect.ProvideGsWindowBackdrop
+import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.feature.assistant.PinnedToolRoute
 import com.mygenshin.feature.box.EnkaShowcaseRoute
@@ -44,8 +41,6 @@ import com.mygenshin.feature.profile.WishPlannerRoute
 import com.mygenshin.feature.wiki.CharacterDetailRoute
 import com.mygenshin.feature.wiki.WeaponDetailRoute
 import kotlinx.serialization.Serializable
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Serializable
 data object MainDestination
@@ -101,7 +96,7 @@ private fun SecondaryScreenContainer(content: @Composable () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .shadow(elevation = 16.dp, clip = false)
-            .background(MiuixTheme.colorScheme.surface),
+            .background(GsTheme.colorScheme.background),
     ) {
         content()
     }
@@ -116,22 +111,16 @@ fun AppNavHost(
     val navController = rememberNavController()
     var pendingCharacterContext by remember { mutableStateOf<Pair<String, String>?>(null) }
     var requestedTab by remember { mutableStateOf<GsTab?>(null) }
-    val overlayBackdrop = rememberGsBackdrop()
 
-    CompositionLocalProvider(LocalGsOverlayBackdrop provides overlayBackdrop) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = Color.Black,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        ) { _ ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .gsBackdropSource(overlayBackdrop)
-                    .background(Color.Black),
-            ) {
-                val animationsEnabled = !config.reduceEffects
-                NavHost(
+    ProvideGsWindowBackdrop { windowSource ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(windowSource)
+                .background(Color.Black),
+        ) {
+            val animationsEnabled = !config.reduceEffects
+            NavHost(
             navController = navController,
             startDestination = MainDestination,
             enterTransition = {
@@ -399,7 +388,6 @@ fun AppNavHost(
                     )
                 }
             }
-                }
             }
         }
     }

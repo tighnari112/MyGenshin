@@ -35,6 +35,14 @@ import com.mygenshin.core.designsystem.theme.GsFontDownloadState
 import com.mygenshin.core.designsystem.theme.GsFontManager
 import com.mygenshin.core.designsystem.theme.GsFontPreset
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
+import com.mygenshin.core.ui.GsSlider
+import com.mygenshin.core.ui.GsLinearProgressIndicator
+import com.mygenshin.core.ui.GsArrowPreference
+import com.mygenshin.core.ui.GsSwitchPreference
+import com.mygenshin.core.ui.GsDropdownPreference
+import com.mygenshin.core.ui.GsDialog
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsClampFontWeight
@@ -49,7 +57,6 @@ import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
-import com.mygenshin.core.ui.gsDialogSurface
 import com.mygenshin.core.ui.rememberGsCopyText
 import java.time.Instant
 import java.time.ZoneId
@@ -58,16 +65,6 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ThemeModeOptions = listOf("跟随系统", "浅色", "深色")
 private val FontPresetOptions = GsFontPreset.entries.map { it.displayName }
@@ -278,24 +275,24 @@ fun ProfileScreen(
         item(key = "account_card") {
             GsCard(insideMargin = PaddingValues(0.dp)) {
                 if (activeAccount == null) {
-                    ArrowPreference(
+                    GsArrowPreference(
                         title = "米游社账号",
                         summary = "点击登录国服米游社",
                         onClick = onOpenLogin,
                     )
                 } else {
-                    ArrowPreference(
+                    GsArrowPreference(
                         title = "${activeAccount.activeRoleNickname} · Lv.${activeAccount.activeRoleLevel}",
                         summary = "UID ${activeAccount.activeGameUid} · ${activeAccount.activeServerName}",
                         onClick = onOpenAccountManage,
                     )
-                    SwitchPreference(
+                    GsSwitchPreference(
                         title = "米游社每日自动签到",
                         summary = autoSignInSummary(autoSignInPrefs),
                         checked = autoSignInPrefs.enabled,
                         onCheckedChange = onToggleAutoSignIn,
                     )
-                    SwitchPreference(
+                    GsSwitchPreference(
                         title = "树脂与日常本地提醒",
                         summary = reminderSummary(reminderPrefs, notificationDenied),
                         checked = reminderPrefs.enabled,
@@ -311,7 +308,7 @@ fun ProfileScreen(
                     if (reminderPrefs.enabled) {
                         val selectedIdx = ResinThresholdOptions.indexOf(reminderPrefs.clampedResinThreshold)
                             .let { if (it >= 0) it else 1 }
-                        OverlayDropdownPreference(
+                        GsDropdownPreference(
                             title = "树脂提醒阈值",
                             items = ResinThresholdLabels,
                             selectedIndex = selectedIdx,
@@ -329,7 +326,7 @@ fun ProfileScreen(
         }
         item(key = "data_card") {
             GsCard(insideMargin = PaddingValues(0.dp)) {
-                ArrowPreference(
+                GsArrowPreference(
                     title = "离线图鉴数据",
                     summary = wikiSyncSummary(
                         lastWikiSyncMillis = lastWikiSyncMillis,
@@ -337,7 +334,7 @@ fun ProfileScreen(
                     ),
                     onClick = onSyncWiki,
                 )
-                ArrowPreference(
+                GsArrowPreference(
                     title = "导出本地备份 (JSON)",
                     summary = if (isExporting) "正在导出备份…" else exportStatus
                         ?: "含抽卡、养成计划、配队、工具箱与对话（不含密码与 Cookie）",
@@ -350,7 +347,7 @@ fun ProfileScreen(
                         }
                     },
                 )
-                ArrowPreference(
+                GsArrowPreference(
                     title = "从本地备份恢复",
                     summary = if (isRestoring) "正在处理恢复文件…" else restoreStatus
                         ?: "合并导入备份文件，不覆盖敏感凭证",
@@ -384,7 +381,7 @@ fun ProfileScreen(
                 "首次切换自动下载并离线缓存"
             }
             GsCard(insideMargin = PaddingValues(0.dp)) {
-                OverlayDropdownPreference(
+                GsDropdownPreference(
                     items = ThemeModeOptions,
                     selectedIndex = state.themeConfig.mode.ordinal,
                     title = "主题模式",
@@ -392,7 +389,7 @@ fun ProfileScreen(
                         onAction(ProfileAction.SetThemeMode(GsThemeMode.entries[index]))
                     },
                 )
-                OverlayDropdownPreference(
+                GsDropdownPreference(
                     items = FontPresetOptions,
                     selectedIndex = currentPreset.ordinal,
                     title = "字体",
@@ -407,15 +404,15 @@ fun ProfileScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
-                        LinearProgressIndicator(
+                        GsLinearProgressIndicator(
                             progress = activeDownload.progress.coerceIn(0f, 1f),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(4.dp))
-                        Text(
+                        GsText(
                             text = activeDownload.detail,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = GsTheme.textStyles.footnote2,
+                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     }
                 } else if (downloadError != null && context != null) {
@@ -426,13 +423,13 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
+                        GsText(
                             text = "字体下载失败：${downloadError.message}",
                             modifier = Modifier.weight(1f),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.error,
+                            style = GsTheme.textStyles.footnote2,
+                            color = GsTheme.colorScheme.error,
                         )
-                        TextButton(
+                        GsTextButton(
                             text = "重试下载",
                             onClick = {
                                 scope.launch {
@@ -441,7 +438,7 @@ fun ProfileScreen(
                             },
                             minHeight = 34.dp,
                             insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
+                            primary = true,
                         )
                     }
                 }
@@ -455,19 +452,19 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
+                        GsText(
                             text = "自定义字重",
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                            color = MiuixTheme.colorScheme.onSurface,
+                            style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                            color = GsTheme.colorScheme.onSurface,
                         )
-                        Text(
+                        GsText(
                             text = gsFontWeightLabel(currentWeight),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = GsTheme.textStyles.footnote1,
+                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     }
                     Spacer(Modifier.height(8.dp))
-                    Slider(
+                    GsSlider(
                         value = currentWeight.toFloat(),
                         onValueChange = { raw ->
                             val snapped = gsClampFontWeight(raw.toInt())
@@ -477,11 +474,11 @@ fun ProfileScreen(
                         },
                         valueRange = 300f..700f,
                         steps = 7,
-                        showKeyPoints = true,
+                        showTickMarks = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                SwitchPreference(
+                GsSwitchPreference(
                     checked = state.themeConfig.reduceEffects,
                     onCheckedChange = { onAction(ProfileAction.SetReduceEffects(it)) },
                     title = "降低视觉特效",
@@ -494,16 +491,16 @@ fun ProfileScreen(
         }
         item(key = "dev_card") {
             GsCard(insideMargin = PaddingValues(0.dp)) {
-                ArrowPreference(
+                GsArrowPreference(
                     title = "关于 MyGenshin",
                     summary = "版本 0.1.0-alpha01",
                     onClick = { showAboutDialog = true },
                 )
-                ArrowPreference(
+                GsArrowPreference(
                     title = "设计系统预览",
                     onClick = { onAction(ProfileAction.OpenCatalog) },
                 )
-                ArrowPreference(
+                GsArrowPreference(
                     title = "运行诊断台",
                     summary = "AI 性能遥测 · 上下文预算 · 脱敏异常",
                     onClick = {
@@ -515,12 +512,12 @@ fun ProfileScreen(
         }
     }
 
-    OverlayDialog(
+    GsDialog(
         show = showDiagnosticsDialog,
         title = "运行诊断台",
         summary = "仅记录本次启动后的脱敏遥测指标（不含任何凭证或对话正文）",
         onDismissRequest = { showDiagnosticsDialog = false },
-        surface = gsDialogSurface(),
+        dismissText = "关闭",
     ) {
         val reportText = remember(diagnosticsRefreshTick) {
             AppDiagnosticsRegistry.snapshot().formatReport()
@@ -530,13 +527,13 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 300.dp)
+                    .heightIn(max = 280.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
-                Text(
+                GsText(
                     text = reportText,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.footnote1,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
             Spacer(Modifier.height(12.dp))
@@ -544,82 +541,60 @@ fun ProfileScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TextButton(
+                GsTextButton(
                     text = "清空",
                     onClick = {
                         AppDiagnosticsRegistry.clear()
                         diagnosticsRefreshTick++
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColors(),
                 )
-                TextButton(
+                GsTextButton(
                     text = if (copiedReport) "已复制" else "复制报告",
                     onClick = {
                         copyDiagnosticsText(reportText)
                         copiedReport = true
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }
     }
 
-    OverlayDialog(
-        show = pendingRestore != null,
+    val restoreTarget = pendingRestore
+    GsDialog(
+        show = restoreTarget != null,
         title = "确认恢复本地备份",
-        summary = pendingRestore?.second?.let { s ->
+        summary = restoreTarget?.second?.let { s ->
             "即将合并导入：\n${formatBackupSummaryLine(s)}\n\n现有登录凭证与 AI API Key 不会被修改。"
         }.orEmpty(),
         onDismissRequest = { pendingRestore = null },
-        surface = gsDialogSurface(),
-    ) {
-        val target = pendingRestore
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TextButton(
-                text = "取消",
-                onClick = { pendingRestore = null },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColors(),
-            )
-            TextButton(
-                text = "确认恢复",
-                onClick = {
-                    val env = target?.first ?: return@TextButton
-                    pendingRestore = null
-                    isRestoring = true
-                    scope.launch {
-                        restoreStatus = onRestoreBackup(env).fold(
-                            onSuccess = { s -> "已恢复（${formatBackupSummaryLine(s)}）" },
-                            onFailure = { err -> "恢复失败：${err.message ?: "写入异常"}" },
-                        )
-                        isRestoring = false
-                    }
-                },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
-        }
-    }
+        confirmText = "确认恢复",
+        onConfirm = {
+            val env = restoreTarget?.first
+            pendingRestore = null
+            if (env != null) {
+                isRestoring = true
+                scope.launch {
+                    restoreStatus = onRestoreBackup(env).fold(
+                        onSuccess = { s -> "已恢复（${formatBackupSummaryLine(s)}）" },
+                        onFailure = { err -> "恢复失败：${err.message ?: "写入异常"}" },
+                    )
+                    isRestoring = false
+                }
+            }
+        },
+        dismissText = "取消",
+    )
 
-    OverlayDialog(
+    GsDialog(
         show = showAboutDialog,
         title = "关于 MyGenshin",
         summary = "版本 0.1.0-alpha01\n\n原生 Android 原神助手。图鉴数据来自 Yatta 与 Snap.Metadata，战绩、便笺与签到直连国服米游社，展柜使用 Enka.Network。\n\n登录凭证与 AI API Key 加密保存在本机。",
         onDismissRequest = { showAboutDialog = false },
-        surface = gsDialogSurface(),
-    ) {
-        TextButton(
-            text = "知道了",
-            onClick = { showAboutDialog = false },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-        )
-    }
+        dismissText = "知道了",
+    )
 }
 
 private val wikiSyncFormatter: DateTimeFormatter =

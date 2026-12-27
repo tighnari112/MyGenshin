@@ -40,6 +40,16 @@ import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsResinState
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
+import com.mygenshin.core.ui.GsButton
+import com.mygenshin.core.ui.GsSwitchPreference
+import com.mygenshin.core.ui.GsDropdownPreference
+import com.mygenshin.core.ui.GsBottomSheet
+import com.mygenshin.core.ui.GsDialog
+import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsResinStateOf
@@ -61,20 +71,6 @@ import com.mygenshin.core.ui.GsResinRing
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.GsTeamCard
 import com.mygenshin.core.ui.GsTeamMember
-import com.mygenshin.core.ui.gsBottomSheetSurface
-import com.mygenshin.core.ui.gsDialogSurface
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ThemeModeOptions = listOf("跟随系统", "浅色", "深色")
 private val AccentOptions = listOf("无", "火", "水", "风", "雷", "草", "冰", "岩")
@@ -114,7 +110,7 @@ fun CatalogScreen(
     onAction: (CatalogAction) -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { inner ->
+    Scaffold(containerColor = GsTheme.colorScheme.surface) { inner ->
         GsPage(
             title = "设计系统",
             contentPadding = inner,
@@ -189,11 +185,11 @@ fun CatalogScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
-                        Button(onClick = { onAction(CatalogAction.OpenSheet) }) {
-                            Text(text = "打开 BottomSheet")
+                        GsButton(onClick = { onAction(CatalogAction.OpenSheet) }) {
+                            GsText(text = "打开 BottomSheet")
                         }
-                        Button(onClick = { onAction(CatalogAction.OpenDialog) }) {
-                            Text(text = "打开 Dialog")
+                        GsButton(onClick = { onAction(CatalogAction.OpenDialog) }) {
+                            GsText(text = "打开 Dialog")
                         }
                     }
                 }
@@ -206,11 +202,10 @@ fun CatalogScreen(
             item(key = "genui_showcase") { GenUiShowcaseSection() }
         }
 
-        OverlayBottomSheet(
+        GsBottomSheet(
             show = state.showSheet,
             title = "筛选",
             onDismissRequest = { onAction(CatalogAction.DismissSheet) },
-            surface = gsBottomSheetSurface(),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 ElementChipFlow(
@@ -222,42 +217,24 @@ fun CatalogScreen(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.CenterEnd,
                 ) {
-                    TextButton(
+                    GsTextButton(
                         text = "完成",
                         onClick = { onAction(CatalogAction.DismissSheet) },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }
         }
 
-        OverlayDialog(
+        GsDialog(
             show = state.showDialog,
             title = "提示",
             summary = "确认执行此操作？",
             onDismissRequest = { onAction(CatalogAction.DismissDialog) },
-            surface = gsDialogSurface(),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GsTheme.spacing.sm),
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    TextButton(
-                        text = "取消",
-                        onClick = { onAction(CatalogAction.DismissDialog) },
-                        colors = ButtonDefaults.textButtonColors(),
-                    )
-                }
-                Box(modifier = Modifier.weight(1f)) {
-                    TextButton(
-                        text = "确认",
-                        onClick = { onAction(CatalogAction.DismissDialog) },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                    )
-                }
-            }
-        }
+            confirmText = "确认",
+            onConfirm = { onAction(CatalogAction.DismissDialog) },
+            dismissText = "取消",
+        )
     }
 }
 
@@ -267,7 +244,7 @@ private fun ThemeSectionCard(
     onAction: (CatalogAction) -> Unit,
 ) {
     GsCard(insideMargin = PaddingValues(0.dp)) {
-        OverlayDropdownPreference(
+        GsDropdownPreference(
             items = ThemeModeOptions,
             selectedIndex = themeConfig.mode.ordinal,
             title = "主题模式",
@@ -275,7 +252,7 @@ private fun ThemeSectionCard(
                 onAction(CatalogAction.SetThemeMode(GsThemeMode.entries[index]))
             },
         )
-        SwitchPreference(
+        GsSwitchPreference(
             checked = themeConfig.monet,
             onCheckedChange = { onAction(CatalogAction.SetMonet(it)) },
             title = "Monet 动态取色",
@@ -285,7 +262,7 @@ private fun ThemeSectionCard(
                 "跟随壁纸取色"
             },
         )
-        OverlayDropdownPreference(
+        GsDropdownPreference(
             items = AccentOptions,
             selectedIndex = themeConfig.accentElement?.let { it.ordinal + 1 } ?: 0,
             title = "元素强调色",
@@ -297,7 +274,7 @@ private fun ThemeSectionCard(
                 )
             },
         )
-        SwitchPreference(
+        GsSwitchPreference(
             checked = themeConfig.reduceEffects,
             onCheckedChange = { onAction(CatalogAction.SetReduceEffects(it)) },
             title = "降低视觉特效",
@@ -316,7 +293,7 @@ private fun PaletteCard() {
     val shapes = GsTheme.shapes
     val spacing = GsTheme.spacing
     val typography = GsTheme.typography
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     GsCard {
         Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
             ElementType.entries.forEach { element ->
@@ -326,10 +303,10 @@ private fun PaletteCard() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    Text(
+                    GsText(
                         text = element.displayName,
                         modifier = Modifier.width(20.dp),
-                        style = MiuixTheme.textStyles.body2,
+                        style = GsTheme.textStyles.body2,
                         color = colorScheme.onSurface,
                     )
                     Box(
@@ -338,7 +315,7 @@ private fun PaletteCard() {
                             .clip(RoundedCornerShape(shapes.swatch))
                             .background(elementColors.primary),
                     )
-                    Text(
+                    GsText(
                         text = "%08X".format(elementColors.primary.toArgb()),
                         style = typography.numberCaption,
                         color = colorScheme.onSurfaceVariantSummary,
@@ -349,7 +326,7 @@ private fun PaletteCard() {
                             .clip(RoundedCornerShape(shapes.swatch))
                             .background(elementColors.container),
                     )
-                    Text(
+                    GsText(
                         text = "%08X".format(elementColors.container.toArgb()),
                         style = typography.numberCaption,
                         color = colorScheme.onSurfaceVariantSummary,
@@ -368,10 +345,10 @@ private fun PaletteCard() {
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                 ) {
-                    Text(
+                    GsText(
                         text = label,
                         modifier = Modifier.width(36.dp),
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = GsTheme.textStyles.footnote1,
                         color = colorScheme.onSurface,
                     )
                     Box(
@@ -404,9 +381,9 @@ private fun PaletteCard() {
                                 .clip(RoundedCornerShape(shapes.swatch))
                                 .background(color),
                         )
-                        Text(
+                        GsText(
                             text = label,
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.onSurfaceVariantSummary,
                         )
                     }
@@ -568,11 +545,11 @@ private fun ResinCard(
             )
             Spacer(Modifier.height(spacing.md))
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
-                Button(onClick = { onAction(CatalogAction.AdjustResin(-20)) }) {
-                    Text(text = "−20")
+                GsButton(onClick = { onAction(CatalogAction.AdjustResin(-20)) }) {
+                    GsText(text = "−20")
                 }
-                Button(onClick = { onAction(CatalogAction.AdjustResin(20)) }) {
-                    Text(text = "+20")
+                GsButton(onClick = { onAction(CatalogAction.AdjustResin(20)) }) {
+                    GsText(text = "+20")
                 }
             }
         }
@@ -607,15 +584,15 @@ private fun BlurDemoCard() {
                     .gsFrostedSurface(backdrop, RoundedCornerShape(shapes.card)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                GsText(
                     text = if (effects.blurEnabled) {
                         "实时模糊"
                     } else {
                         "半透明降级（API ${Build.VERSION.SDK_INT} / 已降低特效）"
                     },
                     modifier = Modifier.padding(horizontal = 8.dp),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurface,
+                    style = GsTheme.textStyles.body2,
+                    color = GsTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -625,32 +602,32 @@ private fun BlurDemoCard() {
 
 @Composable
 private fun TypographyCard() {
-    val styles = MiuixTheme.textStyles
-    val color = MiuixTheme.colorScheme.onSurface
+    val styles = GsTheme.textStyles
+    val color = GsTheme.colorScheme.onSurface
     val spacing = GsTheme.spacing
     GsCard {
         Column(verticalArrangement = Arrangement.spacedBy(spacing.xxs)) {
-            Text(text = "Title 1 标题", style = styles.title1, color = color)
-            Text(text = "Title 2 标题", style = styles.title2, color = color)
-            Text(text = "Title 3 标题", style = styles.title3, color = color)
-            Text(text = "Title 4 标题", style = styles.title4, color = color)
-            Text(text = "Headline 1 标题", style = styles.headline1, color = color)
-            Text(text = "Headline 2 标题", style = styles.headline2, color = color)
-            Text(text = "Subtitle 副标题", style = styles.subtitle, color = color)
-            Text(text = "Main 正文", style = styles.main, color = color)
-            Text(text = "Body 1 正文", style = styles.body1, color = color)
-            Text(text = "Body 2 正文", style = styles.body2, color = color)
-            Text(text = "Paragraph 段落", style = styles.paragraph, color = color)
-            Text(text = "Button 按钮", style = styles.button, color = color)
-            Text(text = "Footnote 1 注释", style = styles.footnote1, color = color)
-            Text(text = "Footnote 2 注释", style = styles.footnote2, color = color)
+            GsText(text = "Title 1 标题", style = styles.title1, color = color)
+            GsText(text = "Title 2 标题", style = styles.title2, color = color)
+            GsText(text = "Title 3 标题", style = styles.title3, color = color)
+            GsText(text = "Title 4 标题", style = styles.title4, color = color)
+            GsText(text = "Headline 1 标题", style = styles.headline1, color = color)
+            GsText(text = "Headline 2 标题", style = styles.headline2, color = color)
+            GsText(text = "Subtitle 副标题", style = styles.subtitle, color = color)
+            GsText(text = "Main 正文", style = styles.main, color = color)
+            GsText(text = "Body 1 正文", style = styles.body1, color = color)
+            GsText(text = "Body 2 正文", style = styles.body2, color = color)
+            GsText(text = "Paragraph 段落", style = styles.paragraph, color = color)
+            GsText(text = "Button 按钮", style = styles.button, color = color)
+            GsText(text = "Footnote 1 注释", style = styles.footnote1, color = color)
+            GsText(text = "Footnote 2 注释", style = styles.footnote2, color = color)
             Spacer(Modifier.height(spacing.sm))
-            Text(
+            GsText(
                 text = "1111 / 8888",
                 style = GsTheme.typography.numberBody,
                 color = color,
             )
-            Text(
+            GsText(
                 text = "1111 / 8888",
                 style = styles.body1,
                 color = color,
@@ -671,7 +648,7 @@ private fun GenUiShowcaseSection() {
     var selectedIndex by remember { mutableIntStateOf(0) }
     val safeIndex = selectedIndex.coerceIn(0, presets.lastIndex)
     val selected = presets[safeIndex]
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val shapes = GsTheme.shapes
     val spacing = GsTheme.spacing
 
@@ -686,13 +663,13 @@ private fun GenUiShowcaseSection() {
             ) {
                 presets.forEachIndexed { index, preset ->
                     val active = index == safeIndex
-                    Text(
+                    GsText(
                         text = preset.label,
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = GsTheme.textStyles.footnote1,
                         color = if (active) colorScheme.onPrimary else colorScheme.onSurface,
                         modifier = Modifier
-                            .squircleClip(shapes.chip)
-                            .squircleBackground(
+                            .gsClip(shapes.chip)
+                            .gsBackground(
                                 if (active) colorScheme.primary else colorScheme.surfaceContainerHigh,
                                 shapes.chip,
                             )
@@ -701,9 +678,9 @@ private fun GenUiShowcaseSection() {
                     )
                 }
             }
-            Text(
+            GsText(
                 text = "${selected.tierLabel} · ${selected.label}",
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = colorScheme.primary,
             )
             GenUiSurfaceHost(

@@ -28,6 +28,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
+import com.mygenshin.core.ui.GsSwitch
+import com.mygenshin.core.ui.GsBottomSheet
+import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.model.BuildPlanCalculator
@@ -47,14 +52,6 @@ import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
-import com.mygenshin.core.ui.gsBottomSheetSurface
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun WeaponDetailRoute(
@@ -90,7 +87,7 @@ fun WeaponDetailScreen(
     onAction: (WeaponDetailAction) -> Unit,
 ) {
     val detail = state.detail
-    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
+    Scaffold(containerColor = GsTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = detail?.summary?.name ?: "武器详情",
             actions = {
@@ -164,7 +161,7 @@ fun WeaponDetailScreen(
 @Composable
 private fun WeaponHeaderCard(detail: WikiWeaponDetail) {
     val summary = detail.summary
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     GsCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -182,9 +179,9 @@ private fun WeaponHeaderCard(detail: WikiWeaponDetail) {
                     .weight(1f)
                     .padding(start = 14.dp),
             ) {
-                Text(
+                GsText(
                     text = summary.name,
-                    style = MiuixTheme.textStyles.title3,
+                    style = GsTheme.textStyles.title3,
                     color = colorScheme.onSurface,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
@@ -203,9 +200,9 @@ private fun WeaponHeaderCard(detail: WikiWeaponDetail) {
         }
         if (detail.description.isNotBlank()) {
             Spacer(modifier = Modifier.height(12.dp))
-            Text(
+            GsText(
                 text = GenshinTextFormatter.cleanDescription(detail.description),
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         }
@@ -218,7 +215,7 @@ private fun WeaponStatsCard(
     state: WeaponDetailUiState,
     onAction: (WeaponDetailAction) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val stats = GenshinStatCalculator.calculateWeaponStats(
         detail = detail,
         level = state.selectedLevel,
@@ -247,27 +244,27 @@ private fun WeaponStatsCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    GsText(
                         text = "突破后",
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                        style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                         color = colorScheme.onSurface,
                     )
-                    Text(
+                    GsText(
                         text = "Lv.${state.selectedLevel} 突破后的面板数值",
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
-                Switch(
+                GsSwitch(
                     state.ascended,
                     { onAction(WeaponDetailAction.SetAscended(it)) },
                 )
             }
         }
         Spacer(modifier = Modifier.height(4.dp))
-        Text(
+        GsText(
             text = "Lv.${stats.level}${if (stats.ascended) " · 突破后" else ""}",
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceVariantSummary,
         )
         Spacer(modifier = Modifier.height(10.dp))
@@ -295,7 +292,7 @@ private fun WeaponRefinementCard(
     state: WeaponDetailUiState,
     onAction: (WeaponDetailAction) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val refinement = detail.refinements.firstOrNull { it.level == state.selectedRefinement }
     GsCard {
         CardSubtitle("精炼特效")
@@ -316,18 +313,18 @@ private fun WeaponRefinementCard(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Text(
+        GsText(
             text = detail.affixName.ifBlank { "武器特效" },
-            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+            style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
             color = colorScheme.onSurface,
         )
         Spacer(modifier = Modifier.height(4.dp))
-        Text(
+        GsText(
             text = refinement?.description
                 ?.let { GenshinTextFormatter.cleanDescription(it) }
                 ?.ifBlank { null }
                 ?: "暂无该精炼阶级的特效描述",
-            style = MiuixTheme.textStyles.body2,
+            style = GsTheme.textStyles.body2,
             color = colorScheme.onSurfaceVariantSummary,
         )
     }
@@ -339,7 +336,7 @@ private fun WeaponMaterialsCard(
     state: WeaponDetailUiState,
     onAction: (WeaponDetailAction) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val materials = detail.ascensionMaterialIds
         .distinct()
         .mapNotNull { id -> state.materials[id] }
@@ -347,9 +344,9 @@ private fun WeaponMaterialsCard(
         CardSubtitle("突破材料")
         Spacer(modifier = Modifier.height(8.dp))
         if (materials.isEmpty()) {
-            Text(
+            GsText(
                 text = "暂无突破材料信息",
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         } else {
@@ -370,16 +367,16 @@ private fun WeaponMaterialsCard(
                                 .weight(1f)
                                 .padding(start = 12.dp),
                         ) {
-                            Text(
+                            GsText(
                                 text = material.name,
-                                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                                 color = colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
+                            GsText(
                                 text = "${material.rarity.stars}★ · ${material.typeDisplayName}",
-                                style = MiuixTheme.textStyles.body2,
+                                style = GsTheme.textStyles.body2,
                                 color = colorScheme.onSurfaceVariantSummary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -391,9 +388,9 @@ private fun WeaponMaterialsCard(
         }
         if (state.saveFeedback != null) {
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
+            GsText(
                 text = state.saveFeedback,
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.primary,
             )
         }
@@ -402,16 +399,16 @@ private fun WeaponMaterialsCard(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            TextButton(
+            GsTextButton(
                 text = "加入养成计划",
                 onClick = { onAction(WeaponDetailAction.OpenPlanSheet) },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
-        Text(
+        GsText(
             text = "选择当前与目标等级，预览突破与强化材料并保存到养成计划。",
             modifier = Modifier.fillMaxWidth(),
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceVariantSummary,
             textAlign = TextAlign.Center,
         )
@@ -424,11 +421,10 @@ private fun WeaponPlanSheet(
     onAction: (WeaponDetailAction) -> Unit,
 ) {
     val detail = state.detail
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = state.showPlanSheet,
         title = "加入养成计划",
         onDismissRequest = { onAction(WeaponDetailAction.DismissPlanSheet) },
-        surface = gsBottomSheetSurface(),
     ) {
         if (detail != null) {
             val nodes = weaponLevelNodes(detail)
@@ -453,10 +449,10 @@ private fun WeaponPlanSheet(
             ) {
                 CardSubtitle("武器等级")
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(
+                GsText(
                     text = "当前 Lv.${state.planFromLevel}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.footnote1,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 LevelNodeRow(
@@ -465,10 +461,10 @@ private fun WeaponPlanSheet(
                     onSelectLevel = { onAction(WeaponDetailAction.SetPlanLevel(target = false, level = it)) },
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                Text(
+                GsText(
                     text = "目标 Lv.${state.planToLevel}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.footnote1,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 LevelNodeRow(
@@ -481,10 +477,10 @@ private fun WeaponPlanSheet(
                 CardSubtitle("需求预览")
                 Spacer(modifier = Modifier.height(8.dp))
                 if (requirements.isEmpty()) {
-                    Text(
+                    GsText(
                         text = "当前配置无需额外材料",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -495,10 +491,10 @@ private fun WeaponPlanSheet(
                 }
                 if (state.planError != null) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
+                    GsText(
                         text = state.planError,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.error,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.error,
                     )
                 }
                 Spacer(modifier = Modifier.height(16.dp))
@@ -510,19 +506,18 @@ private fun WeaponPlanSheet(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
+                    GsTextButton(
                         text = "取消",
                         onClick = { onAction(WeaponDetailAction.DismissPlanSheet) },
                         modifier = Modifier.weight(1f),
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                        colors = ButtonDefaults.textButtonColors(),
                     )
-                    TextButton(
+                    GsTextButton(
                         text = if (state.planSaving) "保存中…" else "保存到养成计划",
                         onClick = { onAction(WeaponDetailAction.SavePlan) },
                         modifier = Modifier.weight(1f),
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }

@@ -36,6 +36,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
+import com.mygenshin.core.ui.GsLinearProgressIndicator
+import com.mygenshin.core.ui.GsBottomSheet
+import com.mygenshin.core.ui.GsDialog
+import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.model.FiveStarPullSummary
@@ -52,22 +60,10 @@ import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.GsTextField
-import com.mygenshin.core.ui.gsBottomSheetSurface
-import com.mygenshin.core.ui.gsDialogSurface
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun GachaRoute(
@@ -185,7 +181,7 @@ fun GachaScreen(
     onOpenWishPlanner: (selectedUid: String?) -> Unit = {},
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val summary = state.summary
     var showManageSheet by remember { mutableStateOf(false) }
 
@@ -225,20 +221,20 @@ fun GachaScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
+                            GsText(
                                 text = "抽卡概率规划",
-                                style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
+                                style = GsTheme.emphasized(GsTheme.textStyles.subtitle, FontWeight.SemiBold),
                                 color = colorScheme.onSurface,
                             )
-                            Text(
+                            GsText(
                                 text = "自动同步当前垫抽与大保底 · 查看概率曲线",
-                                style = MiuixTheme.textStyles.footnote2,
+                                style = GsTheme.textStyles.footnote2,
                                 color = colorScheme.onSurfaceVariantSummary,
                             )
                         }
-                        Text(
+                        GsText(
                             text = "打开 ›",
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold),
+                            style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold),
                             color = colorScheme.primary,
                         )
                     }
@@ -286,9 +282,9 @@ fun GachaScreen(
                 }
                 item(key = "overview_card") {
                     GsCard {
-                        Text(
+                        GsText(
                             text = "UID ${summary.uid}",
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = GsTheme.textStyles.footnote2,
                             color = colorScheme.onSurfaceVariantSummary,
                         )
                         Spacer(Modifier.height(spacing.md))
@@ -332,11 +328,10 @@ fun GachaScreen(
             }
         }
 
-        OverlayBottomSheet(
+        GsBottomSheet(
             show = showManageSheet,
             title = "记录管理",
             onDismissRequest = { showManageSheet = false },
-            surface = gsBottomSheetSurface(),
         ) {
             Column(
                 modifier = Modifier
@@ -344,16 +339,15 @@ fun GachaScreen(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
-                TextButton(
+                GsTextButton(
                     text = "导出 UIGF v4 JSON",
                     onClick = {
                         showManageSheet = false
                         onAction(GachaAction.RequestExport)
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColors(),
                 )
-                TextButton(
+                GsTextButton(
                     text = "清空当前 UID 记录",
                     onClick = {
                         showManageSheet = false
@@ -362,7 +356,6 @@ fun GachaScreen(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.textButtonColors(),
                 )
                 Spacer(Modifier.height(spacing.xs))
             }
@@ -373,38 +366,23 @@ fun GachaScreen(
             onAction = onAction,
         )
 
-        OverlayDialog(
-            show = state.pendingClearUid != null,
+        val pendingClearUid = state.pendingClearUid
+        GsDialog(
+            show = pendingClearUid != null,
             title = "清空抽卡记录",
-            summary = state.pendingClearUid
+            summary = pendingClearUid
                 ?.let { "确认清空 UID $it 的全部抽卡记录？此操作不可撤销。" }
                 .orEmpty(),
             onDismissRequest = { onAction(GachaAction.DismissClear) },
-            surface = gsDialogSurface(),
-        ) {
-            val pendingUid = state.pendingClearUid
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.md),
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { onAction(GachaAction.DismissClear) },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColors(),
-                )
-                TextButton(
-                    text = "清空",
-                    onClick = {
-                        if (pendingUid != null) {
-                            onAction(GachaAction.ConfirmClear(pendingUid))
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
-        }
+            confirmText = "清空",
+            confirmDanger = true,
+            onConfirm = {
+                if (pendingClearUid != null) {
+                    onAction(GachaAction.ConfirmClear(pendingClearUid))
+                }
+            },
+            dismissText = "取消",
+        )
     }
 }
 
@@ -419,16 +397,16 @@ private fun MessageCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(GsTheme.spacing.sm),
         ) {
-            Text(
+            GsText(
                 text = message,
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurface,
+                style = GsTheme.textStyles.body2,
+                color = GsTheme.colorScheme.onSurface,
             )
-            TextButton(
+            GsTextButton(
                 text = "知道了",
                 onClick = onDismiss,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
@@ -444,17 +422,17 @@ private fun OverviewMetric(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
+        GsText(
             text = value,
             style = GsTheme.typography.numberTitle,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = GsTheme.colorScheme.onSurface,
             maxLines = 1,
         )
         Spacer(Modifier.height(GsTheme.spacing.xxs))
-        Text(
+        GsText(
             text = label,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = GsTheme.textStyles.footnote2,
+            color = GsTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
         )
     }
@@ -464,7 +442,7 @@ private fun OverviewMetric(
 @Composable
 private fun PoolStatsCard(stats: GachaPoolStats) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val progress = pityProgress(stats.currentFiveStarPity, stats.pool.hardPity)
     GsCard {
         Row(
@@ -472,14 +450,14 @@ private fun PoolStatsCard(stats: GachaPoolStats) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
-            Text(
+            GsText(
                 text = stats.pool.displayName,
                 modifier = Modifier.weight(1f),
-                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                 color = colorScheme.onSurface,
                 maxLines = 1,
             )
-            Text(
+            GsText(
                 text = "共 ${stats.totalPulls} 抽 · ${stats.fiveStarCount} 金",
                 style = GsTheme.typography.numberCaption,
                 color = colorScheme.onSurfaceVariantSummary,
@@ -491,14 +469,14 @@ private fun PoolStatsCard(stats: GachaPoolStats) {
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = formatPityProgress(stats.currentFiveStarPity, stats.pool.hardPity),
                 modifier = Modifier.weight(1f),
                 style = GsTheme.typography.numberBody,
                 color = colorScheme.onSurface,
                 maxLines = 1,
             )
-            Text(
+            GsText(
                 text = "${(progress * 100f).toInt()}%",
                 style = GsTheme.typography.numberCaption,
                 color = colorScheme.onSurfaceVariantSummary,
@@ -506,7 +484,7 @@ private fun PoolStatsCard(stats: GachaPoolStats) {
             )
         }
         Spacer(Modifier.height(spacing.xs))
-        LinearProgressIndicator(
+        GsLinearProgressIndicator(
             progress = progress,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -539,19 +517,19 @@ private fun PoolStatsCard(stats: GachaPoolStats) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                GsText(
                     text = "5★ 出货历史 (${stats.fiveStarHistory.size})",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
                     color = colorScheme.onSurfaceVariantSummary,
                 )
                 if (stats.fiveStarHistory.size > 8) {
-                    Text(
+                    GsText(
                         text = if (expandedHistory) "收起" else "展开全部",
                         modifier = Modifier
-                            .squircleClip(GsTheme.shapes.tag)
+                            .gsClip(GsTheme.shapes.tag)
                             .clickable { expandedHistory = !expandedHistory }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.primary,
                     )
                 }
@@ -575,16 +553,16 @@ private fun PoolStatLine(
     value: String,
 ) {
     Column {
-        Text(
+        GsText(
             text = label,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = GsTheme.textStyles.footnote2,
+            color = GsTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
         )
-        Text(
+        GsText(
             text = value,
             style = GsTheme.typography.numberBody,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = GsTheme.colorScheme.onSurface,
             maxLines = 1,
         )
     }
@@ -592,10 +570,10 @@ private fun PoolStatLine(
 
 @Composable
 private fun FiveStarHistoryChip(pull: FiveStarPullSummary) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Row(
         modifier = Modifier
-            .squircleBackground(
+            .gsBackground(
                 color = colorScheme.surfaceContainerHigh,
                 cornerRadius = GsTheme.shapes.chip,
             )
@@ -603,24 +581,24 @@ private fun FiveStarHistoryChip(pull: FiveStarPullSummary) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
+        GsText(
             text = "${pull.record.name} · ${pull.pityUsed}",
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceContainer,
             maxLines = 1,
         )
         if (pull.isStandardLoss) {
             Box(
                 modifier = Modifier
-                    .squircleBackground(
+                    .gsBackground(
                         color = colorScheme.errorContainer,
                         cornerRadius = GsTheme.shapes.tag,
                     )
                     .padding(horizontal = 5.dp, vertical = 1.dp),
             ) {
-                Text(
+                GsText(
                     text = "歪",
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onErrorContainer,
                     maxLines = 1,
                 )
@@ -635,12 +613,11 @@ private fun ImportSheet(
     onAction: (GachaAction) -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
-    OverlayBottomSheet(
+    val colorScheme = GsTheme.colorScheme
+    GsBottomSheet(
         show = state.showImportSheet,
         title = "导入抽卡记录",
         onDismissRequest = { onAction(GachaAction.DismissImportSheet) },
-        surface = gsBottomSheetSurface(),
     ) {
         Column(
             modifier = Modifier
@@ -649,18 +626,17 @@ private fun ImportSheet(
                 .verticalScroll(rememberScrollState())
                 .imePadding(),
         ) {
-            Text(
+            GsText(
                 text = "支持两种方式：选择 UIGF v4/v3/v2 JSON 文件，或直接粘贴国服抽卡链接（含 authkey=）一键拉取 / 粘贴 UIGF JSON 文本。",
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(spacing.md))
-            TextButton(
+            GsTextButton(
                 text = "选择本地 JSON 文件",
                 onClick = { onAction(GachaAction.RequestImportFile) },
                 enabled = !state.isImporting,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColors(),
             )
             Spacer(Modifier.height(spacing.md))
             GsTextField(
@@ -675,17 +651,17 @@ private fun ImportSheet(
             )
             if (state.importError != null) {
                 Spacer(Modifier.height(spacing.sm))
-                Text(
+                GsText(
                     text = state.importError,
-                    style = MiuixTheme.textStyles.body2,
+                    style = GsTheme.textStyles.body2,
                     color = colorScheme.error,
                 )
             }
             if (state.isImporting) {
                 Spacer(Modifier.height(spacing.sm))
-                Text(
+                GsText(
                     text = state.importProgress ?: "正在导入并解析抽卡记录…",
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = GsTheme.textStyles.footnote1,
                     color = colorScheme.primary,
                 )
             }
@@ -697,17 +673,16 @@ private fun ImportSheet(
                 horizontalArrangement = Arrangement.spacedBy(spacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
+                GsTextButton(
                     text = "取消",
                     onClick = { onAction(GachaAction.DismissImportSheet) },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColors(),
                 )
-                TextButton(
+                GsTextButton(
                     text = if (state.isImporting) "导入中…" else "导入粘贴文本",
                     onClick = { onAction(GachaAction.ImportPastedText) },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
             Spacer(Modifier.height(spacing.md))

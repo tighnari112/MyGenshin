@@ -1,36 +1,28 @@
 package com.mygenshin.app
 
-import android.view.RoundedCorner
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,51 +35,66 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mygenshin.core.designsystem.effect.GsBackdrop
-import com.mygenshin.core.designsystem.effect.gsBackdropSource
-import com.mygenshin.core.designsystem.effect.gsLiquidGlassBar
-import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
+import com.itos.coui.effect.CouiFloatingRenderer
+import com.itos.coui.effect.couiNavigationFeedback
+import com.itos.coui.icon.Icon as CouiIcon
+import com.itos.coui.layout.Scaffold
+import com.itos.coui.motion.couiScaleVisibility
+import com.itos.coui.motion.rememberCouiScaleVisibility
+import com.itos.coui.navigation.CouiNavigationItem
+import com.itos.coui.navigation.NavigationBar
+import com.itos.coui.shape.CouiCapsuleShape
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
+import com.mygenshin.core.model.AiChatGenerationOptions
 import com.mygenshin.core.model.AutoSignInPrefs
+import com.mygenshin.core.model.GameReminderPrefs
 import com.mygenshin.core.model.WikiSyncStatus
+import com.mygenshin.core.ui.GsText
 import com.mygenshin.feature.assistant.AssistantRoute
 import com.mygenshin.feature.box.BoxRoute
 import com.mygenshin.feature.profile.ProfileRoute
 import com.mygenshin.feature.today.TodayRoute
 import com.mygenshin.feature.wiki.WikiRoute
-import kotlin.math.abs
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-enum class GsTab(val label: String, val symbol: VariableSymbol) {
-    Today("今日", GsIcons.TabToday),
-    Box("角色", GsIcons.TabBox),
-    Wiki("图鉴", GsIcons.TabWiki),
-    Assistant("助手", GsIcons.TabAssistant),
-    Profile("我的", GsIcons.TabProfile),
+enum class GsTab(val label: String) {
+    Today("今日"),
+    Box("角色"),
+    Wiki("图鉴"),
+    Assistant("助手"),
+    Profile("我的"),
 }
 
+@Composable
+private fun GsTab.iconVector(): ImageVector = when (this) {
+    GsTab.Today -> GsIcons.TabToday
+    GsTab.Box -> GsIcons.TabBox
+    GsTab.Wiki -> GsIcons.TabWiki
+    GsTab.Assistant -> GsIcons.TabAssistant
+    GsTab.Profile -> GsIcons.TabProfile
+}
+
+@Composable
+private fun GsTab.selectedIconVector(): ImageVector = when (this) {
+    GsTab.Today -> GsIcons.TabTodaySelected
+    GsTab.Box -> GsIcons.TabBoxSelected
+    GsTab.Wiki -> GsIcons.TabWikiSelected
+    GsTab.Assistant -> GsIcons.TabAssistantSelected
+    GsTab.Profile -> GsIcons.TabProfileSelected
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainShell(
     container: AppContainer,
@@ -111,8 +118,11 @@ fun MainShell(
 ) {
     var current by rememberSaveable { mutableStateOf(GsTab.Today) }
     val stateHolder = rememberSaveableStateHolder()
-    val backdrop = rememberGsBackdrop()
     val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val effects = GsTheme.effects
+    val isDark = GsTheme.isDark
+    val colorScheme = GsTheme.colorScheme
 
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
@@ -135,25 +145,65 @@ fun MainShell(
     val autoSignInPrefs by container.preferencesStore.autoSignInPrefs
         .collectAsStateWithLifecycle(initialValue = AutoSignInPrefs())
     val reminderPrefs by container.preferencesStore.reminderPrefs
-        .collectAsStateWithLifecycle(initialValue = com.mygenshin.core.model.GameReminderPrefs())
+        .collectAsStateWithLifecycle(initialValue = GameReminderPrefs())
     val aiChatOptions by container.preferencesStore.aiChatOptions
-        .collectAsStateWithLifecycle(initialValue = com.mygenshin.core.model.AiChatGenerationOptions())
+        .collectAsStateWithLifecycle(initialValue = AiChatGenerationOptions())
     val activeAiSummary = activeAiConfig?.let { "${it.name} · ${it.model}" } ?: "未配置"
 
+    // Stable three-body renderer for COUI NavigationBar on Android 14+ (API 34+)
+    val navRenderer = remember {
+        if (Build.VERSION.SDK_INT >= 34) {
+            runCatching { CouiFloatingRenderer() }.getOrNull()
+        } else {
+            null
+        }
+    }
+    val navItems = GsTab.entries.map { tab ->
+        CouiNavigationItem(
+            title = tab.label,
+            icon = tab.iconVector(),
+            selectedIcon = tab.selectedIconVector(),
+        )
+    }
+    val bottomBarVisible = WindowInsets.imeAnimationTarget.getBottom(density) == 0
+
     Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = colorScheme.background,
         bottomBar = {
-            ConcentricFloatingNavBar(
-                current = current,
-                backdrop = backdrop,
-                onSelect = { current = it },
-            )
+            if (Build.VERSION.SDK_INT >= 34 && effects.blurEnabled && navRenderer != null) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    NavigationBar(
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        renderer = navRenderer,
+                        items = navItems,
+                        selectedIndex = current.ordinal,
+                        visible = bottomBarVisible,
+                        dark = isDark,
+                        selectedColor = colorScheme.primary,
+                        hapticFeedbackEnabled = effects.animationsEnabled,
+                        showSelectionIndicator = true,
+                        onSelection = { idx ->
+                            current = GsTab.entries[idx.coerceIn(0, GsTab.entries.lastIndex)]
+                        },
+                    )
+                }
+            } else {
+                PlainCouiBottomBar(
+                    items = navItems,
+                    selectedIndex = current.ordinal,
+                    visible = bottomBarVisible,
+                    onSelect = { idx ->
+                        current = GsTab.entries[idx.coerceIn(0, GsTab.entries.lastIndex)]
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .gsBackdropSource(backdrop)
-                .background(MiuixTheme.colorScheme.surface),
+                .background(colorScheme.background),
         ) {
             stateHolder.SaveableStateProvider(current.name) {
                 when (current) {
@@ -260,203 +310,69 @@ fun MainShell(
     }
 }
 
-/**
- * Full-width liquid-frosted floating bottom navigation bar with hardware-concentric corners
- * and a spring-physics sliding crystal lens indicator.
- *
- * Reads Android 12+ physical screen bottom corner radius (`RoundedCorner.POSITION_BOTTOM_LEFT`)
- * and subtracts the bar's edge inset so the floating capsule traces the display bezel concentrically.
- */
 @Composable
-private fun ConcentricFloatingNavBar(
-    current: GsTab,
-    backdrop: GsBackdrop,
-    onSelect: (GsTab) -> Unit,
+private fun PlainCouiBottomBar(
+    items: List<CouiNavigationItem>,
+    selectedIndex: Int,
+    visible: Boolean,
+    onSelect: (Int) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val isDark = GsTheme.isDark
-    val animationsEnabled = GsTheme.effects.animationsEnabled
-    val view = LocalView.current
-    val density = LocalDensity.current
-    val navInsetsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-
-    val horizontalMargin = GsTheme.spacing.pageHorizontal
-    val bottomMargin = maxOf(horizontalMargin, navInsetsBottom - 4.dp)
-    val barHeight = 64.dp
-    val innerHorizontalPad = 6.dp
-    val innerVerticalPad = 5.dp
-
-    val screenCornerDp = remember(view, density, navInsetsBottom) {
-        val insets = view.rootWindowInsets
-        val cornerPx = insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius
-            ?: insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius
-            ?: 0
-        if (cornerPx > 0) with(density) { cornerPx.toDp() } else 44.dp
-    }
-    val concentricRadius = (screenCornerDp - horizontalMargin).coerceIn(22.dp, barHeight / 2)
-    val pillRadius = (concentricRadius - innerVerticalPad).coerceAtLeast(18.dp)
-    val pillShape = RoundedCornerShape(pillRadius)
-
-    val tabs = GsTab.entries
-    val selectedIndex = current.ordinal
-    val animatedIndex by animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        animationSpec = if (animationsEnabled) {
-            spring(
-                dampingRatio = 0.74f,
-                stiffness = Spring.StiffnessMediumLow,
-            )
-        } else {
-            snap()
-        },
-        label = "navPillIndex",
-    )
-    val travelFraction = abs(animatedIndex - selectedIndex.toFloat()).coerceIn(0f, 1f)
-
+    val visibility = rememberCouiScaleVisibility(visible)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = horizontalMargin, end = horizontalMargin, bottom = bottomMargin),
+            .couiScaleVisibility(visibility)
+            .background(colorScheme.surfaceContainer)
+            .windowInsetsPadding(
+                WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom),
+            )
+            .height(64.dp),
     ) {
-        BoxWithConstraints(
+        if (!visibility.isPresent) return@Box
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(barHeight)
-                .gsLiquidGlassBar(
-                    backdrop = backdrop,
-                    cornerRadius = concentricRadius,
-                )
-                .padding(horizontal = innerHorizontalPad, vertical = innerVerticalPad),
+                .fillMaxSize()
+                .then(if (visible) Modifier.selectableGroup() else Modifier.clearAndSetSemantics {}),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val slotWidth = maxWidth / tabs.size
-            val slotWidthPx = with(density) { slotWidth.toPx() }
-            val pillSurfaceBrush = Brush.verticalGradient(
-                colorStops = if (isDark) {
-                    arrayOf(
-                        0.0f to Color.White.copy(alpha = 0.21f),
-                        0.52f to colorScheme.primary.copy(alpha = 0.22f),
-                        1.0f to Color.White.copy(alpha = 0.08f),
-                    )
-                } else {
-                    arrayOf(
-                        0.0f to Color.White.copy(alpha = 0.88f),
-                        0.58f to Color.White.copy(alpha = 0.62f),
-                        1.0f to colorScheme.primary.copy(alpha = 0.14f),
-                    )
-                },
-            )
-            val pillBorderBrush = Brush.verticalGradient(
-                colorStops = if (isDark) {
-                    arrayOf(
-                        0.0f to Color.White.copy(alpha = 0.38f),
-                        0.5f to colorScheme.primary.copy(alpha = 0.22f),
-                        1.0f to Color.White.copy(alpha = 0.08f),
-                    )
-                } else {
-                    arrayOf(
-                        0.0f to Color.White.copy(alpha = 0.96f),
-                        0.6f to Color.White.copy(alpha = 0.45f),
-                        1.0f to colorScheme.primary.copy(alpha = 0.18f),
-                    )
-                },
-            )
-
-            // Sliding crystal glass lens indicator
-            Box(
-                modifier = Modifier
-                    .width(slotWidth)
-                    .fillMaxHeight()
-                    .graphicsLayer {
-                        translationX = animatedIndex * slotWidthPx
-                        scaleX = 1f + travelFraction * 0.12f
-                        scaleY = 1f - travelFraction * 0.04f
-                    }
-                    .clip(pillShape)
-                    .background(pillSurfaceBrush, pillShape)
-                    .border(width = 0.9.dp, brush = pillBorderBrush, shape = pillShape),
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .selectableGroup(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                tabs.forEach { tab ->
-                    val selected = tab == current
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val pressed by interactionSource.collectIsPressedAsState()
-                    val unselectedColor = colorScheme.onSurface.copy(
-                        alpha = if (isDark) 0.68f else 0.60f,
-                    )
-                    val itemColor by animateColorAsState(
-                        targetValue = if (selected) colorScheme.primary else unselectedColor,
-                        animationSpec = if (animationsEnabled) tween(180) else snap(),
-                        label = "navTabColor",
-                    )
-                    val contentScale by animateFloatAsState(
-                        targetValue = when {
-                            pressed -> 0.91f
-                            selected -> 1.05f
-                            else -> 1f
-                        },
-                        animationSpec = if (animationsEnabled) {
-                            spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
-                        } else {
-                            snap()
-                        },
-                        label = "navTabScale",
-                    )
-                    val iconLift by animateDpAsState(
-                        targetValue = if (selected) (-0.5).dp else 0.dp,
-                        animationSpec = if (animationsEnabled) {
-                            spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
-                        } else {
-                            snap()
-                        },
-                        label = "navTabLift",
-                    )
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(pillShape)
-                            .semantics { this.selected = selected }
-                            .clickable(
-                                interactionSource = interactionSource,
-                                indication = null,
-                                role = Role.Tab,
-                                onClick = { onSelect(tab) },
-                            )
-                            .graphicsLayer {
-                                scaleX = contentScale
-                                scaleY = contentScale
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                    ) {
-                        Icon(
-                            painter = rememberSymbolPainter(
-                                symbol = tab.symbol,
-                                weight = if (selected) SymbolWeights.Medium else SymbolWeights.Regular,
-                            ),
-                            contentDescription = tab.label,
-                            tint = itemColor,
-                            modifier = Modifier
-                                .size(23.dp)
-                                .offset(y = iconLift),
+            items.forEachIndexed { index, item ->
+                val selected = index == selectedIndex
+                val source = remember { MutableInteractionSource() }
+                val tint = if (selected) colorScheme.primary else colorScheme.onSurfaceVariantSummary
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CouiCapsuleShape)
+                        .couiNavigationFeedback(isDark, source)
+                        .selectable(
+                            selected = selected,
+                            interactionSource = source,
+                            indication = null,
+                            enabled = visible,
+                            role = Role.Tab,
+                            onClick = { onSelect(index) },
                         )
-                        Text(
-                            text = tab.label,
-                            style = GsTheme.emphasized(
-                                MiuixTheme.textStyles.footnote2.copy(fontSize = 10.5.sp, lineHeight = 12.sp),
-                                if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            ),
-                            color = itemColor,
-                            maxLines = 1,
-                        )
-                    }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                ) {
+                    CouiIcon(
+                        modifier = Modifier.size(24.dp),
+                        imageVector = if (selected) item.selectedIcon else item.icon,
+                        contentDescription = null,
+                        tint = tint,
+                    )
+                    GsText(
+                        text = item.title,
+                        style = GsTheme.emphasized(
+                            GsTheme.textStyles.footnote2.copy(fontSize = 10.5.sp, lineHeight = 12.sp),
+                            if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        color = tint,
+                        maxLines = 1,
+                    )
                 }
             }
         }

@@ -25,6 +25,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
+import com.mygenshin.core.ui.GsDialog
+import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.GenshinGameRole
 import com.mygenshin.core.model.MiyousheAccount
@@ -36,15 +42,6 @@ import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
-import com.mygenshin.core.ui.gsDialogSurface
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun AccountManageRoute(
@@ -73,7 +70,7 @@ fun AccountManageScreen(
     state: AccountManageUiState,
     onAction: (AccountManageAction) -> Unit,
 ) {
-    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
+    Scaffold(containerColor = GsTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = "账号管理",
             actions = {
@@ -112,38 +109,23 @@ fun AccountManageScreen(
             }
         }
 
-        OverlayDialog(
-            show = state.pendingRemove != null,
+        val pendingRemove = state.pendingRemove
+        GsDialog(
+            show = pendingRemove != null,
             title = "移除账号",
-            summary = state.pendingRemove?.let { account ->
+            summary = pendingRemove?.let { account ->
                 "确认移除「${account.activeRoleNickname.ifBlank { account.nickname }}」（UID ${account.activeGameUid}）？本地保存的加密凭证与缓存也将一并清理。"
             }.orEmpty(),
             onDismissRequest = { onAction(AccountManageAction.DismissRemove) },
-            surface = gsDialogSurface(),
-        ) {
-            val pending = state.pendingRemove
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GsTheme.spacing.md),
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { onAction(AccountManageAction.DismissRemove) },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColors(),
-                )
-                TextButton(
-                    text = "移除",
-                    onClick = {
-                        if (pending != null) {
-                            onAction(AccountManageAction.ConfirmRemove(pending.id))
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
-        }
+            confirmText = "移除",
+            confirmDanger = true,
+            onConfirm = {
+                if (pendingRemove != null) {
+                    onAction(AccountManageAction.ConfirmRemove(pendingRemove.id))
+                }
+            },
+            dismissText = "取消",
+        )
     }
 }
 
@@ -155,7 +137,7 @@ private fun AccountCard(
     onAction: (AccountManageAction) -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val displayName = account.activeRoleNickname.ifBlank { account.nickname.ifBlank { "米游社账号" } }
     GsCard(
         onClick = {
@@ -181,9 +163,9 @@ private fun AccountCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
+                    GsText(
                         text = displayName,
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                        style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                         color = colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -193,12 +175,12 @@ private fun AccountCard(
                         Spacer(Modifier.width(spacing.xs))
                         Box(
                             modifier = Modifier
-                                .squircleBackground(colorScheme.primaryContainer, GsTheme.shapes.chip)
+                                .gsBackground(colorScheme.primaryContainer, GsTheme.shapes.chip)
                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                         ) {
-                            Text(
+                            GsText(
                                 text = "当前",
-                                style = MiuixTheme.textStyles.footnote2,
+                                style = GsTheme.textStyles.footnote2,
                                 color = colorScheme.onPrimaryContainer,
                                 maxLines = 1,
                             )
@@ -206,13 +188,13 @@ private fun AccountCard(
                     }
                 }
                 Spacer(Modifier.height(spacing.xxs))
-                Text(
+                GsText(
                     text = "Lv.${account.activeRoleLevel} · ${account.activeServerName}",
                     style = GsTheme.typography.numberCaption,
                     color = colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                 )
-                Text(
+                GsText(
                     text = "UID ${account.activeGameUid}",
                     style = GsTheme.typography.numberCaption,
                     color = colorScheme.onSurfaceVariantSummary,
@@ -226,23 +208,23 @@ private fun AccountCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!isActive) {
-                TextButton(
+                GsTextButton(
                     text = "设为当前账号",
                     onClick = { onAction(AccountManageAction.SelectAccount(account.id)) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             } else {
-                TextButton(
+                GsTextButton(
                     text = if (isExpanded) "收起游戏角色" else "切换游戏角色 (${account.roles.size})",
                     onClick = { onAction(AccountManageAction.ToggleExpand(account.id)) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
             Spacer(Modifier.weight(1f))
-            TextButton(
+            GsTextButton(
                 text = "移除",
                 onClick = { onAction(AccountManageAction.RequestRemove(account)) },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
         if (isExpanded && account.roles.isNotEmpty()) {
@@ -253,9 +235,9 @@ private fun AccountCard(
                     .height(1.dp)
                     .background(colorScheme.dividerLine),
             )
-            Text(
+            GsText(
                 text = "选择该账号下的游戏角色（天空岛 / 世界树）",
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
             Spacer(Modifier.height(spacing.xs))
@@ -279,24 +261,24 @@ private fun GameRoleRow(
     onClick: () -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
+            .gsClip(GsTheme.shapes.cardInner)
             .clickable(onClick = onClick)
             .padding(vertical = spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            GsText(
                 text = role.nickname,
-                style = MiuixTheme.textStyles.body1,
+                style = GsTheme.textStyles.body1,
                 color = colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
+            GsText(
                 text = "UID ${role.gameUid} · ${role.serverName}",
                 style = GsTheme.typography.numberCaption,
                 color = colorScheme.onSurfaceVariantSummary,
@@ -305,14 +287,14 @@ private fun GameRoleRow(
         }
         Spacer(Modifier.width(spacing.sm))
         if (isActiveRole) {
-            Text(
+            GsText(
                 text = "当前角色",
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = colorScheme.primary,
                 maxLines = 1,
             )
         } else {
-            Text(
+            GsText(
                 text = "Lv.${role.level}",
                 style = GsTheme.typography.numberCaption,
                 color = colorScheme.onSurfaceVariantSummary,

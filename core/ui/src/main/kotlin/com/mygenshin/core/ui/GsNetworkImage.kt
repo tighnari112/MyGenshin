@@ -85,13 +85,15 @@ suspend fun gsPreloadAllIconsToDisk(
 
             launch {
                 semaphore.withPermit {
-                    runCatching {
+                    try {
                         val request = ImageRequest.Builder(context)
                             .data(url)
                             .diskCachePolicy(CachePolicy.ENABLED)
                             .memoryCachePolicy(CachePolicy.DISABLED)
                             .build()
                         imageLoader.execute(request)
+                    } catch (_: Throwable) {
+                        // Best-effort prefetch
                     }
                 }
             }

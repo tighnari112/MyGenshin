@@ -46,6 +46,10 @@ import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.model.AccountRepository
@@ -84,12 +88,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items as lazyItems
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -231,24 +229,24 @@ fun TodayScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
+                                GsText(
                                     text = "实时便笺同步失败",
-                                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                                    color = MiuixTheme.colorScheme.onSurface,
+                                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                                    color = GsTheme.colorScheme.onSurface,
                                 )
                                 Spacer(Modifier.height(2.dp))
-                                Text(
+                                GsText(
                                     text = state.noteErrorMessage,
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.error,
+                                    style = GsTheme.textStyles.footnote1,
+                                    color = GsTheme.colorScheme.error,
                                 )
                             }
-                            TextButton(
+                            GsTextButton(
                                 text = "重试",
                                 onClick = { onAction(TodayAction.RefreshNote) },
                                 minHeight = 36.dp,
                                 insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                primary = true,
                             )
                         }
                     }
@@ -263,22 +261,22 @@ fun TodayScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
+                            GsText(
                                 text = if (state.isRefreshingNote) {
                                     "正在同步实时便笺…"
                                 } else {
                                     "暂无实时便笺缓存"
                                 },
                                 modifier = Modifier.weight(1f),
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = GsTheme.textStyles.body2,
+                                color = GsTheme.colorScheme.onSurfaceVariantSummary,
                             )
-                            TextButton(
+                            GsTextButton(
                                 text = "刷新",
                                 onClick = { onAction(TodayAction.RefreshNote) },
                                 minHeight = 36.dp,
                                 insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                primary = true,
                             )
                         }
                     }
@@ -368,7 +366,7 @@ private fun DailySignInCard(
     message: String?,
     onSignIn: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val isSigned = status?.isSignedToday == true
     val award = status?.todayAward
     val titleText = when {
@@ -400,8 +398,8 @@ private fun DailySignInCard(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .squircleClip(GsTheme.shapes.avatarSmall)
-                        .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.avatarSmall),
+                        .gsClip(GsTheme.shapes.avatarSmall)
+                        .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.avatarSmall),
                     contentAlignment = Alignment.Center,
                 ) {
                     GsNetworkImage(
@@ -415,17 +413,17 @@ private fun DailySignInCard(
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                GsText(
                     text = titleText,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
+                GsText(
                     text = subText,
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = GsTheme.textStyles.footnote1,
                     color = if (status?.needsVerification == true || message?.contains("失败") == true) {
                         colorScheme.error
                     } else {
@@ -435,17 +433,13 @@ private fun DailySignInCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            TextButton(
+            GsTextButton(
                 text = buttonText,
                 onClick = onSignIn,
                 enabled = !isSigningIn && !isSigned,
                 minHeight = 36.dp,
                 insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                colors = if (isSigned) {
-                    ButtonDefaults.textButtonColors()
-                } else {
-                    ButtonDefaults.textButtonColorsPrimary()
-                },
+                primary = !isSigned,
             )
         }
     }
@@ -458,24 +452,24 @@ private fun LiveNoteVerificationCard(
     onRetry: () -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.pageHorizontal)
             .padding(bottom = spacing.cardGap)
-            .squircleBackground(colorScheme.errorContainer, GsTheme.shapes.card)
+            .gsBackground(colorScheme.errorContainer, GsTheme.shapes.card)
             .padding(spacing.cardInner),
     ) {
-        Text(
+        GsText(
             text = "需要完成安全验证",
-            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+            style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
             color = colorScheme.onErrorContainer,
         )
         Spacer(Modifier.height(spacing.xs))
-        Text(
+        GsText(
             text = "需完成极验安全验证以继续刷新便笺",
-            style = MiuixTheme.textStyles.body2,
+            style = GsTheme.textStyles.body2,
             color = colorScheme.onErrorContainer,
         )
         Spacer(Modifier.height(spacing.md))
@@ -483,15 +477,14 @@ private fun LiveNoteVerificationCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
+            GsTextButton(
                 text = "完成安全验证",
                 onClick = onStartVerification,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
-            TextButton(
+            GsTextButton(
                 text = if (isRefreshing) "刷新中…" else "直接重试",
                 onClick = onRetry,
-                colors = ButtonDefaults.textButtonColors(),
             )
         }
     }
@@ -537,47 +530,47 @@ private fun LiveNoteResinCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
+                    GsText(
                         text = "原粹树脂",
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
-                        color = MiuixTheme.colorScheme.onSurface,
+                        style = GsTheme.emphasized(GsTheme.textStyles.title3, FontWeight.SemiBold),
+                        color = GsTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
                     Box(
                         modifier = Modifier
-                            .squircleBackground(
-                                color = MiuixTheme.colorScheme.surfaceContainerHigh,
+                            .gsBackground(
+                                color = GsTheme.colorScheme.surfaceContainerHigh,
                                 cornerRadius = GsTheme.shapes.tag,
                             )
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
+                        GsText(
                             text = if (live.isResinFull) {
                                 "已回满"
                             } else {
                                 ResinEstimator.formatDurationHourMinute(live.remainingResinSeconds)
                             },
                             style = GsTheme.typography.numberCaption,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
                             maxLines = 1,
                             softWrap = false,
                         )
                     }
                 }
                 Spacer(Modifier.height(spacing.xs))
-                Text(
+                GsText(
                     text = fullClockText,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.body2,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(spacing.xxs))
-                Text(
+                GsText(
                     text = if (isRefreshing) "正在同步…" else live.syncedAgoText,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.footnote2,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
         }
@@ -658,29 +651,29 @@ private fun LiveNoteStatCard(
     val spacing = GsTheme.spacing
     Column(
         modifier = modifier
-            .squircleBackground(MiuixTheme.colorScheme.surfaceContainer, GsTheme.shapes.card)
+            .gsBackground(GsTheme.colorScheme.surfaceContainer, GsTheme.shapes.card)
             .padding(spacing.md),
     ) {
-        Text(
+        GsText(
             text = title,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = GsTheme.textStyles.footnote2,
+            color = GsTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(spacing.xs))
-        Text(
+        GsText(
             text = value,
             style = GsTheme.typography.numberTitle,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = GsTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(spacing.xxs))
-        Text(
+        GsText(
             text = caption,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = GsTheme.textStyles.footnote2,
+            color = GsTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -716,24 +709,24 @@ private fun LiveNoteExpeditionCard(note: DailyNote) {
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = "探索派遣",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                color = MiuixTheme.colorScheme.onSurface,
+                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                color = GsTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            Text(
+            GsText(
                 text = "${note.currentExpeditionNum}/${note.maxExpeditionNum}",
                 style = GsTheme.typography.numberBody,
-                color = MiuixTheme.colorScheme.onSurface,
+                color = GsTheme.colorScheme.onSurface,
             )
         }
         Spacer(Modifier.height(spacing.md))
         if (note.expeditions.isEmpty()) {
-            Text(
+            GsText(
                 text = "暂无探索派遣",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = GsTheme.textStyles.body2,
+                color = GsTheme.colorScheme.onSurfaceVariantSummary,
             )
         } else {
             val (ongoing, finished) = partitioned
@@ -747,10 +740,10 @@ private fun LiveNoteExpeditionCard(note: DailyNote) {
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(spacing.xs),
                 ) {
-                    Text(
+                    GsText(
                         text = singleHeader,
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     )
                     val entries: List<Pair<ExpeditionInfo, String>> = if (ongoing.isEmpty()) {
                         finished.map { it to "可领取" }
@@ -787,10 +780,10 @@ private fun LiveNoteExpeditionCard(note: DailyNote) {
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(spacing.xs),
                     ) {
-                        Text(
+                        GsText(
                             text = "进行中 (${ongoing.size})",
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
+                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         )
                         ongoing.forEach { (exp, remaining) ->
                             LiveNoteExpeditionCompactRow(
@@ -804,10 +797,10 @@ private fun LiveNoteExpeditionCard(note: DailyNote) {
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(spacing.xs),
                     ) {
-                        Text(
+                        GsText(
                             text = "已完成 (${finished.size})",
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
+                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         )
                         finished.forEach { exp ->
                             LiveNoteExpeditionCompactRow(
@@ -833,8 +826,8 @@ private fun LiveNoteExpeditionCompactRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleBackground(
-                color = MiuixTheme.colorScheme.surfaceContainerHigh,
+            .gsBackground(
+                color = GsTheme.colorScheme.surfaceContainerHigh,
                 cornerRadius = GsTheme.shapes.cardInner,
             )
             .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -843,8 +836,8 @@ private fun LiveNoteExpeditionCompactRow(
         Box(
             modifier = Modifier
                 .size(36.dp)
-                .squircleClip(GsTheme.shapes.avatarSmall)
-                .background(MiuixTheme.colorScheme.surfaceContainer),
+                .gsClip(GsTheme.shapes.avatarSmall)
+                .background(GsTheme.colorScheme.surfaceContainer),
             contentAlignment = Alignment.Center,
         ) {
             GsNetworkImage(
@@ -860,24 +853,24 @@ private fun LiveNoteExpeditionCompactRow(
                 alignment = Alignment.BottomCenter,
                 contentScale = ContentScale.Crop,
                 fallback = {
-                    Text(
+                    GsText(
                         text = "派",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.footnote2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
                     )
                 },
             )
         }
         Spacer(Modifier.width(spacing.xs))
-        Text(
+        GsText(
             text = statusText,
             style = if (highlighted) {
                 GsTheme.emphasized(GsTheme.typography.numberCaption, FontWeight.Medium)
             } else {
                 GsTheme.typography.numberCaption
             },
-            color = MiuixTheme.colorScheme.onSurface,
+            color = GsTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
@@ -893,10 +886,10 @@ private fun TodayPlanMaterialsCard(
 ) {
     val spacing = GsTheme.spacing
     GsCard {
-        Text(
+        GsText(
             text = "选择星期",
-            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-            color = MiuixTheme.colorScheme.onSurface,
+            style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+            color = GsTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.height(spacing.md))
         DaySwitcherRow(
@@ -907,10 +900,10 @@ private fun TodayPlanMaterialsCard(
         Spacer(Modifier.height(spacing.lg))
 
         if (state.isSyncing) {
-            Text(
+            GsText(
                 text = state.syncMessage ?: "正在同步中文图鉴…",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.primary,
+                style = GsTheme.textStyles.body2,
+                color = GsTheme.colorScheme.primary,
             )
             Spacer(Modifier.height(spacing.sm))
         }
@@ -923,28 +916,28 @@ private fun TodayPlanMaterialsCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                        GsText(
                             text = "未同步图鉴数据",
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                            color = MiuixTheme.colorScheme.onSurface,
+                            style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                            color = GsTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(2.dp))
-                        Text(
+                        GsText(
                             text = state.errorMessage ?: "同步后展示当日秘境与待刷材料",
-                            style = MiuixTheme.textStyles.footnote1,
+                            style = GsTheme.textStyles.footnote1,
                             color = if (state.errorMessage != null) {
-                                MiuixTheme.colorScheme.error
+                                GsTheme.colorScheme.error
                             } else {
-                                MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                GsTheme.colorScheme.onSurfaceVariantSummary
                             },
                         )
                     }
-                    TextButton(
+                    GsTextButton(
                         text = "同步",
                         onClick = { onAction(TodayAction.SyncWiki) },
                         minHeight = 36.dp,
                         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }
@@ -962,20 +955,20 @@ private fun TodayPlanMaterialsCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
+                    GsText(
                         text = "养成计划待刷 (${match.matchedMaterials.size})",
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                        color = MiuixTheme.colorScheme.onSurface,
+                        style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                        color = GsTheme.colorScheme.onSurface,
                     )
                     if (match.matchedMaterials.size > 3) {
-                        Text(
+                        GsText(
                             text = if (expandMatchedMaterials) "收起" else "展开全部",
                             modifier = Modifier
-                                .squircleClip(GsTheme.shapes.tag)
+                                .gsClip(GsTheme.shapes.tag)
                                 .clickable { expandMatchedMaterials = !expandMatchedMaterials }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.primary,
+                            style = GsTheme.textStyles.footnote2,
+                            color = GsTheme.colorScheme.primary,
                         )
                     }
                 }
@@ -987,7 +980,7 @@ private fun TodayPlanMaterialsCard(
                                 .fillMaxWidth()
                                 .padding(vertical = spacing.xs)
                                 .height(1.dp)
-                                .background(MiuixTheme.colorScheme.dividerLine),
+                                .background(GsTheme.colorScheme.dividerLine),
                         )
                     }
                     MatchedMaterialRow(
@@ -1017,27 +1010,27 @@ private fun TodayPlanMaterialsCard(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                        GsText(
                             text = if (state.hasPlans) {
                                 "${state.selectedDay.displayName}无计划材料"
                             } else {
                                 "暂无养成计划"
                             },
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                            color = MiuixTheme.colorScheme.onSurface,
+                            style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                            color = GsTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(2.dp))
-                        Text(
+                        GsText(
                             text = if (state.hasPlans) {
                                 "可切换其他星期查看"
                             } else {
                                 "在图鉴添加后自动匹配"
                             },
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = GsTheme.textStyles.footnote1,
+                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     }
-                    TextButton(
+                    GsTextButton(
                         text = if (state.hasPlans) "管理计划" else "去添加",
                         onClick = {
                             if (state.hasPlans) {
@@ -1046,17 +1039,17 @@ private fun TodayPlanMaterialsCard(
                                 onAction(TodayAction.OpenWiki)
                             }
                         },
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }
 
             if (state.errorMessage != null && match.matchedMaterials.isEmpty()) {
                 Spacer(Modifier.height(spacing.sm))
-                Text(
+                GsText(
                     text = state.errorMessage,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.error,
+                    style = GsTheme.textStyles.body2,
+                    color = GsTheme.colorScheme.error,
                 )
             }
         }
@@ -1091,7 +1084,7 @@ private fun TodayOpenDomainsCard(
                         .fillMaxWidth()
                         .padding(vertical = spacing.md)
                         .height(1.dp)
-                        .background(MiuixTheme.colorScheme.dividerLine),
+                        .background(GsTheme.colorScheme.dividerLine),
                 )
             }
             val domains = openDomains.filter { it.category == category }
@@ -1099,7 +1092,7 @@ private fun TodayOpenDomainsCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .squircleClip(GsTheme.shapes.tag)
+                    .gsClip(GsTheme.shapes.tag)
                     .clickable {
                         expandedCategories = if (isExpanded) {
                             expandedCategories - category
@@ -1111,15 +1104,15 @@ private fun TodayOpenDomainsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                GsText(
                     text = "${category.displayName} (${domains.size})",
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                    color = MiuixTheme.colorScheme.onSurface,
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                    color = GsTheme.colorScheme.onSurface,
                 )
-                Text(
+                GsText(
                     text = if (isExpanded) "收起" else "展开",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.primary,
+                    style = GsTheme.textStyles.footnote2,
+                    color = GsTheme.colorScheme.primary,
                 )
             }
             if (isExpanded) {
@@ -1154,10 +1147,10 @@ private fun TodayEventCalendarCard(
     when {
         isLoading && events.isEmpty() -> {
             GsCard {
-                Text(
+                GsText(
                     text = "正在加载国服活动日历…",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.body2,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
         }
@@ -1169,20 +1162,20 @@ private fun TodayEventCalendarCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
+                    GsText(
                         text = errorMessage ?: "暂无活动数据",
-                        style = MiuixTheme.textStyles.body2,
+                        style = GsTheme.textStyles.body2,
                         color = if (errorMessage != null) {
-                            MiuixTheme.colorScheme.error
+                            GsTheme.colorScheme.error
                         } else {
-                            MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            GsTheme.colorScheme.onSurfaceVariantSummary
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(
+                    GsTextButton(
                         text = "重试",
                         onClick = onRefresh,
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }
@@ -1205,10 +1198,15 @@ private fun TodayEventCalendarCard(
                     items = activeEvents,
                     key = { "${it.title}_${it.endTime}" },
                 ) { event ->
-                    top.yukonga.miuix.kmp.basic.Card(
-                        modifier = Modifier.width(292.dp),
-                        cornerRadius = GsTheme.shapes.card,
-                        insideMargin = PaddingValues(spacing.cardInner),
+                    Column(
+                        modifier = Modifier
+                            .width(292.dp)
+                            .gsClip(GsTheme.shapes.card)
+                            .gsBackground(
+                                color = com.itos.coui.theme.CouiTheme.colorScheme.card,
+                                cornerRadius = GsTheme.shapes.card,
+                            )
+                            .padding(spacing.cardInner),
                     ) {
                         GameEventRow(event = event, refreshKey = tickMinute)
                     }
@@ -1224,7 +1222,7 @@ private fun GameEventRow(
     refreshKey: Long = 0L,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val countdown = remember(event.endTime, refreshKey) { formatEventCountdown(event.endTime) }
     val endDateLabel = remember(event.endTime) { event.endTime.take(10) }
     val hasBanner = event.bannerUrl.isNotBlank()
@@ -1237,7 +1235,7 @@ private fun GameEventRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(2.6f)
-                    .squircleClip(GsTheme.shapes.cardInner)
+                    .gsClip(GsTheme.shapes.cardInner)
                     .background(colorScheme.surfaceContainerHigh),
             ) {
                 GsNetworkImage(
@@ -1255,8 +1253,8 @@ private fun GameEventRow(
                         .gsFrostedSurface(
                             backdrop = bannerBackdrop,
                             shape = badgeShape,
+                            cornerRadius = GsTheme.shapes.tag,
                             tintAlphaOverride = if (GsTheme.isDark) 0.60f else 0.72f,
-                            blurRadius = 20f,
                         )
                         .border(
                             width = 0.75.dp,
@@ -1265,9 +1263,9 @@ private fun GameEventRow(
                         )
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    Text(
+                    GsText(
                         text = countdown,
-                        style = MiuixTheme.textStyles.footnote2.copy(
+                        style = GsTheme.textStyles.footnote2.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum",
                         ),
@@ -1288,18 +1286,18 @@ private fun GameEventRow(
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                GsText(
                     text = event.subtitle.ifBlank { event.title },
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.body1, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.body1, FontWeight.Medium),
                     color = colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (endDateLabel.isNotBlank()) {
                     Spacer(Modifier.height(2.dp))
-                    Text(
+                    GsText(
                         text = "截止 $endDateLabel",
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
                     )
@@ -1308,7 +1306,7 @@ private fun GameEventRow(
             if (!hasBanner) {
                 Box(
                     modifier = Modifier
-                        .squircleBackground(
+                        .gsBackground(
                             color = if (event.isWishBanner) {
                                 colorScheme.primaryContainer
                             } else {
@@ -1318,9 +1316,9 @@ private fun GameEventRow(
                         )
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
-                    Text(
+                    GsText(
                         text = countdown,
-                        style = MiuixTheme.textStyles.footnote2.copy(
+                        style = GsTheme.textStyles.footnote2.copy(
                             fontWeight = FontWeight.Medium,
                             fontFeatureSettings = "tnum",
                         ),
@@ -1371,12 +1369,12 @@ private fun DaySwitcherRow(
                 modifier = Modifier
                     .widthIn(min = 56.dp)
                     .height(48.dp)
-                    .squircleClip(GsTheme.shapes.chip)
-                    .squircleBackground(
+                    .gsClip(GsTheme.shapes.chip)
+                    .gsBackground(
                         color = if (selected) {
-                            MiuixTheme.colorScheme.primary
+                            GsTheme.colorScheme.primary
                         } else {
-                            MiuixTheme.colorScheme.surfaceContainerHigh
+                            GsTheme.colorScheme.surfaceContainerHigh
                         },
                         cornerRadius = GsTheme.shapes.chip,
                     )
@@ -1385,15 +1383,15 @@ private fun DaySwitcherRow(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(
+                GsText(
                     text = day.displayName,
-                    style = MiuixTheme.textStyles.body2.copy(
+                    style = GsTheme.textStyles.body2.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     ),
                     color = if (selected) {
-                        MiuixTheme.colorScheme.onPrimary
+                        GsTheme.colorScheme.onPrimary
                     } else {
-                        MiuixTheme.colorScheme.onSurface
+                        GsTheme.colorScheme.onSurface
                     },
                     maxLines = 1,
                     softWrap = false,
@@ -1405,9 +1403,9 @@ private fun DaySwitcherRow(
                         .clip(CircleShape)
                         .background(
                             when {
-                                !isToday -> MiuixTheme.colorScheme.surface.copy(alpha = 0f)
-                                selected -> MiuixTheme.colorScheme.onPrimary
-                                else -> MiuixTheme.colorScheme.primary
+                                !isToday -> GsTheme.colorScheme.surface.copy(alpha = 0f)
+                                selected -> GsTheme.colorScheme.onPrimary
+                                else -> GsTheme.colorScheme.primary
                             },
                         ),
                 )
@@ -1425,7 +1423,7 @@ private fun MatchedMaterialRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
+            .gsClip(GsTheme.shapes.cardInner)
             .clickable(onClick = onClick)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1438,39 +1436,39 @@ private fun MatchedMaterialRow(
         )
         Spacer(Modifier.width(spacing.md))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            GsText(
                 text = material.name,
-                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                color = MiuixTheme.colorScheme.onSurface,
+                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                color = GsTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (material.targets.isNotEmpty()) {
-                Text(
+                GsText(
                     text = "用于 " + material.targets.joinToString("、") { it.targetName },
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.footnote1,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             if (material.domains.isNotEmpty()) {
-                Text(
+                GsText(
                     text = material.domains.joinToString(" / ") {
                         "${it.cityName}：${cleanDomainDisplayName(it.name)}"
                     },
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.footnote2,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         Spacer(Modifier.width(spacing.sm))
-        Text(
+        GsText(
             text = "× ${formatMaterialCount(material.totalCount)}",
             style = GsTheme.typography.numberBody,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = GsTheme.colorScheme.onSurface,
             maxLines = 1,
         )
     }
@@ -1492,8 +1490,8 @@ private fun OpenDomainRow(openDomain: TodayOpenDomain) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleBackground(
-                color = MiuixTheme.colorScheme.surfaceContainerHigh,
+            .gsBackground(
+                color = GsTheme.colorScheme.surfaceContainerHigh,
                 cornerRadius = GsTheme.shapes.cardInner,
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1513,10 +1511,10 @@ private fun OpenDomainRow(openDomain: TodayOpenDomain) {
             }
         }
         Spacer(Modifier.width(spacing.md))
-        Text(
+        GsText(
             text = "${openDomain.domain.cityName}：$shortName",
-            style = GsTheme.emphasized(MiuixTheme.textStyles.body1, FontWeight.Medium),
-            color = MiuixTheme.colorScheme.onSurface,
+            style = GsTheme.emphasized(GsTheme.textStyles.body1, FontWeight.Medium),
+            color = GsTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -1536,7 +1534,7 @@ private fun MaterialSwatch(
     Box(
         modifier = Modifier
             .size(size)
-            .squircleClip(cornerRadius = radius)
+            .gsClip(cornerRadius = radius)
             .background(GsTheme.colors.rarity(rarity).brush())
             .padding(if (large) 4.dp else 2.dp),
         contentAlignment = Alignment.Center,
@@ -1546,9 +1544,9 @@ private fun MaterialSwatch(
             contentDescription = name,
             modifier = Modifier.fillMaxSize(),
             fallback = {
-                Text(
+                GsText(
                     text = name.take(1),
-                    style = if (large) MiuixTheme.textStyles.footnote1 else MiuixTheme.textStyles.footnote2,
+                    style = if (large) GsTheme.textStyles.footnote1 else GsTheme.textStyles.footnote2,
                     color = GsTheme.colors.onRarity,
                     maxLines = 1,
                 )

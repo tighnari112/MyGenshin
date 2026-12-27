@@ -52,6 +52,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
+import com.mygenshin.core.ui.GsSwitch
+import com.mygenshin.core.ui.GsSwitchPreference
+import com.mygenshin.core.ui.GsInfiniteProgressIndicator
+import com.mygenshin.core.ui.GsBottomSheet
+import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.model.AccountRepository
@@ -90,20 +100,7 @@ import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsSegmentedTabs
-import com.mygenshin.core.ui.gsBottomSheetSurface
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Switch
-import top.yukonga.miuix.kmp.basic.Text
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val CharacterDetailTabs = listOf("概览", "天赋", "命座", "材料")
 private const val OwnedCharacterDetailTabLabel = "我的练度"
@@ -169,7 +166,7 @@ fun CharacterDetailScreen(
     val selectedTab = state.selectedTab.coerceIn(0, tabs.lastIndex)
     var showShareSheet by remember { mutableStateOf(false) }
     var activeLinkDefinition by remember { mutableStateOf<WikiLinkDefinition?>(null) }
-    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
+    Scaffold(containerColor = GsTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = displayName,
             actions = {
@@ -275,11 +272,10 @@ fun CharacterDetailScreen(
                 onDismiss = { showShareSheet = false },
             )
         }
-        OverlayBottomSheet(
+        GsBottomSheet(
             show = activeLinkDefinition != null,
             title = activeLinkDefinition?.name ?: "术语说明",
             onDismissRequest = { activeLinkDefinition = null },
-            surface = gsBottomSheetSurface(),
         ) {
             val def = activeLinkDefinition
             if (def != null) {
@@ -291,10 +287,10 @@ fun CharacterDetailScreen(
                         .navigationBarsPadding()
                         .padding(bottom = 16.dp),
                 ) {
-                    Text(
+                    GsText(
                         text = def.description.ifBlank { "暂无该词条的详细说明" },
-                        style = MiuixTheme.textStyles.body1,
-                        color = MiuixTheme.colorScheme.onSurface,
+                        style = GsTheme.textStyles.body1,
+                        color = GsTheme.colorScheme.onSurface,
                     )
                 }
             }
@@ -308,7 +304,7 @@ private fun CharacterDetailTabBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val shapes = GsTheme.shapes
     val rowState = rememberLazyListState()
     LaunchedEffect(selectedIndex) {
@@ -330,8 +326,8 @@ private fun CharacterDetailTabBar(
             Box(
                 modifier = Modifier
                     .height(38.dp)
-                    .squircleClip(shapes.chip)
-                    .squircleBackground(
+                    .gsClip(shapes.chip)
+                    .gsBackground(
                         color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
                         cornerRadius = shapes.chip,
                     )
@@ -339,7 +335,7 @@ private fun CharacterDetailTabBar(
                         if (selected) {
                             Modifier
                         } else {
-                            Modifier.squircleBorder(
+                            Modifier.gsBorder(
                                 width = 1.dp,
                                 color = colorScheme.outline.copy(alpha = 0.55f),
                                 cornerRadius = shapes.chip,
@@ -350,9 +346,9 @@ private fun CharacterDetailTabBar(
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                GsText(
                     text = label,
-                    style = MiuixTheme.textStyles.body2.copy(
+                    style = GsTheme.textStyles.body2.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     ),
                     color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
@@ -367,7 +363,7 @@ private fun CharacterDetailTabBar(
 @Composable
 private fun CharacterHeaderCard(detail: WikiCharacterDetail) {
     val summary = detail.summary
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val colors = GsTheme.colors
     GsCard {
         Row(
@@ -385,9 +381,9 @@ private fun CharacterHeaderCard(detail: WikiCharacterDetail) {
                         contentDescription = summary.name,
                         modifier = Modifier.matchParentSize(),
                         fallback = {
-                            Text(
+                            GsText(
                                 text = summary.name.take(1),
-                                style = GsTheme.emphasized(MiuixTheme.textStyles.title3, FontWeight.SemiBold),
+                                style = GsTheme.emphasized(GsTheme.textStyles.title3, FontWeight.SemiBold),
                                 color = colors.onRarity,
                             )
                         },
@@ -399,15 +395,15 @@ private fun CharacterHeaderCard(detail: WikiCharacterDetail) {
                     .weight(1f)
                     .padding(start = 12.dp),
             ) {
-                Text(
+                GsText(
                     text = summary.name,
-                    style = MiuixTheme.textStyles.title3,
+                    style = GsTheme.textStyles.title3,
                     color = colorScheme.onSurface,
                 )
                 if (detail.title.isNotBlank()) {
-                    Text(
+                    GsText(
                         text = detail.title,
-                        style = MiuixTheme.textStyles.body2,
+                        style = GsTheme.textStyles.body2,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
@@ -446,9 +442,9 @@ private fun CharacterHeaderCard(detail: WikiCharacterDetail) {
             var bioExpanded by remember(summary.id) { mutableStateOf(false) }
             Spacer(modifier = Modifier.height(10.dp))
             if (cleanedBio.isNotBlank()) {
-                Text(
+                GsText(
                     text = cleanedBio,
-                    style = MiuixTheme.textStyles.body2,
+                    style = GsTheme.textStyles.body2,
                     color = colorScheme.onSurfaceVariantSummary,
                     maxLines = if (bioExpanded) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
@@ -457,9 +453,9 @@ private fun CharacterHeaderCard(detail: WikiCharacterDetail) {
             if (bioExpanded && infoLines.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 infoLines.forEach { line ->
-                    Text(
+                    GsText(
                         text = line,
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = GsTheme.textStyles.footnote1,
                         color = colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(vertical = 1.dp),
                     )
@@ -467,13 +463,13 @@ private fun CharacterHeaderCard(detail: WikiCharacterDetail) {
             }
             if (infoLines.isNotEmpty() || cleanedBio.length > 48) {
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(
+                GsText(
                     text = if (bioExpanded) "收起资料" else "展开档案与配音",
                     modifier = Modifier
-                        .squircleClip(GsTheme.shapes.tag)
+                        .gsClip(GsTheme.shapes.tag)
                         .clickable { bioExpanded = !bioExpanded }
                         .padding(horizontal = 6.dp, vertical = 4.dp),
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.primary,
                 )
             }
@@ -502,18 +498,18 @@ private fun LazyListScope.characterOverviewItems(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                        GsText(
                             text = "突破后",
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                            color = MiuixTheme.colorScheme.onSurface,
+                            style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                            color = GsTheme.colorScheme.onSurface,
                         )
-                        Text(
+                        GsText(
                             text = "Lv.${state.selectedLevel} 突破后的面板数值",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = GsTheme.textStyles.footnote2,
+                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     }
-                    Switch(
+                    GsSwitch(
                         state.ascended,
                         { onAction(CharacterDetailAction.SetAscended(it)) },
                     )
@@ -531,10 +527,10 @@ private fun LazyListScope.characterOverviewItems(
         GsCard {
             CardSubtitle("实时属性")
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
+            GsText(
                 text = "Lv.${stats.level}${if (stats.ascended) " · 突破后" else ""}",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = GsTheme.textStyles.footnote2,
+                color = GsTheme.colorScheme.onSurfaceVariantSummary,
             )
             Spacer(modifier = Modifier.height(10.dp))
             Row(
@@ -608,13 +604,13 @@ private fun LinkedDescriptionText(
     linkDefinitions: Map<String, WikiLinkDefinition>,
     onOpenLink: (WikiLinkDefinition) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val segments = remember(rawText) { GenshinTextFormatter.parseLinkedText(rawText) }
     val hasAnyLink = remember(segments) { segments.any { it is LinkedTextSegment.Link } }
     if (!hasAnyLink) {
-        Text(
+        GsText(
             text = GenshinTextFormatter.cleanDescription(rawText),
-            style = MiuixTheme.textStyles.body2,
+            style = GsTheme.textStyles.body2,
             color = colorScheme.onSurfaceVariantSummary,
         )
         return
@@ -651,9 +647,9 @@ private fun LinkedDescriptionText(
             }
         }
     }
-    Text(
+    GsText(
         text = annotated,
-        style = MiuixTheme.textStyles.body2,
+        style = GsTheme.textStyles.body2,
         color = colorScheme.onSurfaceVariantSummary,
     )
 }
@@ -667,7 +663,7 @@ private fun CharacterTalentCard(
     onAction: (CharacterDetailAction) -> Unit,
     onOpenLink: (WikiLinkDefinition) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val combat = talent.type != 2 && talent.levels.size >= 2
     val expanded = talent.key in state.expandedTalentKeys
     val previewLevel = state.talentLevels[talent.key] ?: 1
@@ -687,27 +683,26 @@ private fun CharacterTalentCard(
                     .weight(1f)
                     .padding(start = 12.dp),
             ) {
-                Text(
+                GsText(
                     text = talent.name,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                GsText(
                     text = if (combat) "战斗天赋" else "固有天赋",
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
             }
             if (combat) {
                 Spacer(modifier = Modifier.width(10.dp))
-                TextButton(
+                GsTextButton(
                     text = if (expanded) "收起倍率" else "展开倍率",
                     onClick = { onAction(CharacterDetailAction.ToggleTalentExpanded(talent.key)) },
                     minHeight = 36.dp,
                     insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    colors = ButtonDefaults.textButtonColors(),
                 )
             }
         }
@@ -721,9 +716,9 @@ private fun CharacterTalentCard(
         }
         if (combat && expanded) {
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
+            GsText(
                 text = "倍率详情 · Lv.$previewLevel",
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -743,7 +738,7 @@ private fun CharacterTalentCard(
                     label = "−",
                     onClick = { onAction(CharacterDetailAction.AdjustTalentLevel(talent.key, -1)) },
                 )
-                Text(
+                GsText(
                     text = "Lv.$previewLevel",
                     style = GsTheme.typography.numberTitle,
                     color = colorScheme.onSurface,
@@ -767,9 +762,9 @@ private fun CharacterTalentCard(
                         .filter { it.isNotBlank() }
                         .joinToString("\n")
                     if (fallback.isNotBlank()) {
-                        Text(
+                        GsText(
                             text = fallback,
-                            style = MiuixTheme.textStyles.body2,
+                            style = GsTheme.textStyles.body2,
                             color = colorScheme.onSurfaceVariantSummary,
                         )
                     }
@@ -782,14 +777,14 @@ private fun CharacterTalentCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
+                            GsText(
                                 text = label,
                                 modifier = Modifier.weight(1f),
-                                style = MiuixTheme.textStyles.body2,
+                                style = GsTheme.textStyles.body2,
                                 color = colorScheme.onSurfaceVariantSummary,
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(
+                            GsText(
                                 text = value,
                                 style = GsTheme.typography.numberBody,
                                 color = colorScheme.onSurface,
@@ -834,16 +829,16 @@ private fun LazyListScope.characterConstellationItems(
                     } else {
                         Box(
                             modifier = Modifier
-                                .squircleBackground(
-                                    color = MiuixTheme.colorScheme.primaryContainer,
+                                .gsBackground(
+                                    color = GsTheme.colorScheme.primaryContainer,
                                     cornerRadius = GsTheme.shapes.chip,
                                 )
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
-                            Text(
+                            GsText(
                                 text = "C${constellation.index}",
                                 style = GsTheme.typography.badge,
-                                color = MiuixTheme.colorScheme.onPrimaryContainer,
+                                color = GsTheme.colorScheme.onPrimaryContainer,
                                 maxLines = 1,
                             )
                         }
@@ -859,24 +854,24 @@ private fun LazyListScope.characterConstellationItems(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .squircleBackground(
-                                        color = MiuixTheme.colorScheme.primaryContainer,
+                                    .gsBackground(
+                                        color = GsTheme.colorScheme.primaryContainer,
                                         cornerRadius = GsTheme.shapes.tag,
                                     )
                                     .padding(horizontal = 7.dp, vertical = 2.dp),
                             ) {
-                                Text(
+                                GsText(
                                     text = "C${constellation.index}",
                                     style = GsTheme.typography.badge,
-                                    color = MiuixTheme.colorScheme.onPrimaryContainer,
+                                    color = GsTheme.colorScheme.onPrimaryContainer,
                                     maxLines = 1,
                                 )
                             }
-                            Text(
+                            GsText(
                                 text = constellation.name,
                                 modifier = Modifier.weight(1f),
-                                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                                color = MiuixTheme.colorScheme.onSurface,
+                                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                                color = GsTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -907,10 +902,10 @@ private fun LazyListScope.characterMaterialItems(
             CardSubtitle("突破材料")
             Spacer(modifier = Modifier.height(8.dp))
             if (materials.isEmpty()) {
-                Text(
+                GsText(
                     text = "暂无突破材料信息",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.body2,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -930,17 +925,17 @@ private fun LazyListScope.characterMaterialItems(
                                     .weight(1f)
                                     .padding(start = 12.dp),
                             ) {
-                                Text(
+                                GsText(
                                     text = material.name,
-                                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                                    color = MiuixTheme.colorScheme.onSurface,
+                                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                                    color = GsTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
+                                GsText(
                                     text = "${material.rarity.stars}★ · ${material.typeDisplayName}",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = GsTheme.textStyles.body2,
+                                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -954,10 +949,10 @@ private fun LazyListScope.characterMaterialItems(
     item(key = "character_plan_action") {
         GsCard {
             if (state.saveFeedback != null) {
-                Text(
+                GsText(
                     text = state.saveFeedback,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.primary,
+                    style = GsTheme.textStyles.body2,
+                    color = GsTheme.colorScheme.primary,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -965,18 +960,18 @@ private fun LazyListScope.characterMaterialItems(
                 modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                TextButton(
+                GsTextButton(
                     text = "加入养成计划",
                     onClick = { onAction(CharacterDetailAction.OpenPlanSheet) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
+            GsText(
                 text = "自定义当前与目标等级，自动统计所需材料",
                 modifier = Modifier.fillMaxWidth(),
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = GsTheme.textStyles.footnote2,
+                color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 textAlign = TextAlign.Center,
             )
         }
@@ -1001,22 +996,22 @@ private fun LazyListScope.characterOwnedProgressionItems(
                 CardSubtitle("圣遗物")
                 Spacer(modifier = Modifier.height(8.dp))
                 if (state.ownedDetailLoading) {
-                    InfiniteProgressIndicator(Modifier.fillMaxWidth())
+                    GsInfiniteProgressIndicator(Modifier.fillMaxWidth())
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
+                    GsText(
                         text = "正在同步圣遗物数据…",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 } else {
-                    Text(
+                    GsText(
                         text = if (owned.hasFullDetail) {
                             "未检测到已装备的圣遗物"
                         } else {
                             "尚未同步圣遗物，点击「刷新练度」获取完整 5 部位数据"
                         },
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
             }
@@ -1032,10 +1027,10 @@ private fun LazyListScope.characterOwnedProgressionItems(
     item(key = "owned_plan_action") {
         GsCard {
             if (state.saveFeedback != null) {
-                Text(
+                GsText(
                     text = state.saveFeedback,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.primary,
+                    style = GsTheme.textStyles.body2,
+                    color = GsTheme.colorScheme.primary,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
@@ -1044,27 +1039,26 @@ private fun LazyListScope.characterOwnedProgressionItems(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
+                GsTextButton(
                     text = "导出练度卡",
                     onClick = onOpenShareSheet,
                     modifier = Modifier.weight(1f),
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    colors = ButtonDefaults.textButtonColors(),
                 )
-                TextButton(
+                GsTextButton(
                     text = "加入养成计划",
                     onClick = { onAction(CharacterDetailAction.OpenPlanSheetFromOwned) },
                     modifier = Modifier.weight(1f),
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
+            GsText(
                 text = "将按当前 Lv.${owned.level} 与已同步天赋预填计划",
                 modifier = Modifier.fillMaxWidth(),
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = GsTheme.textStyles.footnote2,
+                color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 textAlign = TextAlign.Center,
             )
         }
@@ -1078,7 +1072,7 @@ private fun OwnedOverviewCard(
     state: CharacterDetailUiState,
     onAction: (CharacterDetailAction) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     GsCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1086,17 +1080,17 @@ private fun OwnedOverviewCard(
         ) {
             CardSubtitle("实装面板", Modifier.weight(1f))
             Spacer(modifier = Modifier.width(10.dp))
-            TextButton(
+            GsTextButton(
                 text = if (state.ownedDetailLoading) "同步中…" else "刷新练度",
                 onClick = { onAction(CharacterDetailAction.RefreshOwnedDetail) },
                 minHeight = 36.dp,
                 insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
         if (state.ownedDetailLoading) {
             Spacer(modifier = Modifier.height(4.dp))
-            InfiniteProgressIndicator(Modifier.fillMaxWidth())
+            GsInfiniteProgressIndicator(Modifier.fillMaxWidth())
         }
         Spacer(modifier = Modifier.height(10.dp))
         Row(
@@ -1144,21 +1138,21 @@ private fun OwnedOverviewCard(
             }
         } else {
             Spacer(modifier = Modifier.height(10.dp))
-            Text(
+            GsText(
                 text = if (owned.hasFullDetail) {
                     "暂无技能等级数据"
                 } else {
                     "尚未同步详细面板，点击「刷新练度」获取武器、圣遗物与技能等级"
                 },
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         }
         if (state.ownedDetailError != null) {
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
+            GsText(
                 text = state.ownedDetailError,
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.error,
             )
         }
@@ -1170,14 +1164,14 @@ private fun OwnedValueTag(
     text: String,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Box(
         modifier = modifier
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
             .padding(horizontal = 8.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        GsText(
             text = text,
             style = GsTheme.typography.numberCaption,
             color = colorScheme.onSurfaceContainer,
@@ -1192,7 +1186,7 @@ private fun OwnedWeaponCard(
     owned: OwnedCharacter,
     state: CharacterDetailUiState,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     GsCard {
         CardSubtitle("当前武器")
         Spacer(modifier = Modifier.height(8.dp))
@@ -1212,9 +1206,9 @@ private fun OwnedWeaponCard(
                         .weight(1f)
                         .padding(start = 12.dp),
                 ) {
-                    Text(
+                    GsText(
                         text = weapon.name,
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                        style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                         color = colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1228,9 +1222,9 @@ private fun OwnedWeaponCard(
                         OwnedValueTag(text = "R${weapon.affixLevel}")
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
+                    GsText(
                         text = "${weapon.rarity.stars}★ · ${weapon.weaponType.displayName}",
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1258,21 +1252,21 @@ private fun OwnedWeaponCard(
                 )
             }
         } else if (state.ownedDetailLoading) {
-            InfiniteProgressIndicator(Modifier.fillMaxWidth())
+            GsInfiniteProgressIndicator(Modifier.fillMaxWidth())
             Spacer(modifier = Modifier.height(8.dp))
-            Text(
+            GsText(
                 text = "正在同步武器数据…",
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         } else {
-            Text(
+            GsText(
                 text = if (owned.hasFullDetail) {
                     "未检测到已装备武器"
                 } else {
                     "尚未同步武器信息，点击「刷新练度」获取"
                 },
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         }
@@ -1284,21 +1278,21 @@ private fun OwnedPropRow(
     label: String,
     value: String,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
+        GsText(
             text = label,
             modifier = Modifier.weight(1f),
-            style = MiuixTheme.textStyles.body2,
+            style = GsTheme.textStyles.body2,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.width(8.dp))
-        Text(
+        GsText(
             text = value,
             style = GsTheme.typography.numberBody,
             color = colorScheme.onSurface,
@@ -1309,7 +1303,7 @@ private fun OwnedPropRow(
 
 @Composable
 private fun OwnedArtifactCard(artifact: OwnedArtifact) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val slotName = ownedArtifactSlotName(artifact)
     GsCard {
         Row(
@@ -1331,10 +1325,10 @@ private fun OwnedArtifactCard(artifact: OwnedArtifact) {
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
+                    GsText(
                         text = slotName,
                         modifier = Modifier.weight(1f),
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                        style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                         color = colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1343,9 +1337,9 @@ private fun OwnedArtifactCard(artifact: OwnedArtifact) {
                     OwnedValueTag(text = "+${artifact.level}")
                 }
                 Spacer(modifier = Modifier.height(2.dp))
-                Text(
+                GsText(
                     text = artifact.setName.ifBlank { artifact.name },
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1365,16 +1359,16 @@ private fun OwnedArtifactCard(artifact: OwnedArtifact) {
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
+                        GsText(
                             text = subStat.propName.ifBlank { "副属性" },
                             modifier = Modifier.weight(1f),
-                            style = MiuixTheme.textStyles.body2,
+                            style = GsTheme.textStyles.body2,
                             color = colorScheme.onSurfaceVariantSummary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
+                        GsText(
                             text = subStat.value,
                             style = GsTheme.typography.numberBody,
                             color = colorScheme.onSurface,
@@ -1385,9 +1379,9 @@ private fun OwnedArtifactCard(artifact: OwnedArtifact) {
             }
         } else {
             Spacer(modifier = Modifier.height(6.dp))
-            Text(
+            GsText(
                 text = "暂无副词条",
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         }
@@ -1400,11 +1394,10 @@ private fun CharacterPlanSheet(
     onAction: (CharacterDetailAction) -> Unit,
 ) {
     val detail = state.detail
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = state.showPlanSheet,
         title = "加入养成计划",
         onDismissRequest = { onAction(CharacterDetailAction.DismissPlanSheet) },
-        surface = gsBottomSheetSurface(),
     ) {
         if (detail != null) {
             val requirements = remember(
@@ -1440,10 +1433,10 @@ private fun CharacterPlanSheet(
             ) {
                 CardSubtitle("角色等级")
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(
+                GsText(
                     text = "当前 Lv.${state.planFromLevel}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.footnote1,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 LevelNodeRow(
@@ -1452,10 +1445,10 @@ private fun CharacterPlanSheet(
                     onSelectLevel = { onAction(CharacterDetailAction.SetPlanLevel(target = false, level = it)) },
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                Text(
+                GsText(
                     text = "目标 Lv.${state.planToLevel}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = GsTheme.textStyles.footnote1,
+                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 LevelNodeRow(
@@ -1495,10 +1488,10 @@ private fun CharacterPlanSheet(
                 CardSubtitle("需求预览")
                 Spacer(modifier = Modifier.height(8.dp))
                 if (requirements.isEmpty()) {
-                    Text(
+                    GsText(
                         text = "当前配置无需额外材料",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1509,10 +1502,10 @@ private fun CharacterPlanSheet(
                 }
                 if (state.planError != null) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
+                    GsText(
                         text = state.planError,
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.error,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.error,
                     )
                 }
                 Spacer(modifier = Modifier.height(16.dp))
@@ -1524,19 +1517,18 @@ private fun CharacterPlanSheet(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(
+                    GsTextButton(
                         text = "取消",
                         onClick = { onAction(CharacterDetailAction.DismissPlanSheet) },
                         modifier = Modifier.weight(1f),
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                        colors = ButtonDefaults.textButtonColors(),
                     )
-                    TextButton(
+                    GsTextButton(
                         text = if (state.planSaving) "保存中…" else "保存到养成计划",
                         onClick = { onAction(CharacterDetailAction.SavePlan) },
                         modifier = Modifier.weight(1f),
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
             }
@@ -1552,21 +1544,21 @@ private fun PlanTalentRow(
     onAdjustFrom: (Int) -> Unit,
     onAdjustTo: (Int) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
+        GsText(
             text = label,
             modifier = Modifier.weight(1f),
-            style = MiuixTheme.textStyles.body2,
+            style = GsTheme.textStyles.body2,
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         StepButton(label = "−", onClick = { onAdjustFrom(-1) })
-        Text(
+        GsText(
             text = fromLevel.toString(),
             modifier = Modifier
                 .widthIn(min = 24.dp)
@@ -1577,15 +1569,15 @@ private fun PlanTalentRow(
             maxLines = 1,
         )
         StepButton(label = "+", onClick = { onAdjustFrom(1) })
-        Text(
+        GsText(
             text = "→",
             modifier = Modifier.padding(horizontal = 4.dp),
-            style = MiuixTheme.textStyles.body2,
+            style = GsTheme.textStyles.body2,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
         )
         StepButton(label = "−", onClick = { onAdjustTo(-1) })
-        Text(
+        GsText(
             text = toLevel.toString(),
             modifier = Modifier
                 .widthIn(min = 24.dp)
@@ -1705,7 +1697,7 @@ private fun CharacterShareSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isDark = GsTheme.isDark
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     var template by remember { mutableStateOf(ShareCardTemplate.COMPACT) }
     var hideUid by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -1720,13 +1712,12 @@ private fun CharacterShareSheet(
     } else {
         null
     }
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = show,
         title = "导出练度卡",
         onDismissRequest = onDismiss,
-        surface = gsBottomSheetSurface(),
     ) {
-        if (bitmap == null) return@OverlayBottomSheet
+        if (bitmap == null) return@GsBottomSheet
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1744,7 +1735,7 @@ private fun CharacterShareSheet(
                 },
             )
             Spacer(modifier = Modifier.height(10.dp))
-            SwitchPreference(
+            GsSwitchPreference(
                 checked = hideUid,
                 onCheckedChange = {
                     hideUid = it
@@ -1765,9 +1756,9 @@ private fun CharacterShareSheet(
             if (feedback != null) {
                 Spacer(modifier = Modifier.height(8.dp))
                 val message = feedback.orEmpty()
-                Text(
+                GsText(
                     text = message,
-                    style = MiuixTheme.textStyles.body2,
+                    style = GsTheme.textStyles.body2,
                     color = if (message.contains("失败")) colorScheme.error else colorScheme.primary,
                 )
             }
@@ -1780,7 +1771,7 @@ private fun CharacterShareSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    TextButton(
+                    GsTextButton(
                         text = if (saving) "保存中…" else "保存到相册",
                         onClick = {
                             if (!saving) {
@@ -1802,11 +1793,11 @@ private fun CharacterShareSheet(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        primary = true,
                     )
                 }
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    TextButton(
+                    GsTextButton(
                         text = "系统分享",
                         onClick = {
                             feedback = null
@@ -1834,7 +1825,6 @@ private fun CharacterShareSheet(
                         },
                         modifier = Modifier.fillMaxWidth(),
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
             }

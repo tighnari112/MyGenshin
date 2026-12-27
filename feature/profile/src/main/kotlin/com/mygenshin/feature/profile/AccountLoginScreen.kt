@@ -39,6 +39,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
+import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.QrLoginSession
 import com.mygenshin.core.ui.GsActionIcon
@@ -48,13 +53,6 @@ import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsQrCodeImage
 import com.mygenshin.core.ui.GsSegmentedTabs
 import com.mygenshin.core.ui.GsTextField
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun AccountLoginRoute(
@@ -100,7 +98,7 @@ fun AccountLoginScreen(
             }
         }
     }
-    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
+    Scaffold(containerColor = GsTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = "米游社登录",
             contentPadding = innerPadding,
@@ -123,16 +121,16 @@ fun AccountLoginScreen(
             if (state.errorMessage != null) {
                 item(key = "login_error") {
                     GsCard {
-                        Text(
+                        GsText(
                             text = "操作未完成",
-                            style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                            color = MiuixTheme.colorScheme.error,
+                            style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                            color = GsTheme.colorScheme.error,
                         )
                         Spacer(Modifier.height(spacing.xs))
-                        Text(
+                        GsText(
                             text = state.errorMessage,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            style = GsTheme.textStyles.body2,
+                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     }
                 }
@@ -140,10 +138,10 @@ fun AccountLoginScreen(
             if (state.isSubmittingWeb || state.isSubmittingManual) {
                 item(key = "login_binding") {
                     GsCard {
-                        Text(
+                        GsText(
                             text = "正在验证凭证并绑定米游社账号…",
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.primary,
+                            style = GsTheme.textStyles.body2,
+                            color = GsTheme.colorScheme.primary,
                         )
                     }
                 }
@@ -160,17 +158,17 @@ fun AccountLoginScreen(
                 LoginMode.WEB -> {
                     item(key = "web_hint") {
                         GsCard {
-                            Text(
+                            GsText(
                                 text = if (webAuthDetected) {
                                     "已检测到登录凭证，点击下方「提取凭证并绑定」即可完成。"
                                 } else {
                                     "请在下方网页完成登录；若当前页面无法登录，可切换至「通行证页」。"
                                 },
-                                style = MiuixTheme.textStyles.body2,
+                                style = GsTheme.textStyles.body2,
                                 color = if (webAuthDetected) {
-                                    MiuixTheme.colorScheme.primary
+                                    GsTheme.colorScheme.primary
                                 } else {
-                                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                    GsTheme.colorScheme.onSurfaceVariantSummary
                                 },
                             )
                             Spacer(Modifier.height(spacing.sm))
@@ -178,36 +176,27 @@ fun AccountLoginScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                TextButton(
+                                GsTextButton(
                                     text = "米游社网页",
                                     onClick = {
                                         webPortalUrl = WEB_URL_MIYOUSHE
                                         webViewHolder[0]?.loadUrl(WEB_URL_MIYOUSHE)
                                     },
                                     modifier = Modifier.weight(1f),
-                                    colors = if (webPortalUrl == WEB_URL_MIYOUSHE) {
-                                        ButtonDefaults.textButtonColorsPrimary()
-                                    } else {
-                                        ButtonDefaults.textButtonColors()
-                                    },
+                                    primary = webPortalUrl == WEB_URL_MIYOUSHE,
                                 )
-                                TextButton(
+                                GsTextButton(
                                     text = "通行证页",
                                     onClick = {
                                         webPortalUrl = WEB_URL_PASSPORT
                                         webViewHolder[0]?.loadUrl(WEB_URL_PASSPORT)
                                     },
                                     modifier = Modifier.weight(1f),
-                                    colors = if (webPortalUrl == WEB_URL_PASSPORT) {
-                                        ButtonDefaults.textButtonColorsPrimary()
-                                    } else {
-                                        ButtonDefaults.textButtonColors()
-                                    },
+                                    primary = webPortalUrl == WEB_URL_PASSPORT,
                                 )
-                                TextButton(
+                                GsTextButton(
                                     text = "刷新",
                                     onClick = { webViewHolder[0]?.reload() },
-                                    colors = ButtonDefaults.textButtonColors(),
                                 )
                             }
                         }
@@ -219,18 +208,18 @@ fun AccountLoginScreen(
                                 .padding(bottom = spacing.cardGap)
                                 .fillMaxWidth()
                                 .height(540.dp)
-                                .squircleClip(cornerRadius = GsTheme.shapes.card)
-                                .background(MiuixTheme.colorScheme.surfaceContainer),
+                                .gsClip(cornerRadius = GsTheme.shapes.card)
+                                .background(GsTheme.colorScheme.surfaceContainer),
                         ) {
                             if (LocalInspectionMode.current) {
                                 Box(
                                     modifier = Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(
+                                    GsText(
                                         text = "米游社通行证网页登录（预览）",
-                                        style = MiuixTheme.textStyles.body2,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        style = GsTheme.textStyles.body2,
+                                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                                     )
                                 }
                             } else {
@@ -244,7 +233,7 @@ fun AccountLoginScreen(
                     }
                     item(key = "web_extract") {
                         GsCard {
-                            TextButton(
+                            GsTextButton(
                                 text = if (state.isSubmittingWeb) "绑定中…" else "提取凭证并绑定",
                                 onClick = {
                                     extractMiyousheCookies(webViewHolder[0]) { cookie ->
@@ -258,7 +247,7 @@ fun AccountLoginScreen(
                                 },
                                 enabled = !state.isSubmittingWeb,
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                primary = true,
                             )
                         }
                     }
@@ -279,13 +268,13 @@ fun AccountLoginScreen(
                                 maxLines = 6,
                             )
                             Spacer(Modifier.height(spacing.md))
-                            Text(
+                            GsText(
                                 text = "凭证仅通过 Android Keystore AES-256-GCM 加密保存在本机，直连米游社官方接口，不经过任何第三方服务器。",
-                                style = MiuixTheme.textStyles.body2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                style = GsTheme.textStyles.body2,
+                                color = GsTheme.colorScheme.onSurfaceVariantSummary,
                             )
                             Spacer(Modifier.height(spacing.md))
-                            TextButton(
+                            GsTextButton(
                                 text = if (state.isSubmittingManual) "验证中…" else "验证并绑定",
                                 onClick = {
                                     onAction(
@@ -297,7 +286,7 @@ fun AccountLoginScreen(
                                 },
                                 enabled = state.manualCookie.isNotBlank() && !state.isSubmittingManual,
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.textButtonColorsPrimary(),
+                                primary = true,
                             )
                         }
                     }
@@ -305,10 +294,10 @@ fun AccountLoginScreen(
             }
             item(key = "login_tips") {
                 GsCard {
-                    Text(
+                    GsText(
                         text = "凭证仅经 Android Keystore 加密存储于本机，直连米游社官方接口。",
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.footnote2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
             }
@@ -331,23 +320,23 @@ private fun QrLoginCard(
             when {
                 state.isSubmittingWeb || state.isSubmittingManual -> {
                     Spacer(Modifier.height(spacing.lg))
-                    Text(
+                    GsText(
                         text = "正在绑定账号…",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     )
                     Spacer(Modifier.height(spacing.lg))
                 }
                 state.qrStatus == QrUiStatus.Loading || state.qrStatus == QrUiStatus.Confirming -> {
                     Spacer(Modifier.height(spacing.xl))
-                    Text(
+                    GsText(
                         text = if (state.qrStatus == QrUiStatus.Confirming) {
                             "正在完成登录…"
                         } else {
                             "正在获取二维码…"
                         },
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     )
                     Spacer(Modifier.height(spacing.xl))
                 }
@@ -361,25 +350,25 @@ private fun QrLoginCard(
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
-                                    .squircleClip(GsTheme.shapes.cardInner)
-                                    .squircleBackground(
-                                        color = MiuixTheme.colorScheme.surface.copy(alpha = 0.86f),
+                                    .gsClip(GsTheme.shapes.cardInner)
+                                    .gsBackground(
+                                        color = GsTheme.colorScheme.surface.copy(alpha = 0.86f),
                                         cornerRadius = GsTheme.shapes.cardInner,
                                     )
                                     .clickable { onAction(AccountLoginAction.RefreshQr) },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
+                                GsText(
                                     text = "二维码已过期\n点击刷新",
-                                    style = MiuixTheme.textStyles.body1,
-                                    color = MiuixTheme.colorScheme.onSurface,
+                                    style = GsTheme.textStyles.body1,
+                                    color = GsTheme.colorScheme.onSurface,
                                     textAlign = TextAlign.Center,
                                 )
                             }
                         }
                     }
                     Spacer(Modifier.height(spacing.md))
-                    Text(
+                    GsText(
                         text = when (state.qrStatus) {
                             QrUiStatus.Waiting -> "请使用「米游社 App」扫码"
                             QrUiStatus.Scanned -> "已扫码，请在米游社确认登录"
@@ -387,36 +376,36 @@ private fun QrLoginCard(
                             QrUiStatus.Failed -> "二维码登录失败，请刷新重试"
                             QrUiStatus.Loading, QrUiStatus.Confirming -> "正在获取二维码…"
                         },
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                        style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                         color = if (state.qrStatus == QrUiStatus.Scanned) {
-                            MiuixTheme.colorScheme.primary
+                            GsTheme.colorScheme.primary
                         } else {
-                            MiuixTheme.colorScheme.onSurface
+                            GsTheme.colorScheme.onSurface
                         },
                         textAlign = TextAlign.Center,
                     )
                 }
                 else -> {
                     Spacer(Modifier.height(spacing.xl))
-                    Text(
+                    GsText(
                         text = "二维码加载失败",
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        style = GsTheme.textStyles.body2,
+                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                     )
                     Spacer(Modifier.height(spacing.xl))
                 }
             }
             Spacer(Modifier.height(spacing.md))
-            TextButton(
+            GsTextButton(
                 text = "刷新二维码",
                 onClick = { onAction(AccountLoginAction.RefreshQr) },
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
             Spacer(Modifier.height(spacing.xs))
-            Text(
+            GsText(
                 text = "请使用米游社 App 扫一扫确认登录",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                style = GsTheme.textStyles.footnote2,
+                color = GsTheme.colorScheme.onSurfaceVariantSummary,
                 textAlign = TextAlign.Center,
             )
         }

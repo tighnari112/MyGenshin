@@ -38,8 +38,21 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.icon.Icon as CouiIcon
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
+import com.mygenshin.core.ui.GsIconButton
+import com.mygenshin.core.ui.GsSlider
+import com.mygenshin.core.ui.GsInfiniteProgressIndicator
+import com.mygenshin.core.ui.GsSwitchPreference
+import com.mygenshin.core.ui.GsBottomSheet
+import com.mygenshin.core.ui.GsDialog
+import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.model.AiConfigRepository
@@ -55,27 +68,8 @@ import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.GsTextField
-import com.mygenshin.core.ui.gsBottomSheetSurface
-import com.mygenshin.core.ui.gsDialogSurface
 import com.mygenshin.core.ui.gsDigitsOnlyTransformation
 import com.mygenshin.core.ui.rememberGsCopyText
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -106,7 +100,7 @@ fun AiSettingsScreen(
     onAction: (AiSettingsAction) -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
+    Scaffold(containerColor = GsTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = "AI 服务商配置",
             actions = {
@@ -155,62 +149,47 @@ fun AiSettingsScreen(
             onAction = onAction,
         )
 
-        OverlayDialog(
-            show = state.pendingDelete != null,
+        val pendingDelete = state.pendingDelete
+        GsDialog(
+            show = pendingDelete != null,
             title = "删除服务商配置",
-            summary = state.pendingDelete
+            summary = pendingDelete
                 ?.let { "确认删除「${it.name}」？对应的 API Key 也会从本机安全存储中清除。" }
                 .orEmpty(),
             onDismissRequest = { onAction(AiSettingsAction.DismissDelete) },
-            surface = gsDialogSurface(),
-        ) {
-            val pending = state.pendingDelete
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.md),
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { onAction(AiSettingsAction.DismissDelete) },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColors(),
-                )
-                TextButton(
-                    text = "删除",
-                    onClick = {
-                        if (pending != null) {
-                            onAction(AiSettingsAction.ConfirmDelete(pending.id))
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
-        }
+            confirmText = "删除",
+            confirmDanger = true,
+            onConfirm = {
+                if (pendingDelete != null) {
+                    onAction(AiSettingsAction.ConfirmDelete(pendingDelete.id))
+                }
+            },
+            dismissText = "取消",
+        )
     }
 }
 
 @Composable
 private fun PrivacyNoticeCard() {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     GsCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
+            GsText(
                 text = "隐私与数据安全",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
         }
         Spacer(Modifier.height(GsTheme.spacing.sm))
-        Text(
+        GsText(
             text = "API Key 仅通过 Android Keystore AES-256-GCM 加密保存在本机，客户端直连你配置的服务商接口。",
-            style = MiuixTheme.textStyles.body2,
+            style = GsTheme.textStyles.body2,
             color = colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(GsTheme.spacing.xs))
-        Text(
+        GsText(
             text = "对话仅发送你输入的文本、主动勾选的上下文标签或本地工具查询结果摘要，绝不会发送你的米游社 Cookie 或 SToken。",
-            style = MiuixTheme.textStyles.body2,
+            style = GsTheme.textStyles.body2,
             color = colorScheme.onSurfaceVariantSummary,
         )
     }
@@ -224,23 +203,23 @@ private fun AiProviderConfigCard(
     onAction: (AiSettingsAction) -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     GsCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                GsText(
                     text = config.name,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
+                GsText(
                     text = config.preset.displayName,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -249,15 +228,15 @@ private fun AiProviderConfigCard(
             if (isActive) {
                 Box(
                     modifier = Modifier
-                        .squircleBackground(
+                        .gsBackground(
                             color = colorScheme.primaryContainer,
                             cornerRadius = GsTheme.shapes.chip,
                         )
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    Text(
+                    GsText(
                         text = "当前启用",
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.onPrimaryContainer,
                         maxLines = 1,
                     )
@@ -299,21 +278,19 @@ private fun AiProviderConfigCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!isActive) {
-                TextButton(
+                GsTextButton(
                     text = "启用",
                     onClick = { onAction(AiSettingsAction.SelectConfig(config.id)) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
-            TextButton(
+            GsTextButton(
                 text = "编辑",
                 onClick = { onAction(AiSettingsAction.OpenEdit(config)) },
-                colors = ButtonDefaults.textButtonColors(),
             )
-            TextButton(
+            GsTextButton(
                 text = "删除",
                 onClick = { onAction(AiSettingsAction.RequestDelete(config)) },
-                colors = ButtonDefaults.textButtonColors(),
             )
         }
     }
@@ -324,22 +301,22 @@ private fun AiConfigInfoLine(
     label: String,
     value: String,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
+        GsText(
             text = label,
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
         )
         Spacer(Modifier.width(6.dp))
-        Text(
+        GsText(
             text = value,
             modifier = Modifier.weight(1f),
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -349,21 +326,21 @@ private fun AiConfigInfoLine(
 
 @Composable
 private fun CopyableErrorBanner(message: String) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val copyText = rememberGsCopyText("AiSettingsError")
     var copied by remember(message) { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleBackground(colorScheme.errorContainer, GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.errorContainer, GsTheme.shapes.cardInner)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         SelectionContainer {
-            Text(
+            GsText(
                 text = message,
                 modifier = Modifier.fillMaxWidth(),
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = colorScheme.onErrorContainer,
             )
         }
@@ -372,16 +349,16 @@ private fun CopyableErrorBanner(message: String) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
         ) {
-            Text(
+            GsText(
                 text = if (copied) "已复制" else "复制错误",
                 modifier = Modifier
-                    .squircleClip(GsTheme.shapes.tag)
+                    .gsClip(GsTheme.shapes.tag)
                     .clickable {
                         copyText(message)
                         copied = true
                     }
                     .padding(horizontal = 8.dp, vertical = 4.dp),
-                style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
                 color = colorScheme.onErrorContainer,
                 maxLines = 1,
             )
@@ -391,18 +368,18 @@ private fun CopyableErrorBanner(message: String) {
 
 @Composable
 private fun AiConfigStatusTag(text: String) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Box(
         modifier = Modifier
-            .squircleBackground(
+            .gsBackground(
                 color = colorScheme.surfaceContainerHigh,
                 cornerRadius = GsTheme.shapes.tag,
             )
             .padding(horizontal = 8.dp, vertical = 3.dp),
     ) {
-        Text(
+        GsText(
             text = text,
-            style = MiuixTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
+            style = GsTheme.textStyles.footnote2.copy(fontFeatureSettings = "tnum"),
             color = colorScheme.onSurfaceContainer,
             maxLines = 1,
         )
@@ -416,17 +393,16 @@ private fun AiProviderEditorSheet(
     onAction: (AiSettingsAction) -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val form = state.form
     val editing = state.isEditing
     val strictReasoning = form.supportsReasoning &&
         AiModelMetadataCatalog.isStrictOpenAiReasoningModel(form.model)
 
-    OverlayBottomSheet(
+    GsBottomSheet(
         show = state.showEditorSheet,
         title = if (editing) "编辑 AI 服务商" else "新增 AI 服务商",
         onDismissRequest = { onAction(AiSettingsAction.DismissEditor) },
-        surface = gsBottomSheetSurface(),
     ) {
         Column(
             modifier = Modifier
@@ -435,9 +411,9 @@ private fun AiProviderEditorSheet(
                 .verticalScroll(rememberScrollState())
                 .imePadding(),
         ) {
-            Text(
+            GsText(
                 text = "服务商预设",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(spacing.sm))
@@ -490,20 +466,17 @@ private fun AiProviderEditorSheet(
                 singleLine = true,
                 passwordMasked = !form.showApiKey,
                 trailingIcon = {
-                    IconButton(
+                    GsIconButton(
                         onClick = { onAction(AiSettingsAction.ToggleApiKeyVisibility) },
                     ) {
-                        Icon(
-                            painter = rememberSymbolPainter(
-                                symbol = if (form.showApiKey) {
-                                    GsIcons.VisibilityOff
-                                } else {
-                                    GsIcons.VisibilityOn
-                                },
-                                weight = SymbolWeights.Regular,
-                            ),
-                            contentDescription = if (form.showApiKey) "隐藏 API Key" else "显示 API Key",
+                        CouiIcon(
                             modifier = Modifier.size(20.dp),
+                            imageVector = if (form.showApiKey) {
+                                GsIcons.VisibilityOff
+                            } else {
+                                GsIcons.VisibilityOn
+                            },
+                            contentDescription = if (form.showApiKey) "隐藏 API Key" else "显示 API Key",
                             tint = colorScheme.onSurfaceVariantSummary,
                         )
                     }
@@ -511,16 +484,16 @@ private fun AiProviderEditorSheet(
             )
             if (form.originChanged && form.apiKey.isBlank()) {
                 Spacer(Modifier.height(spacing.xs))
-                Text(
+                GsText(
                     text = "服务商地址已变更。若新地址需要 API Key，请重新输入。",
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
             } else if (editing && state.editingHasExistingApiKey) {
                 Spacer(Modifier.height(spacing.xs))
-                Text(
+                GsText(
                     text = "留空保持现有 Key 不变；可直接点击下方「获取模型」复用已保存的 Key。",
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
             }
@@ -549,19 +522,19 @@ private fun AiProviderEditorSheet(
                     useLabelAsPlaceholder = true,
                     singleLine = true,
                 )
-                TextButton(
+                GsTextButton(
                     text = if (state.isFetchingModels) "获取中…" else "获取模型",
                     onClick = { onAction(AiSettingsAction.FetchModels) },
                     enabled = !state.isFetchingModels,
                     minHeight = 48.dp,
                     insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
 
             if (state.isFetchingModels) {
                 Spacer(Modifier.height(spacing.xs))
-                InfiniteProgressIndicator(Modifier.fillMaxWidth())
+                GsInfiniteProgressIndicator(Modifier.fillMaxWidth())
             }
             if (state.modelsFetchError != null) {
                 Spacer(Modifier.height(spacing.xs))
@@ -590,7 +563,7 @@ private fun AiProviderEditorSheet(
             )
 
             Spacer(Modifier.height(spacing.md))
-            SwitchPreference(
+            GsSwitchPreference(
                 checked = form.enableToolCalling,
                 onCheckedChange = {
                     onAction(AiSettingsAction.UpdateForm(form.copy(enableToolCalling = it)))
@@ -623,17 +596,16 @@ private fun AiProviderEditorSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(
+                GsTextButton(
                     text = "取消",
                     onClick = { onAction(AiSettingsAction.DismissEditor) },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColors(),
                 )
-                TextButton(
+                GsTextButton(
                     text = if (state.isSaving) "保存中…" else "保存",
                     onClick = { onAction(AiSettingsAction.Save) },
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
             Spacer(Modifier.height(spacing.lg))
@@ -652,7 +624,7 @@ private fun DiscoveredModelsPanel(
     onSearchQueryChange: (String) -> Unit,
     onSelectModel: (AiDiscoveredModel) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val filtered = remember(models, searchQuery) {
         val q = searchQuery.trim().lowercase(Locale.ROOT)
@@ -665,26 +637,26 @@ private fun DiscoveredModelsPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
             .padding(spacing.md),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .squircleClip(GsTheme.shapes.tag)
+                .gsClip(GsTheme.shapes.tag)
                 .clickable(onClick = onToggleExpanded)
                 .padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = "已获取 ${models.size} 个可用模型",
                 modifier = Modifier.weight(1f),
-                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.Medium),
+                style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
-            Text(
+            GsText(
                 text = if (expanded) "收起" else "展开选择",
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.primary,
             )
         }
@@ -711,9 +683,9 @@ private fun DiscoveredModelsPanel(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (filtered.isEmpty()) {
-                    Text(
+                    GsText(
                         text = "没有匹配的模型",
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(vertical = spacing.sm),
                     )
@@ -723,8 +695,8 @@ private fun DiscoveredModelsPanel(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .squircleClip(GsTheme.shapes.tag)
-                                .squircleBackground(
+                                .gsClip(GsTheme.shapes.tag)
+                                .gsBackground(
                                     color = if (isSelected) {
                                         colorScheme.primaryContainer
                                     } else {
@@ -734,7 +706,7 @@ private fun DiscoveredModelsPanel(
                                 )
                                 .then(
                                     if (isSelected) {
-                                        Modifier.squircleBorder(
+                                        Modifier.gsBorder(
                                             width = 1.dp,
                                             color = colorScheme.primary,
                                             cornerRadius = GsTheme.shapes.tag,
@@ -746,10 +718,10 @@ private fun DiscoveredModelsPanel(
                                 .clickable { onSelectModel(item) }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                         ) {
-                            Text(
+                            GsText(
                                 text = item.id,
                                 style = GsTheme.emphasized(
-                                    MiuixTheme.textStyles.footnote1,
+                                    GsTheme.textStyles.footnote1,
                                     if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                 ),
                                 color = if (isSelected) {
@@ -778,9 +750,9 @@ private fun DiscoveredModelsPanel(
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     badges.forEach { badge ->
-                                        Text(
+                                        GsText(
                                             text = badge,
-                                            style = MiuixTheme.textStyles.footnote2.copy(
+                                            style = GsTheme.textStyles.footnote2.copy(
                                                 fontFeatureSettings = "tnum",
                                             ),
                                             color = if (isSelected) {
@@ -809,7 +781,7 @@ private fun ModelParametersPanel(
     onUpdateForm: (AiProviderForm) -> Unit,
     onAutoDetect: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val sourceLabel = when {
         form.paramsFromServer -> "接口已获取"
@@ -820,7 +792,7 @@ private fun ModelParametersPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
             .padding(spacing.md),
     ) {
         Row(
@@ -828,14 +800,14 @@ private fun ModelParametersPanel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
+            GsText(
                 text = "模型参数",
-                style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold),
+                style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold),
                 color = colorScheme.onSurface,
             )
             Box(
                 modifier = Modifier
-                    .squircleBackground(
+                    .gsBackground(
                         color = if (form.paramsAutoDetected || form.paramsFromServer) {
                             colorScheme.primaryContainer
                         } else {
@@ -845,9 +817,9 @@ private fun ModelParametersPanel(
                     )
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             ) {
-                Text(
+                GsText(
                     text = sourceLabel,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = if (form.paramsAutoDetected || form.paramsFromServer) {
                         colorScheme.onPrimaryContainer
                     } else {
@@ -857,13 +829,13 @@ private fun ModelParametersPanel(
                 )
             }
             Spacer(Modifier.weight(1f))
-            Text(
+            GsText(
                 text = "识别参数",
                 modifier = Modifier
-                    .squircleClip(GsTheme.shapes.tag)
+                    .gsClip(GsTheme.shapes.tag)
                     .clickable(onClick = onAutoDetect)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
-                style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
+                style = GsTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
                 color = colorScheme.primary,
                 maxLines = 1,
             )
@@ -893,9 +865,9 @@ private fun ModelParametersPanel(
                 val ctxPreview = form.parsedContextLength?.let {
                     "上下文 (${AiModelMetadataCatalog.formatTokenCount(it)})"
                 } ?: "上下文窗口"
-                Text(
+                GsText(
                     text = ctxPreview,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                 )
@@ -920,9 +892,9 @@ private fun ModelParametersPanel(
                 val outPreview = form.parsedMaxOutputTokens?.let {
                     "最大输出 (${AiModelMetadataCatalog.formatTokenCount(it)})"
                 } ?: "最大输出 Token"
-                Text(
+                GsText(
                     text = outPreview,
-                    style = MiuixTheme.textStyles.footnote2,
+                    style = GsTheme.textStyles.footnote2,
                     color = colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                 )
@@ -950,19 +922,19 @@ private fun ModelParametersPanel(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = "温度 (Temperature)",
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
-            Text(
+            GsText(
                 text = if (strictReasoning) {
                     "推理模型自动管理"
                 } else {
                     String.format(Locale.US, "%.1f", form.temperature)
                 },
-                style = MiuixTheme.textStyles.footnote1.copy(
+                style = GsTheme.textStyles.footnote1.copy(
                     fontFeatureSettings = "tnum",
                     fontWeight = FontWeight.Medium,
                 ),
@@ -971,7 +943,7 @@ private fun ModelParametersPanel(
         }
         if (!strictReasoning) {
             Spacer(Modifier.height(4.dp))
-            Slider(
+            GsSlider(
                 value = form.temperature.coerceIn(0f, 2f),
                 onValueChange = { raw ->
                     val snapped = (raw * 10f).roundToInt() / 10f

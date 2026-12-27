@@ -42,21 +42,18 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.svg.SvgDecoder
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.ui.gsDialogSurface
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.ui.GsDialog
+import com.mygenshin.core.ui.GsInfiniteProgressIndicator
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.rememberGsCopyText
-import kotlinx.coroutines.delay
-import org.json.JSONObject
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.ByteArrayInputStream
 import java.util.Locale
+import kotlinx.coroutines.delay
+import org.json.JSONObject
 
 private const val RICH_VIRTUAL_HOST = "rich.local"
 private const val RICH_BASE_URL = "https://$RICH_VIRTUAL_HOST/"
@@ -274,7 +271,7 @@ internal fun RichMathBlockCard(
     isClosed: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val copyText = rememberGsCopyText("RichBlock")
     var showSource by remember(latex) { mutableStateOf(false) }
     var copied by remember(latex) { mutableStateOf(false) }
@@ -300,9 +297,9 @@ internal fun RichMathBlockCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
-            .squircleBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
     ) {
         Row(
             modifier = Modifier
@@ -312,10 +309,10 @@ internal fun RichMathBlockCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
+            GsText(
                 text = "LaTeX",
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.footnote2.copy(
+                style = GsTheme.textStyles.footnote2.copy(
                     fontWeight = FontWeight.Medium,
                     fontFamily = FontFamily.Monospace,
                 ),
@@ -335,12 +332,12 @@ internal fun RichMathBlockCard(
             )
         }
         if (showSource) {
-            Text(
+            GsText(
                 text = latex,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                style = MiuixTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace),
+                style = GsTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace),
                 color = colorScheme.onSurface,
             )
         } else {
@@ -364,7 +361,7 @@ internal fun RichInlineMathParagraph(
     inlines: List<RichInline>,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val textHex = colorScheme.onSurface.toCssHex()
     val linkHex = colorScheme.primary.toCssHex()
     val codeBgHex = colorScheme.surfaceContainerHigh.toCssHex()
@@ -393,7 +390,7 @@ internal fun RichMermaidBlockCard(
     isClosed: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val isDark = GsTheme.isDark
     val copyText = rememberGsCopyText("RichBlock")
     var showSource by remember(diagram) { mutableStateOf(false) }
@@ -426,9 +423,9 @@ internal fun RichMermaidBlockCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
-            .squircleBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
     ) {
         Row(
             modifier = Modifier
@@ -438,10 +435,10 @@ internal fun RichMermaidBlockCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
+            GsText(
                 text = "MERMAID",
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.footnote2.copy(
+                style = GsTheme.textStyles.footnote2.copy(
                     fontWeight = FontWeight.Medium,
                     fontFamily = FontFamily.Monospace,
                 ),
@@ -472,33 +469,33 @@ internal fun RichMermaidBlockCard(
         when {
             !isClosed -> {
                 Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
+                    GsText(
                         text = "正在生成 Mermaid 图表…",
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = GsTheme.textStyles.footnote1,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                     Spacer(Modifier.height(6.dp))
-                    InfiniteProgressIndicator(Modifier.fillMaxWidth())
+                    GsInfiniteProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
 
             showSource -> {
-                Text(
+                GsText(
                     text = diagram,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 10.dp),
-                    style = MiuixTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace),
+                    style = GsTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace),
                     color = colorScheme.onSurface,
                 )
             }
 
             else -> {
                 if (renderError != null) {
-                    Text(
+                    GsText(
                         text = "Mermaid 渲染失败：$renderError",
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.error,
                     )
                 }
@@ -514,11 +511,10 @@ internal fun RichMermaidBlockCard(
         }
     }
 
-    OverlayDialog(
+    GsDialog(
         show = showZoomDialog,
         title = "Mermaid 图表预览",
         onDismissRequest = { showZoomDialog = false },
-        surface = gsDialogSurface(),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -532,11 +528,11 @@ internal fun RichMermaidBlockCard(
                 allowPinchZoom = true,
             )
             Spacer(Modifier.height(12.dp))
-            TextButton(
+            GsTextButton(
                 text = "关闭",
                 onClick = { showZoomDialog = false },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
@@ -548,7 +544,7 @@ internal fun RichSvgBlockCard(
     isClosed: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val context = LocalContext.current
     val copyText = rememberGsCopyText("RichBlock")
     var showSource by remember(svgMarkup) { mutableStateOf(false) }
@@ -573,9 +569,9 @@ internal fun RichSvgBlockCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
-            .squircleBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
     ) {
         Row(
             modifier = Modifier
@@ -585,10 +581,10 @@ internal fun RichSvgBlockCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
+            GsText(
                 text = "SVG",
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.footnote2.copy(
+                style = GsTheme.textStyles.footnote2.copy(
                     fontWeight = FontWeight.Medium,
                     fontFamily = FontFamily.Monospace,
                 ),
@@ -612,23 +608,23 @@ internal fun RichSvgBlockCard(
         when {
             !isClosed -> {
                 Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
+                    GsText(
                         text = "正在生成 SVG 矢量图…",
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = GsTheme.textStyles.footnote1,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                     Spacer(Modifier.height(6.dp))
-                    InfiniteProgressIndicator(Modifier.fillMaxWidth())
+                    GsInfiniteProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
 
             showSource -> {
-                Text(
+                GsText(
                     text = svgMarkup,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 10.dp),
-                    style = MiuixTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace),
+                    style = GsTheme.textStyles.footnote1.copy(fontFamily = FontFamily.Monospace),
                     color = colorScheme.onSurface,
                 )
             }
@@ -638,7 +634,7 @@ internal fun RichSvgBlockCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 100.dp, max = 320.dp)
-                        .squircleClip(GsTheme.shapes.cardInner)
+                        .gsClip(GsTheme.shapes.cardInner)
                         .clickable { showZoomDialog = true }
                         .padding(12.dp),
                     contentAlignment = Alignment.Center,
@@ -656,11 +652,10 @@ internal fun RichSvgBlockCard(
         }
     }
 
-    OverlayDialog(
+    GsDialog(
         show = showZoomDialog,
         title = "SVG 预览",
         onDismissRequest = { showZoomDialog = false },
-        surface = gsDialogSurface(),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -675,11 +670,11 @@ internal fun RichSvgBlockCard(
                 contentScale = ContentScale.Fit,
             )
             Spacer(Modifier.height(12.dp))
-            TextButton(
+            GsTextButton(
                 text = "关闭",
                 onClick = { showZoomDialog = false },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
@@ -691,7 +686,7 @@ internal fun RichImageBlockCard(
     alt: String,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     var showLightbox by remember(url) { mutableStateOf(false) }
 
     Column(
@@ -702,8 +697,8 @@ internal fun RichImageBlockCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 90.dp, max = 280.dp)
-                .squircleClip(GsTheme.shapes.cardInner)
-                .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+                .gsClip(GsTheme.shapes.cardInner)
+                .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
                 .clickable { showLightbox = true },
             contentAlignment = Alignment.Center,
         ) {
@@ -718,20 +713,19 @@ internal fun RichImageBlockCard(
         }
         if (alt.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
-            Text(
+            GsText(
                 text = alt,
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
                 maxLines = 2,
             )
         }
     }
 
-    OverlayDialog(
+    GsDialog(
         show = showLightbox,
         title = alt.ifBlank { "图片预览" },
         onDismissRequest = { showLightbox = false },
-        surface = gsDialogSurface(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             AsyncImage(
@@ -740,15 +734,15 @@ internal fun RichImageBlockCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 160.dp, max = 440.dp)
-                    .squircleClip(GsTheme.shapes.cardInner),
+                    .gsClip(GsTheme.shapes.cardInner),
                 contentScale = ContentScale.Fit,
             )
             Spacer(Modifier.height(12.dp))
-            TextButton(
+            GsTextButton(
                 text = "关闭",
                 onClick = { showLightbox = false },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }

@@ -32,6 +32,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsSwitchPreference
+import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.genui.canvas.GenUiCanvasView
 import com.mygenshin.core.model.GachaRepository
 import com.mygenshin.core.model.GenUiBudgetConfig
@@ -53,14 +58,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -120,7 +117,7 @@ fun WishPlannerScreen(
     syncNotice: String? = null,
     onBack: () -> Unit = {},
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
 
     var primogemsText by rememberSaveable { mutableStateOf("4800") }
@@ -233,7 +230,7 @@ fun WishPlannerScreen(
                             onStep = { delta -> charPity = (charPity + delta).coerceIn(0, 89) },
                         )
                         Spacer(Modifier.height(spacing.xs))
-                        SwitchPreference(
+                        GsSwitchPreference(
                             checked = charGuaranteed,
                             onCheckedChange = { charGuaranteed = it },
                             title = "角色池处于大保底",
@@ -245,9 +242,9 @@ fun WishPlannerScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
+                            GsText(
                                 text = "捕获明光连歪计数",
-                                style = MiuixTheme.textStyles.footnote1,
+                                style = GsTheme.textStyles.footnote1,
                                 color = colorScheme.onSurfaceVariantSummary,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -271,7 +268,7 @@ fun WishPlannerScreen(
                             onStep = { delta -> weaponPity = (weaponPity + delta).coerceIn(0, 79) },
                         )
                         Spacer(Modifier.height(spacing.xs))
-                        SwitchPreference(
+                        GsSwitchPreference(
                             checked = weaponFatePoints >= 1,
                             onCheckedChange = { weaponFatePoints = if (it) 1 else 0 },
                             title = "武器池已定轨 1/1",
@@ -291,9 +288,9 @@ fun WishPlannerScreen(
                         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
+                            GsText(
                                 text = "当前原石",
-                                style = MiuixTheme.textStyles.footnote2,
+                                style = GsTheme.textStyles.footnote2,
                                 color = colorScheme.onSurfaceVariantSummary,
                             )
                             Spacer(Modifier.height(4.dp))
@@ -311,9 +308,9 @@ fun WishPlannerScreen(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
+                            GsText(
                                 text = "纠缠之缘",
-                                style = MiuixTheme.textStyles.footnote2,
+                                style = GsTheme.textStyles.footnote2,
                                 color = colorScheme.onSurfaceVariantSummary,
                             )
                             Spacer(Modifier.height(4.dp))
@@ -337,9 +334,9 @@ fun WishPlannerScreen(
                         horizontalArrangement = Arrangement.spacedBy(spacing.sm),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
+                            GsText(
                                 text = "攒石天数",
-                                style = MiuixTheme.textStyles.footnote2,
+                                style = GsTheme.textStyles.footnote2,
                                 color = colorScheme.onSurfaceVariantSummary,
                             )
                             Spacer(Modifier.height(4.dp))
@@ -357,9 +354,9 @@ fun WishPlannerScreen(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
+                            GsText(
                                 text = "额外原石（探索/任务）",
-                                style = MiuixTheme.textStyles.footnote2,
+                                style = GsTheme.textStyles.footnote2,
                                 color = colorScheme.onSurfaceVariantSummary,
                             )
                             Spacer(Modifier.height(4.dp))
@@ -391,19 +388,19 @@ fun WishPlannerScreen(
                         }
                     }
                     Spacer(Modifier.height(spacing.sm))
-                    SwitchPreference(
+                    GsSwitchPreference(
                         checked = hasWelkin,
                         onCheckedChange = { hasWelkin = it },
                         title = "空月祝福（小月卡）",
                         summary = "每日 +90 原石",
                     )
-                    SwitchPreference(
+                    GsSwitchPreference(
                         checked = hasBattlePass,
                         onCheckedChange = { hasBattlePass = it },
                         title = "珍珠纪行（大月卡）",
                         summary = "每版本折算 680 原石 + 4 纠缠之缘",
                     )
-                    SwitchPreference(
+                    GsSwitchPreference(
                         checked = includeEvents,
                         onCheckedChange = { includeEvents = it },
                         title = "计入版本活动估算",
@@ -432,9 +429,9 @@ fun WishPlannerScreen(
 
             item(key = "income_breakdown") {
                 GsCard {
-                    Text(
+                    GsText(
                         text = "预算来源拆解 · 共 ${budget.totalPulls} 抽",
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.SemiBold),
+                        style = GsTheme.emphasized(GsTheme.textStyles.subtitle, FontWeight.SemiBold),
                         color = colorScheme.onSurface,
                     )
                     Spacer(Modifier.height(spacing.xs))
@@ -452,14 +449,14 @@ fun WishPlannerScreen(
                                 .padding(vertical = 3.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(
+                            GsText(
                                 text = k,
-                                style = MiuixTheme.textStyles.footnote1,
+                                style = GsTheme.textStyles.footnote1,
                                 color = colorScheme.onSurfaceVariantSummary,
                             )
-                            Text(
+                            GsText(
                                 text = v,
-                                style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                                style = GsTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
                                 color = colorScheme.onSurface,
                             )
                         }
@@ -477,7 +474,7 @@ private fun WishResultHeroCard(
     target: WishPlanTarget,
     syncNotice: String?,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
     val hasTarget = target.targetCharCopies > 0 || target.targetWeaponCopies > 0
     val guaranteedHard = hasTarget && result.budgetPulls >= result.worstCasePulls
@@ -504,14 +501,14 @@ private fun WishResultHeroCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                GsText(
                     text = "目标达成概率",
-                    style = MiuixTheme.textStyles.footnote1,
+                    style = GsTheme.textStyles.footnote1,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
-                Text(
+                GsText(
                     text = pctLabel,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.title1, FontWeight.Bold).copy(
+                    style = GsTheme.emphasized(GsTheme.textStyles.title1, FontWeight.Bold).copy(
                         fontFeatureSettings = "tnum",
                     ),
                     color = if (hasTarget && (guaranteedHard || pct >= 75.0)) {
@@ -524,17 +521,17 @@ private fun WishResultHeroCard(
             Column(horizontalAlignment = Alignment.End) {
                 Box(
                     modifier = Modifier
-                        .squircleBackground(colorScheme.primaryContainer, GsTheme.shapes.tag)
+                        .gsBackground(colorScheme.primaryContainer, GsTheme.shapes.tag)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 ) {
-                    Text(
+                    GsText(
                         text = verdict,
-                        style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold),
+                        style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold),
                         color = colorScheme.onPrimaryContainer,
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(
+                GsText(
                     text = "可用 ${budget.totalPulls} 抽",
                     style = GsTheme.typography.numberCaption,
                     color = colorScheme.onSurfaceVariantSummary,
@@ -543,9 +540,9 @@ private fun WishResultHeroCard(
         }
         if (!syncNotice.isNullOrBlank()) {
             Spacer(Modifier.height(4.dp))
-            Text(
+            GsText(
                 text = syncNotice,
-                style = MiuixTheme.textStyles.footnote2,
+                style = GsTheme.textStyles.footnote2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         }
@@ -593,22 +590,22 @@ private fun WishStatTile(
     value: String,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Row(
         modifier = modifier
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
+        GsText(
             text = label,
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
+        GsText(
             text = value,
             style = GsTheme.typography.numberBody,
             color = colorScheme.onSurface,
@@ -619,7 +616,7 @@ private fun WishStatTile(
 
 @Composable
 private fun WishProbabilityCurveCard(result: WishPlanResult) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val canvasNode = remember(result) {
         GenUiComponentNode(
             id = "wish_cdf_curve",
@@ -631,18 +628,18 @@ private fun WishProbabilityCurveCard(result: WishPlanResult) {
     val coversHardPity = result.budgetPulls >= result.worstCasePulls
 
     GsCard {
-        Text(
+        GsText(
             text = "累积概率曲线 (CDF)",
-            style = GsTheme.emphasized(MiuixTheme.textStyles.subtitle, FontWeight.Medium),
+            style = GsTheme.emphasized(GsTheme.textStyles.subtitle, FontWeight.Medium),
             color = colorScheme.onSurface,
         )
-        Text(
+        GsText(
             text = if (coversHardPity) {
                 "当前预算 ${result.budgetPulls} 抽已覆盖最坏保底 (${result.worstCasePulls} 抽) · 点击节点查看分位"
             } else {
                 "点击节点查看抽数对应成功率 · 金线标记当前预算 (${result.budgetPulls} 抽)"
             },
-            style = MiuixTheme.textStyles.footnote2,
+            style = GsTheme.textStyles.footnote2,
             color = colorScheme.onSurfaceVariantSummary,
         )
         Spacer(Modifier.height(8.dp))
@@ -827,15 +824,15 @@ private fun StepperRow(
     onMinus: () -> Unit,
     onPlus: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
+        GsText(
             text = label,
-            style = MiuixTheme.textStyles.body2,
+            style = GsTheme.textStyles.body2,
             color = colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
@@ -844,7 +841,7 @@ private fun StepperRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StepPill(text = "−", enabled = canMinus, onClick = onMinus)
-            Text(
+            GsText(
                 text = valueText,
                 style = GsTheme.typography.numberBody,
                 color = colorScheme.onSurface,
@@ -866,7 +863,7 @@ private fun FineStepperBlock(
     canPlus: Boolean,
     onStep: (Int) -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -876,12 +873,12 @@ private fun FineStepperBlock(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = label,
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.onSurface,
             )
-            Text(
+            GsText(
                 text = valueText,
                 style = GsTheme.typography.numberBody,
                 color = colorScheme.primary,
@@ -906,13 +903,13 @@ private fun StepPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Box(
         modifier = modifier
             .heightIn(min = 44.dp)
             .widthIn(min = 44.dp)
-            .squircleClip(GsTheme.shapes.tag)
-            .squircleBackground(
+            .gsClip(GsTheme.shapes.tag)
+            .gsBackground(
                 color = if (enabled) colorScheme.surfaceContainerHigh else colorScheme.surfaceContainer,
                 cornerRadius = GsTheme.shapes.tag,
             )
@@ -920,9 +917,9 @@ private fun StepPill(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
+        GsText(
             text = text,
-            style = GsTheme.emphasized(MiuixTheme.textStyles.footnote1, FontWeight.SemiBold),
+            style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold),
             color = if (enabled) colorScheme.onSurface else colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f),
         )
     }

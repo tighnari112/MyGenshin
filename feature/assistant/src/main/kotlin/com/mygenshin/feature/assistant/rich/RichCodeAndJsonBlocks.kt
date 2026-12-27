@@ -7,12 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -33,9 +30,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.itos.coui.icon.Icon
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsSyntaxColors
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.ui.GsText
 import com.mygenshin.core.ui.rememberGsCopyText
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
@@ -46,14 +48,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val prettyJson = Json {
     ignoreUnknownKeys = true
@@ -118,7 +112,7 @@ internal fun RichCodeBlockCard(
     code: String,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val syntax = GsTheme.colors.syntax
     val copyText = rememberGsCopyText("CodeBlock")
     var copied by remember(code) { mutableStateOf(false) }
@@ -138,9 +132,9 @@ internal fun RichCodeBlockCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
-            .squircleBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
     ) {
         // Header bar
         Row(
@@ -150,10 +144,10 @@ internal fun RichCodeBlockCard(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = language.ifBlank { "code" }.uppercase(),
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.footnote2.copy(
+                style = GsTheme.textStyles.footnote2.copy(
                     fontWeight = FontWeight.Medium,
                     fontFamily = FontFamily.Monospace,
                 ),
@@ -179,9 +173,9 @@ internal fun RichCodeBlockCard(
             if (lines.size >= 2) {
                 Column(modifier = Modifier.padding(end = 10.dp)) {
                     lines.indices.forEach { idx ->
-                        Text(
+                        GsText(
                             text = (idx + 1).toString(),
-                            style = MiuixTheme.textStyles.footnote2.copy(
+                            style = GsTheme.textStyles.footnote2.copy(
                                 fontSize = 12.sp,
                                 lineHeight = 18.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -193,9 +187,9 @@ internal fun RichCodeBlockCard(
                 }
             }
             SelectionContainer {
-                Text(
+                GsText(
                     text = highlighted,
-                    style = MiuixTheme.textStyles.footnote1.copy(
+                    style = GsTheme.textStyles.footnote1.copy(
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
                         fontFamily = FontFamily.Monospace,
@@ -211,7 +205,7 @@ internal fun RichJsonTreeCard(
     rawJson: String,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val copyText = rememberGsCopyText("JsonTree")
     var showSource by remember(rawJson) { mutableStateOf(false) }
     var copied by remember(rawJson) { mutableStateOf(false) }
@@ -239,9 +233,9 @@ internal fun RichJsonTreeCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .squircleClip(GsTheme.shapes.cardInner)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
-            .squircleBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
+            .gsClip(GsTheme.shapes.cardInner)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+            .gsBorder(1.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner),
     ) {
         Row(
             modifier = Modifier
@@ -251,10 +245,10 @@ internal fun RichJsonTreeCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
+            GsText(
                 text = "JSON TREE",
                 modifier = Modifier.weight(1f),
-                style = MiuixTheme.textStyles.footnote2.copy(
+                style = GsTheme.textStyles.footnote2.copy(
                     fontWeight = FontWeight.Medium,
                     fontFamily = FontFamily.Monospace,
                 ),
@@ -295,9 +289,9 @@ internal fun RichJsonTreeCard(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 SelectionContainer {
-                    Text(
+                    GsText(
                         text = highlighted,
-                        style = MiuixTheme.textStyles.footnote1.copy(
+                        style = GsTheme.textStyles.footnote1.copy(
                             fontSize = 12.5.sp,
                             lineHeight = 18.sp,
                             fontFamily = FontFamily.Monospace,
@@ -335,11 +329,11 @@ private fun JsonTreeNodeView(
     defaultExpanded: Boolean,
     expandedMap: MutableMap<String, Boolean>,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val syntax = GsTheme.colors.syntax
     val copyText = rememberGsCopyText("JsonNode")
     val indent = (depth * 14).dp
-    val monoStyle = MiuixTheme.textStyles.footnote1.copy(
+    val monoStyle = GsTheme.textStyles.footnote1.copy(
         fontSize = 12.5.sp,
         lineHeight = 18.sp,
         fontFamily = FontFamily.Monospace,
@@ -351,29 +345,29 @@ private fun JsonTreeNodeView(
             Row(
                 modifier = Modifier
                     .padding(start = indent)
-                    .squircleClip(6.dp)
+                    .gsClip(6.dp)
                     .clickable { expandedMap[path] = !isExpanded }
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                GsText(
                     text = if (isExpanded) "▾ " else "▸ ",
                     style = monoStyle,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
                 if (keyLabel != null) {
-                    Text(
+                    GsText(
                         text = "\"$keyLabel\"",
                         style = monoStyle.copy(fontWeight = FontWeight.Medium),
                         color = syntax.jsonKey,
                     )
-                    Text(
+                    GsText(
                         text = ": ",
                         style = monoStyle,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
-                Text(
+                GsText(
                     text = if (isExpanded) "{" else "{ ${element.size} 项 }",
                     style = monoStyle,
                     color = colorScheme.onSurfaceVariantSummary,
@@ -390,7 +384,7 @@ private fun JsonTreeNodeView(
                         expandedMap = expandedMap,
                     )
                 }
-                Text(
+                GsText(
                     text = "}",
                     modifier = Modifier.padding(start = indent + 16.dp),
                     style = monoStyle,
@@ -404,29 +398,29 @@ private fun JsonTreeNodeView(
             Row(
                 modifier = Modifier
                     .padding(start = indent)
-                    .squircleClip(6.dp)
+                    .gsClip(6.dp)
                     .clickable { expandedMap[path] = !isExpanded }
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                GsText(
                     text = if (isExpanded) "▾ " else "▸ ",
                     style = monoStyle,
                     color = colorScheme.onSurfaceVariantSummary,
                 )
                 if (keyLabel != null) {
-                    Text(
+                    GsText(
                         text = "\"$keyLabel\"",
                         style = monoStyle.copy(fontWeight = FontWeight.Medium),
                         color = syntax.jsonKey,
                     )
-                    Text(
+                    GsText(
                         text = ": ",
                         style = monoStyle,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
-                Text(
+                GsText(
                     text = if (isExpanded) "[" else "[ ${element.size} 项 ]",
                     style = monoStyle,
                     color = colorScheme.onSurfaceVariantSummary,
@@ -443,7 +437,7 @@ private fun JsonTreeNodeView(
                         expandedMap = expandedMap,
                     )
                 }
-                Text(
+                GsText(
                     text = "]",
                     modifier = Modifier.padding(start = indent + 16.dp),
                     style = monoStyle,
@@ -491,31 +485,31 @@ private fun JsonLeafRow(
     monoStyle: androidx.compose.ui.text.TextStyle,
     onCopy: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val syntax = GsTheme.colors.syntax
     Row(
         modifier = Modifier
             .padding(start = indent + 14.dp)
-            .squircleClip(6.dp)
+            .gsClip(6.dp)
             .clickable(onClick = onCopy)
             .padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (keyLabel != null) {
-            Text(
+            GsText(
                 text = "\"$keyLabel\"",
                 style = monoStyle.copy(fontWeight = FontWeight.Medium),
                 color = syntax.jsonKey,
                 maxLines = 1,
             )
-            Text(
+            GsText(
                 text = ": ",
                 style = monoStyle,
                 color = colorScheme.onSurfaceVariantSummary,
                 maxLines = 1,
             )
         }
-        Text(
+        GsText(
             text = valueText,
             style = monoStyle,
             color = valueColor,
@@ -530,15 +524,15 @@ internal fun RichHeaderChip(
     label: String,
     onClick: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
-    Text(
+    val colorScheme = GsTheme.colorScheme
+    GsText(
         text = label,
         modifier = Modifier
-            .squircleClip(GsTheme.shapes.tag)
-            .squircleBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
+            .gsClip(GsTheme.shapes.tag)
+            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 3.dp),
-        style = MiuixTheme.textStyles.footnote2,
+        style = GsTheme.textStyles.footnote2,
         color = colorScheme.onSurfaceVariantSummary,
         maxLines = 1,
     )
@@ -549,19 +543,16 @@ internal fun RichBlockCopyButton(
     copied: Boolean,
     onClick: () -> Unit,
 ) {
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Box(
         modifier = Modifier
             .size(28.dp)
-            .squircleClip(8.dp)
+            .gsClip(8.dp)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = rememberSymbolPainter(
-                symbol = if (copied) GsIcons.Check else GsIcons.Copy,
-                weight = SymbolWeights.Regular,
-            ),
+            imageVector = if (copied) GsIcons.Check else GsIcons.Copy,
             contentDescription = if (copied) "已复制" else "复制",
             modifier = Modifier.size(15.dp),
             tint = if (copied) colorScheme.primary else colorScheme.onSurfaceVariantSummary,

@@ -27,6 +27,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
+import com.mygenshin.core.ui.GsLinearProgressIndicator
+import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.model.AbyssFloorSummary
 import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.BattleChronicle
@@ -43,13 +48,6 @@ import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
 import com.mygenshin.core.ui.GsSegmentedTabs
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
 
 @Composable
@@ -96,7 +94,7 @@ fun BattleChronicleScreen(
 ) {
     val spacing = GsTheme.spacing
     val activeAccount = state.activeAccount
-    Scaffold(containerColor = MiuixTheme.colorScheme.surface) { innerPadding ->
+    Scaffold(containerColor = GsTheme.colorScheme.surface) { innerPadding ->
         GsPage(
             title = "战绩中心",
             actions = {
@@ -142,24 +140,24 @@ fun BattleChronicleScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
+                                    GsText(
                                         text = "战绩数据同步失败",
-                                        style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                                        color = MiuixTheme.colorScheme.onSurface,
+                                        style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                                        color = GsTheme.colorScheme.onSurface,
                                     )
                                     Spacer(Modifier.height(2.dp))
-                                    Text(
+                                    GsText(
                                         text = state.errorMessage,
-                                        style = MiuixTheme.textStyles.footnote1,
-                                        color = MiuixTheme.colorScheme.error,
+                                        style = GsTheme.textStyles.footnote1,
+                                        color = GsTheme.colorScheme.error,
                                     )
                                 }
-                                TextButton(
+                                GsTextButton(
                                     text = "重试",
                                     onClick = { onAction(BattleChronicleAction.Refresh) },
                                     minHeight = 36.dp,
                                     insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                    primary = true,
                                 )
                             }
                         }
@@ -170,10 +168,10 @@ fun BattleChronicleScreen(
                     chronicle == null && state.isRefreshing -> {
                         item(key = "chronicle_loading") {
                             GsCard {
-                                Text(
+                                GsText(
                                     text = "正在获取战绩数据…",
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = GsTheme.textStyles.body2,
+                                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                                 )
                             }
                         }
@@ -203,18 +201,18 @@ fun BattleChronicleScreen(
                         }
                         item(key = "role_combat_card") {
                             GsCard {
-                                Text(
+                                GsText(
                                     text = "幻想真境剧诗",
-                                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
-                                    color = MiuixTheme.colorScheme.onSurface,
+                                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
+                                    color = GsTheme.colorScheme.onSurface,
                                 )
                                 Spacer(Modifier.height(spacing.xs))
-                                Text(
+                                GsText(
                                     text = chronicle.roleCombatSummary.ifBlank {
                                         "尚未挑战或暂未获取到幻想真境剧诗数据"
                                     },
-                                    style = MiuixTheme.textStyles.body1,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    style = GsTheme.textStyles.body1,
+                                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
                                 )
                             }
                         }
@@ -234,10 +232,10 @@ fun BattleChronicleScreen(
                         if (chronicle.worldExplorations.isEmpty()) {
                             item(key = "exploration_empty") {
                                 GsCard {
-                                    Text(
+                                    GsText(
                                         text = "暂无大世界探索度数据",
-                                        style = MiuixTheme.textStyles.body2,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        style = GsTheme.textStyles.body2,
+                                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
                                     )
                                 }
                             }
@@ -264,36 +262,36 @@ private fun ChronicleNoticeCard(
     onAction: () -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.pageHorizontal)
             .padding(bottom = spacing.cardGap)
-            .squircleBackground(colorScheme.errorContainer, GsTheme.shapes.card)
+            .gsBackground(colorScheme.errorContainer, GsTheme.shapes.card)
             .padding(spacing.cardInner),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            GsText(
                 text = title,
-                style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                 color = colorScheme.onErrorContainer,
             )
             Spacer(Modifier.height(2.dp))
-            Text(
+            GsText(
                 text = message,
-                style = MiuixTheme.textStyles.footnote1,
+                style = GsTheme.textStyles.footnote1,
                 color = colorScheme.onErrorContainer,
             )
         }
-        TextButton(
+        GsTextButton(
             text = actionText,
             onClick = onAction,
             minHeight = 36.dp,
             insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
+            primary = true,
         )
     }
 }
@@ -341,18 +339,18 @@ private fun OverviewMetric(
 ) {
     val spacing = GsTheme.spacing
     Column(modifier = modifier) {
-        Text(
+        GsText(
             text = value,
             style = GsTheme.typography.numberTitle,
-            color = MiuixTheme.colorScheme.onSurface,
+            color = GsTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(spacing.xxs))
-        Text(
+        GsText(
             text = label,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            style = GsTheme.textStyles.footnote2,
+            color = GsTheme.colorScheme.onSurfaceVariantSummary,
             maxLines = 1,
         )
     }
@@ -365,7 +363,7 @@ private fun SpiralAbyssCard(
     onAction: (BattleChronicleAction) -> Unit,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     GsCard {
         GsSegmentedTabs(
             tabs = listOf("本期深渊", "上期深渊"),
@@ -377,9 +375,9 @@ private fun SpiralAbyssCard(
         Spacer(Modifier.height(spacing.md))
         val record = if (selectedTab == 0) chronicle.currentAbyss else chronicle.previousAbyss
         if (record == null) {
-            Text(
+            GsText(
                 text = if (selectedTab == 0) "本期暂无深境螺旋挑战记录" else "上期暂无深境螺旋挑战记录",
-                style = MiuixTheme.textStyles.body2,
+                style = GsTheme.textStyles.body2,
                 color = colorScheme.onSurfaceVariantSummary,
             )
         } else {
@@ -388,15 +386,15 @@ private fun SpiralAbyssCard(
                 verticalAlignment = Alignment.Top,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    GsText(
                         text = "${record.totalStar}",
                         style = GsTheme.typography.numberDisplay,
                         color = colorScheme.onSurface,
                         maxLines = 1,
                     )
-                    Text(
+                    GsText(
                         text = "总星数",
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
@@ -404,21 +402,21 @@ private fun SpiralAbyssCard(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.End,
                 ) {
-                    Text(
+                    GsText(
                         text = record.maxFloor.ifBlank { "—" },
                         style = GsTheme.typography.numberTitle,
                         color = colorScheme.onSurface,
                         maxLines = 1,
                     )
-                    Text(
+                    GsText(
                         text = "最高层数",
-                        style = MiuixTheme.textStyles.footnote2,
+                        style = GsTheme.textStyles.footnote2,
                         color = colorScheme.onSurfaceVariantSummary,
                     )
                 }
             }
             Spacer(Modifier.height(spacing.sm))
-            Text(
+            GsText(
                 text = "战斗场次 ${record.totalBattleTimes} · 胜场 ${record.totalWinTimes}",
                 style = GsTheme.typography.numberCaption,
                 color = colorScheme.onSurfaceVariantSummary,
@@ -438,7 +436,7 @@ private fun AbyssFloorRow(
     floor: AbyssFloorSummary?,
 ) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val unlocked = floor?.isUnlock == true
     val maxStar = floor?.maxStar?.takeIf { it > 0 } ?: 9
     val star = floor?.star ?: 0
@@ -456,13 +454,13 @@ private fun AbyssFloorRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            GsText(
                 text = "第 $floorIndex 层",
-                style = MiuixTheme.textStyles.body1,
+                style = GsTheme.textStyles.body1,
                 color = colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            Text(
+            GsText(
                 text = when {
                     floor == null -> "未挑战"
                     !unlocked -> "未解锁"
@@ -473,7 +471,7 @@ private fun AbyssFloorRow(
             )
         }
         Spacer(Modifier.height(spacing.xs))
-        LinearProgressIndicator(
+        GsLinearProgressIndicator(
             progress = progress,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -483,7 +481,7 @@ private fun AbyssFloorRow(
 @Composable
 private fun WorldExplorationCard(region: WorldExplorationSummary) {
     val spacing = GsTheme.spacing
-    val colorScheme = MiuixTheme.colorScheme
+    val colorScheme = GsTheme.colorScheme
     val progress = (region.explorationPercentage / 1000f).coerceIn(0f, 1f)
     GsCard {
         Row(
@@ -491,15 +489,15 @@ private fun WorldExplorationCard(region: WorldExplorationSummary) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
+                GsText(
                     text = region.name,
-                    style = GsTheme.emphasized(MiuixTheme.textStyles.main, FontWeight.Medium),
+                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
                     color = colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(spacing.xxs))
-                Text(
+                GsText(
                     text = "声望 / 供奉等级 ${region.level}",
                     style = GsTheme.typography.numberCaption,
                     color = colorScheme.onSurfaceVariantSummary,
@@ -507,7 +505,7 @@ private fun WorldExplorationCard(region: WorldExplorationSummary) {
                 )
             }
             Spacer(Modifier.padding(horizontal = 4.dp))
-            Text(
+            GsText(
                 text = formatExplorationPercentage(region.explorationPercentage),
                 style = GsTheme.typography.numberBody,
                 color = colorScheme.onSurface,
@@ -515,7 +513,7 @@ private fun WorldExplorationCard(region: WorldExplorationSummary) {
             )
         }
         Spacer(Modifier.height(spacing.sm))
-        LinearProgressIndicator(
+        GsLinearProgressIndicator(
             progress = progress,
             modifier = Modifier.fillMaxWidth(),
         )
