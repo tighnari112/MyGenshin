@@ -1,12 +1,7 @@
 package com.mygenshin.app
 
-import androidx.compose.animation.AnimatedContentScope
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,8 +11,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -25,7 +18,6 @@ import androidx.navigation.toRoute
 import com.mygenshin.core.designsystem.effect.ProvideGsWindowBackdrop
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
-import com.mygenshin.core.designsystem.theme.gsShape
 import com.mygenshin.feature.assistant.PinnedToolRoute
 import com.mygenshin.feature.box.EnkaShowcaseRoute
 import com.mygenshin.feature.profile.AccountLoginRoute
@@ -89,24 +81,8 @@ data class WeaponDetailDestination(
 )
 
 @Composable
-private fun AnimatedContentScope.SecondaryScreenContainer(content: @Composable () -> Unit) {
-    val surface = if (GsTheme.effects.animationsEnabled) {
-        // Use the destination transition itself so cancelled back gestures unwind
-        // the outline with the page. At rest no corners or shadow are visible.
-        val distance by transition.animateFloat(
-            transitionSpec = { tween(PageDurationMillis, easing = LinearEasing) },
-            label = "Page outline",
-        ) { if (it == EnterExitState.Visible) 0f else 1f }
-        Modifier.graphicsLayer {
-            val amount = (distance * 4f).coerceIn(0f, 1f)
-            clip = amount > 0f
-            shape = gsShape(24.dp * amount)
-            shadowElevation = 10.dp.toPx() * amount
-        }
-    } else {
-        Modifier
-    }
-    Box(Modifier.fillMaxSize().then(surface).background(GsTheme.colorScheme.background)) {
+private fun SecondaryScreenContainer(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().background(GsTheme.colorScheme.background)) {
         content()
     }
 }
@@ -123,20 +99,18 @@ fun AppNavHost(
 
     ProvideGsWindowBackdrop { windowSource ->
         val animationsEnabled = !config.reduceEffects
+        val popEnter = if (animationsEnabled) PageMotion.popEnter else EnterTransition.None
+        val popExit = if (animationsEnabled) PageMotion.popExit else ExitTransition.None
         NavHost(
             modifier = Modifier.fillMaxSize().then(windowSource).background(GsTheme.colorScheme.background),
             navController = navController,
             startDestination = MainDestination,
             enterTransition = { if (animationsEnabled) PageMotion.pushEnter else EnterTransition.None },
             exitTransition = { if (animationsEnabled) PageMotion.pushExit else ExitTransition.None },
-            popEnterTransition = { if (animationsEnabled) PageMotion.popEnter else EnterTransition.None },
-            popExitTransition = { if (animationsEnabled) PageMotion.popExit else ExitTransition.None },
-            predictivePopEnterTransition = { edge ->
-                if (animationsEnabled) PageMotion.predictiveEnter(edge) else EnterTransition.None
-            },
-            predictivePopExitTransition = { edge ->
-                if (animationsEnabled) PageMotion.predictiveExit(edge) else ExitTransition.None
-            },
+            popEnterTransition = { popEnter },
+            popExitTransition = { popExit },
+            predictivePopEnterTransition = { popEnter },
+            predictivePopExitTransition = { popExit },
         ) {
             composable<MainDestination> {
                 MainShell(

@@ -1,7 +1,6 @@
 package com.mygenshin.app
 
 import android.os.Build
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -37,10 +35,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -48,7 +44,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -138,6 +133,7 @@ fun MainShell(
 
     val selectTab: (Int) -> Unit = { index ->
         coroutineScope.launch {
+            if (pagerState.isScrollInProgress && index == pagerState.targetPage) return@launch
             if (effects.animationsEnabled) {
                 pagerState.animateScrollToPage(index, animationSpec = TabScrollSpec)
             } else {
@@ -145,7 +141,7 @@ fun MainShell(
             }
         }
     }
-    // Only dismiss input on a committed switch. A cancelled swipe keeps the editor active.
+    // Keep the editor active while the bottom bar is only previewing a selection.
     LaunchedEffect(pagerState, focusManager, keyboard) {
         var previous = pagerState.settledPage
         snapshotFlow { pagerState.settledPage }.collect { page ->
@@ -236,12 +232,10 @@ fun MainShell(
             state = pagerState,
             modifier = Modifier.fillMaxSize().background(colorScheme.background),
             key = { GsTab.entries[it].name },
-            beyondViewportPageCount = 0,
-            flingBehavior = PagerDefaults.flingBehavior(
-                state = pagerState,
-                snapAnimationSpec = if (effects.animationsEnabled) TabScrollSpec else snap(),
-            ),
-            pageNestedScrollConnection = TabNestedScrollConnection,
+            userScrollEnabled = false,
+            // The default connection can still consume child drags mid-transition
+            // or cancel a horizontal fling at the edge of a chip row or table.
+            pageNestedScrollConnection = remember { object : NestedScrollConnection {} },
         ) { page ->
             val tab = GsTab.entries[page]
             stateHolder.SaveableStateProvider(tab.name) {
@@ -348,16 +342,6 @@ fun MainShell(
             }
         }
     }
-}
-
-// Keep horizontal drags and flings that began in a child (chips, tables, etc.) there
-// even at its boundary. Direct pager drags and vertical app-bar scrolling are unaffected.
-internal object TabNestedScrollConnection : NestedScrollConnection {
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
-        Offset(available.x, 0f)
-
-    override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
-        Velocity(available.x, 0f)
 }
 
 @Composable

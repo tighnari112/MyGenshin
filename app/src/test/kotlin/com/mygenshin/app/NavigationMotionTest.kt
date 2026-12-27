@@ -1,10 +1,7 @@
 package com.mygenshin.app
 
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.unit.Velocity
-import androidx.navigationevent.NavigationEvent
-import kotlinx.coroutines.runBlocking
+import androidx.compose.animation.core.TargetBasedAnimation
+import androidx.compose.animation.core.VectorConverter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,24 +20,25 @@ class NavigationMotionTest {
     }
 
     @Test
-    fun predictivePopMovesAwayFromGestureEdge() {
-        assertEquals(1, backDirection(NavigationEvent.EDGE_LEFT))
-        assertEquals(-1, backDirection(NavigationEvent.EDGE_RIGHT))
-        assertEquals(1, backDirection(NavigationEvent.EDGE_NONE))
+    fun popSlidesRightAndRestoresTheBackgroundFromTheLeft() {
+        for (width in listOf(720, 1080, 1440)) {
+            assertEquals(width, foregroundOffset(width))
+            assertEquals(-width / 5, backgroundOffset(width))
+        }
     }
 
     @Test
-    fun horizontalChildrenKeepTheirDragAndFlingAtBothEnds() = runBlocking {
-        val connection = TabNestedScrollConnection
-        for (x in listOf(-8f, 0f, 8f)) {
-            val delta = Offset(x, 12f)
-            for (source in listOf(NestedScrollSource.UserInput, NestedScrollSource.SideEffect)) {
-                assertEquals(Offset.Zero, connection.onPreScroll(delta, source))
-                assertEquals(Offset(x, 0f), connection.onPostScroll(Offset.Zero, delta, source))
+    fun tabAnimationSettlesInOneShortTransitionRegardlessOfDistance() {
+        for (pages in listOf(-4, -1, 1, 4)) {
+            val distance = pages * 1080f
+            val animation = TargetBasedAnimation(TabScrollSpec, Float.VectorConverter, 0f, distance)
+            assertTrue(animation.durationNanos <= 250_000_000L)
+            val progress = (0..60).map { frame ->
+                animation.getValueFromNanos(animation.durationNanos * frame / 60) / distance
             }
-            val velocity = Velocity(x, -24f)
-            assertEquals(Velocity.Zero, connection.onPreFling(velocity))
-            assertEquals(Velocity(x, 0f), connection.onPostFling(Velocity.Zero, velocity))
+            assertEquals(0f, progress.first(), 0f)
+            assertTrue(progress.zipWithNext().all { (a, b) -> a <= b })
+            assertEquals(1f, progress.last(), 0f)
         }
     }
 }
