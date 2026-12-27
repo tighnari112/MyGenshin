@@ -1,6 +1,7 @@
 package com.mygenshin.app
 
 import android.os.Build
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -21,26 +22,33 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -117,16 +125,40 @@ fun MainShell(
     onOpenCharacter: (characterId: String, initialTab: Int) -> Unit,
     onOpenWeapon: (Int) -> Unit,
 ) {
-    var current by rememberSaveable { mutableStateOf(GsTab.Today) }
+    val pagerState = rememberPagerState { GsTab.entries.size }
+    // Pager prunes offscreen items on save. Keep all five scroll positions across
+    // destination changes and recreation, without keeping their UI composed.
     val stateHolder = rememberSaveableStateHolder()
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val effects = GsTheme.effects
     val colorScheme = GsTheme.colorScheme
 
+    val selectTab: (Int) -> Unit = { index ->
+        coroutineScope.launch {
+            if (effects.animationsEnabled) {
+                pagerState.animateScrollToPage(index, animationSpec = TabScrollSpec)
+            } else {
+                pagerState.scrollToPage(index)
+            }
+        }
+    }
+    // Only dismiss input on a committed switch. A cancelled swipe keeps the editor active.
+    LaunchedEffect(pagerState, focusManager, keyboard) {
+        var previous = pagerState.settledPage
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            if (page != previous && (previous == GsTab.Assistant.ordinal || previous == GsTab.Wiki.ordinal)) {
+                focusManager.clearFocus(force = true)
+                keyboard?.hide()
+            }
+            previous = page
+        }
+    }
     LaunchedEffect(requestedTab) {
         if (requestedTab != null) {
-            current = requestedTab
+            selectTab(requestedTab.ordinal)
             onConsumeRequestedTab()
         }
     }
@@ -184,32 +216,36 @@ fun MainShell(
                     selectedColor = colorScheme.primary,
                     hapticFeedbackEnabled = effects.animationsEnabled,
                     items = navItems,
-                    selectedIndex = current.ordinal,
+                    selectedIndex = pagerState.targetPage,
                     visible = bottomBarVisible,
+                    pagerState = pagerState,
                     renderer = navRenderer,
-                    onSelection = { idx ->
-                        current = GsTab.entries[idx.coerceIn(0, GsTab.entries.lastIndex)]
-                    },
+                    onSelection = selectTab,
                 )
             } else {
                 PlainCouiBottomBar(
                     items = navItems,
-                    selectedIndex = current.ordinal,
+                    selectedIndex = pagerState.targetPage,
                     visible = bottomBarVisible,
-                    onSelect = { idx ->
-                        current = GsTab.entries[idx.coerceIn(0, GsTab.entries.lastIndex)]
-                    },
+                    onSelect = selectTab,
                 )
             }
         },
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colorScheme.background),
-        ) {
-            stateHolder.SaveableStateProvider(current.name) {
-                when (current) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize().background(colorScheme.background),
+            key = { GsTab.entries[it].name },
+            beyondViewportPageCount = 0,
+            flingBehavior = PagerDefaults.flingBehavior(
+                state = pagerState,
+                snapAnimationSpec = if (effects.animationsEnabled) TabScrollSpec else snap(),
+            ),
+            pageNestedScrollConnection = TabNestedScrollConnection,
+        ) { page ->
+            val tab = GsTab.entries[page]
+            stateHolder.SaveableStateProvider(tab.name) {
+                when (tab) {
                     GsTab.Today -> TodayRoute(
                         wikiRepository = container.wikiRepository,
                         buildPlanRepository = container.buildPlanRepository,
@@ -219,7 +255,7 @@ fun MainShell(
                         contentPadding = innerPadding,
                         onOpenLogin = onOpenLogin,
                         onOpenAccountManage = onOpenAccountManage,
-                        onOpenWiki = { current = GsTab.Wiki },
+                        onOpenWiki = { selectTab(GsTab.Wiki.ordinal) },
                         onOpenBuildPlans = onOpenBuildPlans,
                         onOpenCharacter = { id -> onOpenCharacter(id, 0) },
                         onOpenWeapon = onOpenWeapon,
@@ -235,6 +271,7 @@ fun MainShell(
                         onOpenGacha = onOpenGacha,
                     )
                     GsTab.Wiki -> WikiRoute(
+                        isActive = pagerState.settledPage == page,
                         wikiRepository = container.wikiRepository,
                         contentPadding = innerPadding,
                         onOpenCharacter = { id -> onOpenCharacter(id, 0) },
@@ -246,7 +283,7 @@ fun MainShell(
                         wikiRepository = container.wikiRepository,
                         pinnedToolRepository = container.pinnedGenUiToolRepository,
                         contentPadding = innerPadding,
-                        pendingCharacterContext = pendingCharacterContext,
+                        pendingCharacterContext = pendingCharacterContext.takeIf { pagerState.settledPage == page },
                         onConsumeCharacterContext = onConsumeCharacterContext,
                         onOpenAiSettings = onOpenAiSettings,
                         onOpenCharacterDetail = { id -> onOpenCharacter(id, 0) },
@@ -311,6 +348,16 @@ fun MainShell(
             }
         }
     }
+}
+
+// Keep horizontal drags and flings that began in a child (chips, tables, etc.) there
+// even at its boundary. Direct pager drags and vertical app-bar scrolling are unaffected.
+internal object TabNestedScrollConnection : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+        Offset(available.x, 0f)
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
+        Velocity(available.x, 0f)
 }
 
 @Composable

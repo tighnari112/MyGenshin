@@ -2,6 +2,13 @@ package com.mygenshin.feature.wiki
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -93,10 +100,12 @@ fun WikiRoute(
     contentPadding: PaddingValues,
     onOpenCharacter: (String) -> Unit,
     onOpenWeapon: (Int) -> Unit,
+    isActive: Boolean = true,
 ) {
     val viewModel: WikiViewModel = viewModel(factory = WikiViewModel.factory(wikiRepository))
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     WikiScreen(
+        isActive = isActive,
         state = state,
         onAction = { action ->
             when (action) {
@@ -114,6 +123,7 @@ fun WikiScreen(
     state: WikiUiState,
     onAction: (WikiAction) -> Unit,
     contentPadding: PaddingValues,
+    isActive: Boolean = true,
 ) {
     val charMechanicIds = remember(state.mechanicMatches) {
         state.mechanicMatches.filter { it.entityType == "character" }.mapTo(HashSet()) { it.id }
@@ -162,7 +172,7 @@ fun WikiScreen(
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     val searchBarState = rememberCouiSearchBarState(expanded = searchExpanded)
 
-    BackHandler(enabled = searchExpanded) {
+    BackHandler(enabled = isActive && searchExpanded) {
         searchExpanded = false
         if (state.query.isNotEmpty()) onAction(WikiAction.UpdateQuery(""))
     }
@@ -184,6 +194,7 @@ fun WikiScreen(
         searchState = searchBarState,
         searchBar = { collapseFraction ->
             WikiSearchBar(
+                enabled = isActive,
                 query = state.query,
                 searchBarState = searchBarState,
                 collapseFraction = collapseFraction,
@@ -245,10 +256,24 @@ fun WikiScreen(
             }
         }
         item(key = "quick_filters") {
-            QuickFilterRow(
-                state = state,
-                onAction = onAction,
-            )
+            // Transition only the controls. The grids stay lazy and never render twice.
+            if (GsTheme.effects.animationsEnabled) {
+                AnimatedContent(
+                    targetState = state.selectedTab,
+                    transitionSpec = {
+                        val sign = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                        val easing = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
+                        val enter = slideInHorizontally(tween(180, easing = easing)) { sign * it / 24 } +
+                            fadeIn(tween(160, easing = easing))
+                        (enter togetherWith fadeOut(tween(90))).using(null)
+                    },
+                    label = "Wiki filters",
+                ) { tab ->
+                    QuickFilterRow(tab, state.filter, onAction)
+                }
+            } else {
+                QuickFilterRow(state.selectedTab, state.filter, onAction)
+            }
         }
 
         when {
@@ -377,6 +402,7 @@ fun WikiScreen(
 
 @Composable
 private fun WikiSearchBar(
+    enabled: Boolean,
     query: String,
     searchBarState: com.itos.coui.search.CouiSearchBarState,
     collapseFraction: Float,
@@ -388,6 +414,7 @@ private fun WikiSearchBar(
         remember { runCatching { CouiFloatingRenderer.pair() }.isSuccess })
     if (useSearch) {
         CouiSearchBar(
+            enabled = enabled,
             state = searchBarState,
             query = query,
             onQueryChange = onQueryChange,
@@ -407,6 +434,7 @@ private fun WikiSearchBar(
                 .gsSpringPress(enabled = true, inScrollable = false),
         ) {
             GsTextField(
+                enabled = enabled,
                 value = query,
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
@@ -498,12 +526,12 @@ private fun FloatingCompareBar(
 
 @Composable
 private fun QuickFilterRow(
-    state: WikiUiState,
+    tab: WikiTab,
+    filter: WikiFilterState,
     onAction: (WikiAction) -> Unit,
 ) {
-    val filter = state.filter
     GsChipStrip(Modifier.padding(vertical = 8.dp)) {
-        when (state.selectedTab) {
+        when (tab) {
             WikiTab.CHARACTER -> {
                 ElementType.entries.forEach { element ->
                     GsElementChip(

@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -151,7 +152,7 @@ fun AssistantScreen(
     val spacing = GsTheme.spacing
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
-    var visibleMessageLimit by remember(state.currentSessionId) { mutableIntStateOf(30) }
+    var visibleMessageLimit by rememberSaveable(state.currentSessionId) { mutableIntStateOf(30) }
     var pendingDeleteMessage by remember(state.currentSessionId) { mutableStateOf<AiChatMessage?>(null) }
     val showEmptyState = !state.isLoadingMessages && state.messages.isEmpty() && !state.isStreaming
     val errorMessage = state.errorMessage
