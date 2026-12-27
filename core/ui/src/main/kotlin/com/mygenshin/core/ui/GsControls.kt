@@ -8,7 +8,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -58,16 +56,17 @@ import androidx.compose.ui.unit.dp
 import com.itos.coui.button.Button as CouiButton
 import com.itos.coui.button.CouiButtonDefaults
 import com.itos.coui.button.CouiButtonStyle
+import com.itos.coui.checkbox.Checkbox
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiDialogActionStyle
 import com.itos.coui.dialog.CouiDialogDefaults
 import com.itos.coui.dialog.CouiDialogPlacement
 import com.itos.coui.dialog.Dialog as CouiDialog
-import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.icon.Icon as CouiIcon
 import com.itos.coui.input.CouiHapticFeedback
 import com.itos.coui.input.performCouiHapticFeedback
+import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.layout.Item as CouiItem
 import com.itos.coui.menu.CouiMenuItem
 import com.itos.coui.menu.Menu as CouiMenu
@@ -77,13 +76,13 @@ import com.itos.coui.menu.rememberCouiWindowBackdrop
 import com.itos.coui.progressbar.ProgressBar as CouiProgressBar
 import com.itos.coui.sheet.BottomSheet as CouiBottomSheet
 import com.itos.coui.sheet.CouiSheetButton
+import com.itos.coui.sheet.CouiSheetDefaults
 import com.itos.coui.slider.Slider as CouiSlider
 import com.itos.coui.switch.Switch as CouiSwitch
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text as CouiText
+import com.itos.coui.theme.CouiTheme
 import com.mygenshin.core.designsystem.effect.GsBackdrop
-import com.mygenshin.core.designsystem.effect.gsSpotlight
-import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 
@@ -101,7 +100,7 @@ fun GsText(
     style: TextStyle = GsTheme.textStyles.main,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
-    val resolvedColor = if (color.isSpecified) color else GsTheme.colorScheme.onSurface
+    val resolvedColor = if (color.isSpecified) color else CouiTheme.contentColor
     val merged = style.copy(
         color = resolvedColor,
         fontWeight = fontWeight ?: style.fontWeight,
@@ -133,7 +132,7 @@ fun GsText(
     style: TextStyle = GsTheme.textStyles.main,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
-    val resolvedColor = if (color.isSpecified) color else GsTheme.colorScheme.onSurface
+    val resolvedColor = if (color.isSpecified) color else CouiTheme.contentColor
     val merged = style.copy(
         color = resolvedColor,
         fontWeight = fontWeight ?: style.fontWeight,
@@ -238,22 +237,12 @@ fun GsIconButton(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
-    Box(
-        modifier = modifier
-            .size(44.dp)
-            .gsSpringPress(enabled = enabled, inScrollable = false)
-            .clip(CircleShape)
-            .gsSpotlight(enabled = enabled, inScrollable = false, preset = SpotlightPreset.OpaqueSmall2)
-            .couiButtonFeedback(GsTheme.isDark, source, enabled)
-            .clickable(
-                interactionSource = source,
-                indication = null,
-                enabled = enabled,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
+    GsButton(
+        modifier = modifier.size(44.dp),
+        onClick = onClick,
+        enabled = enabled,
+        transparent = true,
+        contentPadding = PaddingValues(0.dp),
     ) {
         content()
     }
@@ -384,6 +373,43 @@ fun GsInfiniteProgressIndicator(
     }
 }
 
+@Composable
+fun GsCheckboxPreference(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    summary: String? = null,
+    icon: (@Composable () -> Unit)? = null,
+    iconSize: Dp = CouiPageDefaults.iconSize,
+) {
+    val source = remember { MutableInteractionSource() }
+    CouiItem(
+        modifier = modifier
+            .couiButtonFeedback(GsTheme.isDark, source, true, list = true)
+            .toggleable(checked, source, null, role = Role.Checkbox, onValueChange = onCheckedChange),
+        icon = icon,
+        iconSize = iconSize,
+        title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
+        summary = summary?.takeIf { it.isNotBlank() }?.let { text ->
+            { CouiText(text = text, kind = CouiTextKind.ItemSummary, color = GsTheme.colorScheme.onSurfaceVariantSummary) }
+        },
+        trailing = { Checkbox(checked = checked) },
+    )
+}
+
+enum class GsGroupEdge { None, First, Last }
+
+private fun Modifier.groupEdge(edge: GsGroupEdge): Modifier =
+    if (edge == GsGroupEdge.None) this else defaultMinSize(minHeight = CouiPageDefaults.rowMinHeight + 2.dp)
+
+private fun itemPadding(edge: GsGroupEdge) = PaddingValues(
+    start = CouiPageDefaults.rowPadding,
+    end = CouiPageDefaults.rowPadding,
+    top = CouiPageDefaults.contentPadding + if (edge == GsGroupEdge.First) 2.dp else 0.dp,
+    bottom = CouiPageDefaults.contentPadding + if (edge == GsGroupEdge.Last) 2.dp else 0.dp,
+)
+
 /**
  * ColorOS 17 style clickable setting / navigation preference row backed by COUI `Item`.
  */
@@ -396,12 +422,14 @@ fun GsArrowPreference(
     endActions: String? = null,
     enabled: Boolean = true,
     icon: ImageVector? = null,
+    edge: GsGroupEdge = GsGroupEdge.None,
 ) {
     val colorScheme = GsTheme.colorScheme
     val titleColor = if (enabled) colorScheme.onSurface else colorScheme.onSurface.copy(alpha = 0.38f)
     val summaryColor = if (enabled) colorScheme.onSurfaceVariantSummary else colorScheme.onSurface.copy(alpha = 0.30f)
     CouiItem(
-        modifier = modifier,
+        contentPadding = itemPadding(edge),
+        modifier = modifier.groupEdge(edge),
         icon = icon?.let { vector ->
             {
                 CouiIcon(
@@ -414,11 +442,7 @@ fun GsArrowPreference(
         },
         summary = summary?.takeIf { it.isNotBlank() }?.let { text ->
             {
-                GsText(
-                    text = text,
-                    style = GsTheme.textStyles.footnote1,
-                    color = summaryColor,
-                )
+                CouiText(text = text, kind = CouiTextKind.ItemSummary, color = summaryColor)
             }
         },
         trailing = {
@@ -447,11 +471,7 @@ fun GsArrowPreference(
         enabled = enabled,
         dark = GsTheme.isDark,
         title = {
-            GsText(
-                text = title,
-                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
-                color = titleColor,
-            )
+            CouiText(text = title, kind = CouiTextKind.ItemTitle, color = titleColor)
         },
     )
 }
@@ -469,6 +489,7 @@ fun GsSwitchPreference(
     summary: String? = null,
     enabled: Boolean = true,
     loading: Boolean = false,
+    edge: GsGroupEdge = GsGroupEdge.None,
 ) {
     val view = LocalView.current
     val source = remember { MutableInteractionSource() }
@@ -479,7 +500,8 @@ fun GsSwitchPreference(
     val summaryColor = if (enabled) colorScheme.onSurfaceVariantSummary else colorScheme.onSurface.copy(alpha = 0.30f)
 
     CouiItem(
-        modifier = modifier
+        contentPadding = itemPadding(edge),
+        modifier = modifier.groupEdge(edge)
             .couiButtonFeedback(GsTheme.isDark, source, interactive, list = true)
             .toggleable(
                 value = checked,
@@ -496,11 +518,7 @@ fun GsSwitchPreference(
             },
         summary = summary?.takeIf { it.isNotBlank() }?.let { text ->
             {
-                GsText(
-                    text = text,
-                    style = GsTheme.textStyles.footnote1,
-                    color = summaryColor,
-                )
+                CouiText(text = text, kind = CouiTextKind.ItemSummary, color = summaryColor)
             }
         },
         trailing = {
@@ -517,11 +535,7 @@ fun GsSwitchPreference(
         enabled = interactive,
         dark = GsTheme.isDark,
         title = {
-            GsText(
-                text = title,
-                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
-                color = titleColor,
-            )
+            CouiText(text = title, kind = CouiTextKind.ItemTitle, color = titleColor)
         },
     )
 }
@@ -538,6 +552,7 @@ fun GsDropdownPreference(
     modifier: Modifier = Modifier,
     summary: String? = null,
     enabled: Boolean = true,
+    edge: GsGroupEdge = GsGroupEdge.None,
 ) {
     val anchor = rememberCouiMenuAnchor()
     var expanded by remember { mutableStateOf(false) }
@@ -549,7 +564,8 @@ fun GsDropdownPreference(
 
     Box(modifier = modifier) {
         CouiItem(
-            modifier = Modifier
+            contentPadding = itemPadding(edge),
+            modifier = Modifier.groupEdge(edge)
                 .couiMenuAnchor(anchor)
                 .couiButtonFeedback(GsTheme.isDark, source, enabled, list = true, hoverLocked = expanded)
                 .clickable(
@@ -562,11 +578,7 @@ fun GsDropdownPreference(
                 },
             summary = summary?.takeIf { it.isNotBlank() }?.let { text ->
                 {
-                    GsText(
-                        text = text,
-                        style = GsTheme.textStyles.footnote1,
-                        color = summaryColor,
-                    )
+                    CouiText(text = text, kind = CouiTextKind.ItemSummary, color = summaryColor)
                 }
             },
             trailing = {
@@ -594,11 +606,7 @@ fun GsDropdownPreference(
             enabled = enabled,
             dark = GsTheme.isDark,
             title = {
-                GsText(
-                    text = title,
-                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
-                    color = titleColor,
-                )
+                CouiText(text = title, kind = CouiTextKind.ItemTitle, color = titleColor)
             },
         )
         CouiMenu(
@@ -637,7 +645,12 @@ fun GsBottomSheet(
             visibleState.value = show
         }
     }
+    val backdrop = rememberCouiWindowBackdrop()
     CouiBottomSheet(
+        backdrop = backdrop,
+        material = if (GsTheme.effects.blurEnabled && backdrop != null && CouiDialogDefaults.isMaterialSupported()) {
+            CouiSheetDefaults.material(GsTheme.isDark)
+        } else null,
         modifier = modifier,
         visible = visibleState,
         onDismissRequest = {

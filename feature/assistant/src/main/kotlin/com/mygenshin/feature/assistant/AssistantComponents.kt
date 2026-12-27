@@ -1,14 +1,12 @@
 package com.mygenshin.feature.assistant
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,23 +16,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,13 +42,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -61,11 +55,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.itos.coui.backdrop.CouiBackdrop
+import com.itos.coui.dialog.CouiDialogAction
+import com.itos.coui.dialog.CouiDialogActionStyle
+import com.itos.coui.dialog.CouiDialogDefaults
+import com.itos.coui.dialog.InputDialog
+import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.icon.Icon
-import com.itos.coui.shape.CouiShape
-import com.mygenshin.core.designsystem.effect.GsBackdrop
-import com.mygenshin.core.designsystem.effect.gsFrostedSurface
+import com.itos.coui.layout.Item
+import com.itos.coui.layout.rememberCouiImeInsets
+import com.itos.coui.menu.rememberCouiWindowBackdrop
+import com.itos.coui.messageinput.CouiMessageInputAction
+import com.itos.coui.messageinput.MessageInputBar
+import com.itos.coui.radiobutton.RadioButton
+import com.itos.coui.scroll.couiVerticalScroll
+import com.itos.coui.textfield.TextField
 import com.mygenshin.core.designsystem.effect.gsSpotlight
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
@@ -99,7 +104,9 @@ import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsButton
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsChip
+import com.mygenshin.core.ui.GsChipStrip
 import com.mygenshin.core.ui.GsDialog
+import com.mygenshin.core.ui.GsIconButton
 import com.mygenshin.core.ui.GsInfiniteProgressIndicator
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsSectionHeader
@@ -269,6 +276,8 @@ internal fun UserMessageBubble(
                 modifier = Modifier
                     .gsClip(shapes.cardInner)
                     .gsBackground(colorScheme.primaryContainer, shapes.cardInner)
+                    .gsSpringPress()
+                    .gsSpotlight()
                     .clickable { showActions = !showActions }
                     .padding(horizontal = spacing.md, vertical = spacing.sm),
             ) {
@@ -322,25 +331,7 @@ private fun UserActionChip(
     danger: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val colorScheme = GsTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .heightIn(min = 34.dp)
-            .gsSpringPress(enabled = true, inScrollable = true)
-            .gsClip(GsTheme.shapes.tag)
-            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
-            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueSmall2)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        GsText(
-            text = label,
-            style = GsTheme.textStyles.footnote2,
-            color = if (danger) colorScheme.error else colorScheme.onSurfaceVariantSummary,
-            maxLines = 1,
-        )
-    }
+    GsTextButton(text = label, onClick = onClick, danger = danger, insideMargin = PaddingValues(horizontal = 10.dp))
 }
 
 @Composable
@@ -503,26 +494,18 @@ internal fun AssistantMessageCard(
                                         horizontalArrangement = Arrangement.End,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .gsClip(GsTheme.shapes.tag)
-                                                .clickable(enabled = !isPinned, role = Role.Button) {
-                                                    onPinSurface(
-                                                        inferDefaultToolTitle(surfaceRecord),
-                                                        inferDefaultToolCategory(surfaceRecord),
-                                                        surfaceRecord,
-                                                    )
-                                                }
-                                                .heightIn(min = 40.dp)
-                                                .padding(horizontal = 10.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            GsText(
-                                                text = if (isPinned) "已钉选" else "☆ 钉选",
-                                                style = GsTheme.textStyles.footnote1,
-                                                color = if (isPinned) colorScheme.onSurfaceVariantSummary else colorScheme.primary,
-                                            )
-                                        }
+                                        GsTextButton(
+                                            text = if (isPinned) "已钉选" else "☆ 钉选",
+                                            enabled = !isPinned,
+                                            transparent = true,
+                                            onClick = {
+                                                onPinSurface(
+                                                    inferDefaultToolTitle(surfaceRecord),
+                                                    inferDefaultToolCategory(surfaceRecord),
+                                                    surfaceRecord,
+                                                )
+                                            },
+                                        )
                                     }
                                     GenUiSurfaceHost(
                                         surface = surfaceRecord,
@@ -570,18 +553,10 @@ internal fun AssistantMessageCard(
             }
             Spacer(Modifier.weight(1f))
             if (compactUsage.isNotEmpty()) {
-                GsText(
+                GsTextButton(
                     text = compactUsage,
-                    modifier = Modifier
-                        .gsClip(GsTheme.shapes.tag)
-                        .clickable { showTokenDetail = !showTokenDetail }
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    style = GsTheme.textStyles.footnote2.copy(
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    onClick = { showTokenDetail = !showTokenDetail },
+                    transparent = true,
                 )
             }
         }
@@ -631,15 +606,7 @@ private fun MessageFooterIconAction(
     tint: Color,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .gsSpringPress(enabled = true, inScrollable = true)
-            .gsClip(10.dp)
-            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueSmall2)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
+    GsIconButton(onClick = onClick) {
         Icon(
             imageVector = symbol,
             contentDescription = contentDescription,
@@ -1152,32 +1119,20 @@ private fun CollapsibleReasoningSection(
             .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .padding(horizontal = spacing.sm + 2.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable {
-                    userToggled = true
-                    expanded = !expanded
-                }
-                .heightIn(min = 40.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GsText(
-                text = headerText,
-                modifier = Modifier.weight(1f),
-                style = GsTheme.textStyles.footnote1,
-                color = if (isThinking) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.size(spacing.sm))
-            GsText(
-                text = if (expanded) "收起" else "展开",
-                style = GsTheme.textStyles.footnote2,
-                color = colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-            )
-        }
+        Item(
+            contentPadding = PaddingValues(0.dp),
+            onClick = { userToggled = true; expanded = !expanded },
+            title = {
+                GsText(
+                    text = headerText,
+                    style = GsTheme.textStyles.footnote1,
+                    color = if (isThinking) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            trailing = { GsText(if (expanded) "收起" else "展开", style = GsTheme.textStyles.footnote2) },
+        )
         StepDetails(expanded) {
             Spacer(Modifier.height(spacing.xs))
             if (isThinking) {
@@ -1191,7 +1146,7 @@ private fun CollapsibleReasoningSection(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 180.dp)
-                            .verticalScroll(scrollState),
+                            .couiVerticalScroll(scrollState),
                         style = GsTheme.textStyles.footnote1.copy(lineHeight = 19.sp),
                         color = colorScheme.onSurfaceVariantSummary,
                     )
@@ -1230,29 +1185,20 @@ private fun CollapsibleToolSteps(
             .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .padding(horizontal = spacing.sm + 2.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .heightIn(min = 40.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GsText(
-                text = summary,
-                modifier = Modifier.weight(1f),
-                style = GsTheme.textStyles.footnote1,
-                color = colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.size(spacing.sm))
-            GsText(
-                text = if (expanded) "收起" else "展开",
-                style = GsTheme.textStyles.footnote2,
-                color = colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-            )
-        }
+        Item(
+            contentPadding = PaddingValues(0.dp),
+            onClick = { expanded = !expanded },
+            title = {
+                GsText(
+                    text = summary,
+                    style = GsTheme.textStyles.footnote1,
+                    color = colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            trailing = { GsText(if (expanded) "收起" else "展开", style = GsTheme.textStyles.footnote2) },
+        )
         StepDetails(expanded) {
             Spacer(Modifier.height(spacing.sm))
             traces.forEachIndexed { index, trace ->
@@ -1273,15 +1219,10 @@ private fun CollapsibleToolSteps(
                     )
                     if (isPtc && trace.argumentsSummary.isNotBlank()) {
                         Spacer(Modifier.size(spacing.xs))
-                        GsText(
+                        GsTextButton(
                             text = if (showScript) "隐藏脚本" else "查看脚本",
-                            modifier = Modifier
-                                .gsClip(GsTheme.shapes.tag)
-                                .clickable { showScript = !showScript }
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                            style = GsTheme.textStyles.footnote2,
-                            color = colorScheme.primary,
-                            maxLines = 1,
+                            onClick = { showScript = !showScript },
+                            transparent = true,
                         )
                     }
                 }
@@ -1358,35 +1299,42 @@ internal fun AssistantErrorCard(
 internal fun AssistantInputBar(
     state: AssistantUiState,
     onAction: (AssistantAction) -> Unit,
-    backdrop: GsBackdrop,
+    backdrop: CouiBackdrop,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = GsTheme.colorScheme
     val spacing = GsTheme.spacing
-    val controlHeight = with(LocalDensity.current) { maxOf(48.dp, 22.sp.toDp() + 24.dp) }
-    val hasInput = state.input.isNotBlank()
-    val actionCorner = 24.dp
-    val glassShape = CouiShape(actionCorner)
-    val inputTextStyle = GsTheme.textStyles.body1.copy(
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
-        color = colorScheme.onSurface,
-    )
-    val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    val barBottom = contentPadding.calculateBottomPadding()
-    val effectiveBottomPadding = maxOf(imeBottom, (barBottom - 4.dp).coerceAtLeast(0.dp))
-    val fadeScrim = Brush.verticalGradient(
-        0.0f to Color.Transparent,
-        0.35f to colorScheme.background.copy(alpha = 0.80f),
-        1.0f to colorScheme.background.copy(alpha = 0.96f),
-    )
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(fadeScrim)
-            .padding(top = 10.dp, bottom = effectiveBottomPadding),
-    ) {
+    val inputState = rememberTextFieldState(initialText = state.input)
+    val latestInput by rememberUpdatedState(state.input)
+    val latestOnAction by rememberUpdatedState(onAction)
+    LaunchedEffect(inputState) {
+        snapshotFlow { inputState.text.toString() }.collect { current ->
+            if (current != latestInput) latestOnAction(AssistantAction.UpdateInput(current))
+        }
+    }
+    LaunchedEffect(state.input) {
+        if (inputState.text.toString() != state.input) inputState.setTextAndPlaceCursorAtEnd(state.input)
+    }
+    val canSubmit = state.isStreaming || inputState.text.isNotBlank()
+    val submit: () -> Unit = {
+        if (state.isStreaming) {
+            onAction(AssistantAction.Stop)
+        } else if (inputState.text.isNotBlank()) {
+            if (inputState.text.toString() != state.input) onAction(AssistantAction.UpdateInput(inputState.text.toString()))
+            onAction(AssistantAction.Send)
+        }
+    }
+    val adjust: () -> Unit = { onAction(AssistantAction.OpenQuickParamsSheet) }
+    val addContext: () -> Unit = { onAction(AssistantAction.OpenContextPickerSheet) }
+    val primaryIcon = if (state.isStreaming) GsIcons.Close else GsIcons.Send
+    val primaryLabel = if (state.isStreaming) "停止" else "发送"
+    val hint = "问问配队、养成或机制…"
+    // The app's floating tabs occupy a separate slot. Consume their space or the IME,
+    // whichever is larger. MessageInputBar handles any remaining system navigation inset.
+    val ime = if (LocalInspectionMode.current) WindowInsets(0, 0, 0, 0) else rememberCouiImeInsets()
+    val tabs = WindowInsets(bottom = (contentPadding.calculateBottomPadding() - 16.dp).coerceAtLeast(0.dp))
+    Column(modifier = modifier.windowInsetsPadding(ime.union(tabs))) {
         if (state.editingMessageId != null) {
             Row(
                 modifier = Modifier
@@ -1406,140 +1354,61 @@ internal fun AssistantInputBar(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                GsText(
+                GsTextButton(
                     text = "取消",
-                    modifier = Modifier
-                        .gsClip(GsTheme.shapes.tag)
-                        .clickable { onAction(AssistantAction.CancelEditMessage) }
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    style = GsTheme.emphasized(GsTheme.textStyles.footnote2, FontWeight.SemiBold),
-                    color = colorScheme.primary,
+                    onClick = { onAction(AssistantAction.CancelEditMessage) },
+                    transparent = true,
                 )
             }
         }
         if (state.selectedContextChips.isNotEmpty()) {
-            AttachedContextChipRow(state = state, backdrop = backdrop, onAction = onAction)
+            AttachedContextChipRow(state = state, onAction = onAction)
+        }
+        if (Build.VERSION.SDK_INT >= 34 && GsTheme.effects.blurEnabled) {
+            val renderer = remember { runCatching { CouiFloatingRenderer.standalone() }.getOrNull() }
+            if (renderer != null) {
+                MessageInputBar(
+                    state = inputState,
+                    onSubmit = submit,
+                    placeholder = hint,
+                    backdrop = backdrop,
+                    renderer = renderer,
+                    lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 4),
+                    leadingAction = CouiMessageInputAction(rememberVectorPainter(GsIcons.Add), "添加上下文", addContext),
+                    trailingAction = CouiMessageInputAction(rememberVectorPainter(GsIcons.Filter), "快捷调整模型与参数", adjust),
+                    primaryAction = CouiMessageInputAction(rememberVectorPainter(primaryIcon), primaryLabel, submit, canSubmit),
+                )
+                return@Column
+            }
         }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = spacing.pageHorizontal, vertical = spacing.sm),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            modifier = Modifier.fillMaxWidth().background(colorScheme.surface)
+                .padding(horizontal = spacing.pageHorizontal, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            val inputState = rememberTextFieldState(initialText = state.input)
-            val latestInput by rememberUpdatedState(state.input)
-            val latestOnAction by rememberUpdatedState(onAction)
-            LaunchedEffect(inputState) {
-                snapshotFlow { inputState.text.toString() }.collect { current ->
-                    if (current != latestInput) {
-                        latestOnAction(AssistantAction.UpdateInput(current))
-                    }
-                }
+            GsIconButton(onClick = addContext) {
+                Icon(imageVector = GsIcons.Add, contentDescription = "添加上下文")
             }
-            LaunchedEffect(state.input) {
-                if (inputState.text.toString() != state.input) {
-                    inputState.setTextAndPlaceCursorAtEnd(state.input)
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .gsSpringPress(enabled = true, inScrollable = false)
-                    .gsFrostedSurface(backdrop, shape = glassShape, cornerRadius = actionCorner, withGlassRim = true),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                BasicTextField(
-                    state = inputState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = controlHeight),
-                    textStyle = inputTextStyle,
-                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 4),
-                    cursorBrush = SolidColor(colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    onKeyboardAction = {
-                        if (!state.isStreaming && inputState.text.isNotBlank()) {
-                            latestOnAction(AssistantAction.Send)
-                        }
-                    },
-                    decorator = { innerTextField ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = controlHeight)
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (inputState.text.isEmpty()) {
-                                GsText(
-                                    text = "问问配队、养成或机制…",
-                                    style = inputTextStyle,
-                                    color = colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            innerTextField()
-                        }
-                    },
-                )
-            }
-            val hasCustomQuickParams = state.generationOptions.detailedOutput ||
-                state.generationOptions.reasoningEffort != com.mygenshin.core.model.AiReasoningEffort.DEFAULT
-            GsButton(
-                onClick = { onAction(AssistantAction.OpenQuickParamsSheet) },
-                modifier = Modifier
-                    .size(controlHeight)
-                    .then(
-                        if (hasCustomQuickParams) {
-                            Modifier.border(
-                                width = 1.25.dp,
-                                color = colorScheme.primary.copy(alpha = 0.75f),
-                                shape = glassShape,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ),
-                backdrop = backdrop,
-                contentPadding = PaddingValues(0.dp),
-            ) {
-                Icon(
-                    imageVector = GsIcons.Filter,
-                    contentDescription = "快捷调整模型与参数",
-                    tint = if (hasCustomQuickParams) colorScheme.primary else colorScheme.onSurface,
-                    modifier = Modifier.size(19.dp),
-                )
+            TextField(
+                modifier = Modifier.weight(1f).gsBackground(colorScheme.surfaceContainerHigh, 24.dp),
+                state = inputState,
+                maxLines = 4,
+                placeholder = hint,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                onKeyboardAction = { submit() },
+            )
+            GsIconButton(onClick = adjust) {
+                Icon(imageVector = GsIcons.Filter, contentDescription = "快捷调整模型与参数")
             }
             GsButton(
-                onClick = {
-                    if (state.isStreaming) {
-                        onAction(AssistantAction.Stop)
-                    } else {
-                        onAction(AssistantAction.Send)
-                    }
-                },
-                modifier = Modifier
-                    .height(controlHeight)
-                    .widthIn(min = 72.dp),
-                enabled = state.isStreaming || hasInput,
-                primary = state.isStreaming || hasInput,
+                onClick = submit,
+                primary = true,
+                enabled = canSubmit,
                 danger = state.isStreaming,
-                backdrop = backdrop,
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(44.dp),
             ) {
-                GsText(
-                    text = if (state.isStreaming) "停止" else "发送",
-                    style = GsTheme.emphasized(GsTheme.textStyles.button, FontWeight.SemiBold),
-                    color = when {
-                        state.isStreaming -> colorScheme.onPrimary
-                        hasInput -> colorScheme.onPrimary
-                        else -> colorScheme.onSurfaceVariantSummary
-                    },
-                    maxLines = 1,
-                    softWrap = false,
-                )
+                Icon(imageVector = primaryIcon, contentDescription = primaryLabel)
             }
         }
     }
@@ -1548,74 +1417,16 @@ internal fun AssistantInputBar(
 @Composable
 private fun AttachedContextChipRow(
     state: AssistantUiState,
-    backdrop: GsBackdrop,
     onAction: (AssistantAction) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = GsTheme.spacing.pageHorizontal),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    GsChipStrip {
         state.selectedContextChips.forEach { chip ->
-            ContextChipPill(
+            GsChip(
                 label = "${chip.label} ×",
                 selected = true,
-                backdrop = backdrop,
                 onClick = { onAction(AssistantAction.RemoveContextChip(chip)) },
             )
         }
-    }
-}
-
-@Composable
-private fun ContextChipPill(
-    label: String,
-    selected: Boolean,
-    backdrop: GsBackdrop,
-    onClick: () -> Unit,
-) {
-    val colorScheme = GsTheme.colorScheme
-    val corner = GsTheme.shapes.chip
-    val glassShape = CouiShape(corner)
-    Box(
-        modifier = Modifier
-            .heightIn(min = 34.dp)
-            .gsSpringPress(enabled = true, inScrollable = true)
-            .then(
-                if (selected) {
-                    Modifier
-                        .gsClip(corner)
-                        .gsBackground(colorScheme.primary, corner)
-                        .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueSmall1)
-                } else {
-                    Modifier
-                        .gsFrostedSurface(backdrop, shape = glassShape, cornerRadius = corner)
-                        .border(
-                            width = 0.75.dp,
-                            color = colorScheme.outline.copy(alpha = 0.45f),
-                            shape = glassShape,
-                        )
-                        .gsClip(corner)
-                        .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueSmall2)
-                },
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        GsText(
-            text = label,
-            style = GsTheme.textStyles.footnote1.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            ),
-            color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -1650,7 +1461,7 @@ internal fun HistorySheet(
     val spacing = GsTheme.spacing
     var pendingDelete by remember(state.showHistorySheet) { mutableStateOf<AiChatSession?>(null) }
     var renamingSession by remember(state.showHistorySheet) { mutableStateOf<AiChatSession?>(null) }
-    var renameDraft by remember(renamingSession?.id) { mutableStateOf(renamingSession?.title.orEmpty()) }
+    val renameDraft = rememberTextFieldState()
     val displayedSessions = state.historySearchResults ?: state.sessions
 
     GsBottomSheet(
@@ -1662,8 +1473,7 @@ internal fun HistorySheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 540.dp)
-                .navigationBarsPadding(),
+                .heightIn(max = 540.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -1704,7 +1514,7 @@ internal fun HistorySheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
+                    .couiVerticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 if (displayedSessions.isEmpty()) {
@@ -1729,7 +1539,7 @@ internal fun HistorySheet(
                             onSelect = { onAction(AssistantAction.SelectSession(session.id)) },
                             onRename = {
                                 renamingSession = session
-                                renameDraft = session.title
+                                renameDraft.setTextAndPlaceCursorAtEnd(session.title)
                             },
                             onDelete = { pendingDelete = session },
                         )
@@ -1739,45 +1549,14 @@ internal fun HistorySheet(
             }
         }
     }
-    GsDialog(
-        show = renamingSession != null,
+    AssistantRenameDialog(
+        visible = renamingSession != null,
         title = "重命名会话",
-        onDismissRequest = { renamingSession = null },
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(spacing.md),
-        ) {
-            GsTextField(
-                value = renameDraft,
-                onValueChange = { renameDraft = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = "输入会话名称",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                GsTextButton(
-                    text = "取消",
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                    onClick = { renamingSession = null },
-                )
-                GsTextButton(
-                    text = "保存",
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                    enabled = renameDraft.isNotBlank(),
-                    primary = true,
-                    onClick = {
-                        renamingSession?.let { onAction(AssistantAction.RenameSession(it.id, renameDraft)) }
-                        renamingSession = null
-                    },
-                )
-            }
-        }
-    }
+        placeholder = "输入会话名称",
+        draft = renameDraft,
+        onDismiss = { renamingSession = null },
+        onSave = { title -> renamingSession?.let { onAction(AssistantAction.RenameSession(it.id, title)) } },
+    )
     AssistantDeleteDialog(
         kind = "会话",
         name = pendingDelete?.title,
@@ -1786,6 +1565,34 @@ internal fun HistorySheet(
             pendingDelete?.let { onAction(AssistantAction.DeleteSession(it.id)) }
             pendingDelete = null
         },
+    )
+}
+
+@Composable
+internal fun AssistantRenameDialog(
+    visible: Boolean,
+    title: String,
+    placeholder: String,
+    draft: TextFieldState,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    val windowBackdrop = rememberCouiWindowBackdrop()
+    InputDialog(
+        state = draft,
+        visible = visible,
+        title = title,
+        placeholder = placeholder,
+        onDismissRequest = onDismiss,
+        confirmAction = CouiDialogAction("保存", {
+            onSave(draft.text.toString())
+            onDismiss()
+        }, enabled = draft.text.isNotBlank(), style = CouiDialogActionStyle.Primary),
+        dismissAction = CouiDialogAction("取消", onDismiss),
+        backdrop = windowBackdrop,
+        material = if (GsTheme.effects.blurEnabled && windowBackdrop != null && CouiDialogDefaults.isMaterialSupported()) {
+            CouiDialogDefaults.material(GsTheme.isDark)
+        } else null,
     )
 }
 
@@ -1801,31 +1608,15 @@ internal fun AssistantDeleteDialog(
         title = "删除$kind",
         summary = "确定删除$kind「" + name.orEmpty().ifBlank { "未命名$kind" } + "」吗？删除后无法恢复。",
         onDismissRequest = onDismiss,
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GsTextButton(
-                text = "取消",
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                onClick = onDismiss,
-            )
-            AssistantDeleteButton(onConfirm, Modifier.weight(1f))
-        }
-    }
+        confirmText = "删除",
+        confirmDanger = true,
+        onConfirm = onConfirm,
+    )
 }
 
 @Composable
 internal fun AssistantDeleteButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .gsClip(GsTheme.shapes.tag)
-            .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 44.dp)
-            .widthIn(min = 44.dp)
-            .padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        GsText(text = "删除", style = GsTheme.textStyles.body2, color = GsTheme.colorScheme.error)
-    }
+    GsTextButton("删除", onClick, modifier, danger = true, minWidth = 44.dp, insideMargin = PaddingValues(6.dp))
 }
 
 @Composable
@@ -1836,74 +1627,20 @@ private fun HistorySessionRow(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val colorScheme = GsTheme.colorScheme
-    val spacing = GsTheme.spacing
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .gsClip(GsTheme.shapes.cardInner)
-            .gsBackground(
-                color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
-                cornerRadius = GsTheme.shapes.cardInner,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .clickable(onClick = onSelect)
-                .heightIn(min = 44.dp)
-                .padding(horizontal = spacing.md, vertical = spacing.sm + 2.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GsText(
-                    text = session.title,
-                    modifier = Modifier.weight(1f),
-                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
-                    color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (selected) {
-                    Spacer(Modifier.size(spacing.sm))
-                    LabelPill(
-                        text = "当前",
-                        container = colorScheme.primary,
-                        content = colorScheme.onPrimary,
-                    )
-                }
+    Item(
+        onClick = onSelect,
+        icon = { RadioButton(selected = selected) },
+        title = { GsText(session.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        summary = session.lastMessagePreview.takeIf { it.isNotBlank() }?.let {
+            { GsText(it, style = GsTheme.textStyles.footnote2, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        },
+        trailing = {
+            Row {
+                GsTextButton("改名", onRename, transparent = true, minWidth = 44.dp, insideMargin = PaddingValues(6.dp))
+                AssistantDeleteButton(onDelete)
             }
-            if (session.lastMessagePreview.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                GsText(
-                    text = session.lastMessagePreview,
-                    style = GsTheme.textStyles.footnote2,
-                    color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariantSummary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .gsClip(GsTheme.shapes.tag)
-                .clickable(role = Role.Button, onClick = onRename)
-                .heightIn(min = 44.dp)
-                .widthIn(min = 44.dp)
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            GsText(
-                text = "改名",
-                style = GsTheme.textStyles.body2,
-                color = if (selected) colorScheme.onPrimaryContainer else colorScheme.primary,
-            )
-        }
-        AssistantDeleteButton(onDelete)
-    }
+        },
+    )
 }
 
 @Composable
@@ -1922,8 +1659,7 @@ internal fun SavedTeamsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 480.dp)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding(),
+                .couiVerticalScroll(rememberScrollState()),
         ) {
             if (state.savedTeams.isEmpty()) {
                 GsText(

@@ -1,7 +1,6 @@
 package com.mygenshin.core.genui.canvas
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
@@ -9,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +40,8 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import com.itos.coui.icon.Icon
+import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.designsystem.theme.gsBorder
@@ -48,7 +50,9 @@ import com.mygenshin.core.genui.protocol.JsonPointer
 import com.mygenshin.core.genui.state.DynamicValueEvaluator
 import com.mygenshin.core.model.GenUiBudgetConfig
 import com.mygenshin.core.model.GenUiComponentNode
+import com.mygenshin.core.ui.GsIconButton
 import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -1095,33 +1099,17 @@ fun GenUiCanvasView(
                     color = colorScheme.onSurface,
                     maxLines = 2,
                 )
-                GsText(
-                    text = "×",
-                    style = GsTheme.textStyles.footnote2,
-                    color = colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier
-                        .gsClip(shapes.chip)
-                        .clickable { selectedHit = null }
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                )
+                GsIconButton(onClick = { selectedHit = null }, modifier = Modifier.size(32.dp)) {
+                    Icon(modifier = Modifier.size(16.dp), imageVector = GsIcons.Close, contentDescription = "关闭提示")
+                }
             }
         }
 
         if (panZoomEnabled && (zoom != 1f || panOffset != Offset.Zero)) {
-            GsText(
+            GsTextButton(
                 text = "重置视图",
-                style = GsTheme.textStyles.footnote2,
-                color = colorScheme.primary,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-                    .gsClip(shapes.chip)
-                    .clickable {
-                        zoom = 1f
-                        panOffset = Offset.Zero
-                    }
-                    .gsBackground(colorScheme.surfaceContainerHigh, shapes.chip)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                onClick = { zoom = 1f; panOffset = Offset.Zero },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
             )
         }
 

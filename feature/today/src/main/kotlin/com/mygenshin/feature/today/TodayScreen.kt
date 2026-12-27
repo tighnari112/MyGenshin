@@ -2,10 +2,11 @@ package com.mygenshin.feature.today
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,11 +17,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,20 +39,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.itos.coui.effect.SpotlightPreset
+import com.itos.coui.layout.Divider
+import com.itos.coui.layout.Item
 import com.mygenshin.core.designsystem.effect.gsBackdropSource
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
-import com.mygenshin.core.designsystem.effect.gsSpotlight
-import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.gsClip
-import com.mygenshin.core.designsystem.theme.gsBackground
-import com.mygenshin.core.ui.GsText
-import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.BuildPlan
 import com.mygenshin.core.model.BuildPlanRepository
@@ -74,9 +69,8 @@ import com.mygenshin.core.model.ResinEstimator
 import com.mygenshin.core.model.WikiMaterial
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.ui.GsActionIcon
-import com.mygenshin.core.ui.GsAvatar
-import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsChipTabs
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsGeetestVerifySheet
 import com.mygenshin.core.ui.GsNetworkImage
@@ -84,15 +78,13 @@ import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsResinRing
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
+import java.text.NumberFormat
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items as lazyItems
-import java.text.NumberFormat
-import java.util.Locale
 
 @Composable
 fun TodayRoute(
@@ -964,27 +956,17 @@ private fun TodayPlanMaterialsCard(
                         color = GsTheme.colorScheme.onSurface,
                     )
                     if (match.matchedMaterials.size > 3) {
-                        GsText(
+                        GsTextButton(
                             text = if (expandMatchedMaterials) "收起" else "展开全部",
-                            modifier = Modifier
-                                .gsClip(GsTheme.shapes.tag)
-                                .clickable { expandMatchedMaterials = !expandMatchedMaterials }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = GsTheme.textStyles.footnote2,
-                            color = GsTheme.colorScheme.primary,
+                            onClick = { expandMatchedMaterials = !expandMatchedMaterials },
+                            transparent = true,
                         )
                     }
                 }
                 Spacer(Modifier.height(spacing.sm))
                 visibleMatched.forEachIndexed { index, material ->
                     if (index > 0) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = spacing.xs)
-                                .height(1.dp)
-                                .background(GsTheme.colorScheme.dividerLine),
-                        )
+                        Divider(modifier = Modifier.padding(vertical = spacing.xs), startIndent = 0.dp, endIndent = 0.dp)
                     }
                     MatchedMaterialRow(
                         material = material,
@@ -1082,42 +1064,17 @@ private fun TodayOpenDomainsCard(
     GsCard {
         visibleCategories.forEachIndexed { catIndex, category ->
             if (catIndex > 0) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = spacing.md)
-                        .height(1.dp)
-                        .background(GsTheme.colorScheme.dividerLine),
-                )
+                Divider(modifier = Modifier.padding(vertical = spacing.md), startIndent = 0.dp, endIndent = 0.dp)
             }
             val domains = openDomains.filter { it.category == category }
             val isExpanded = category in expandedCategories
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .gsClip(GsTheme.shapes.tag)
-                    .clickable {
-                        expandedCategories = if (isExpanded) {
-                            expandedCategories - category
-                        } else {
-                            expandedCategories + category
-                        }
-                    }
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GsText(
-                    text = "${category.displayName} (${domains.size})",
-                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
-                    color = GsTheme.colorScheme.onSurface,
-                )
-                GsText(
-                    text = if (isExpanded) "收起" else "展开",
-                    style = GsTheme.textStyles.footnote2,
-                    color = GsTheme.colorScheme.primary,
-                )
-            }
+            Item(
+                onClick = {
+                    expandedCategories = if (isExpanded) expandedCategories - category else expandedCategories + category
+                },
+                title = { GsText("${category.displayName} (${domains.size})") },
+                trailing = { GsText(if (isExpanded) "收起" else "展开", color = GsTheme.colorScheme.primary) },
+            )
             if (isExpanded) {
                 Spacer(Modifier.height(spacing.sm))
                 domains.forEachIndexed { index, openDomain ->
@@ -1345,82 +1302,11 @@ private fun DaySwitcherRow(
     onSelectDay: (DayOfWeekKey) -> Unit,
 ) {
     val days = DayOfWeekKey.entries
-    val selectedIndex = remember(selectedDay) { days.indexOf(selectedDay).coerceAtLeast(0) }
-    val rowState = rememberLazyListState(
-        initialFirstVisibleItemIndex = (selectedIndex - 2).coerceAtLeast(0),
+    GsChipTabs(
+        labels = days.map { if (it == today) "${it.displayName} · 今" else it.displayName },
+        selectedIndex = days.indexOf(selectedDay),
+        onSelect = { onSelectDay(days[it]) },
     )
-    LaunchedEffect(selectedIndex) {
-        val visible = rowState.layoutInfo.visibleItemsInfo
-        val itemInfo = visible.firstOrNull { it.index == selectedIndex }
-        val viewportEnd = rowState.layoutInfo.viewportEndOffset
-        val fullyVisible = itemInfo != null &&
-            itemInfo.offset >= 0 &&
-            (itemInfo.offset + itemInfo.size) <= viewportEnd
-        if (!fullyVisible) {
-            rowState.animateScrollToItem((selectedIndex - 1).coerceAtLeast(0))
-        }
-    }
-    LazyRow(
-        state = rowState,
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        itemsIndexed(days, key = { _, d -> d.name }) { _, day ->
-            val selected = day == selectedDay
-            val isToday = day == today
-            Column(
-                modifier = Modifier
-                    .widthIn(min = 56.dp)
-                    .height(48.dp)
-                    .gsSpringPress(enabled = true, inScrollable = true)
-                    .gsClip(GsTheme.shapes.chip)
-                    .gsBackground(
-                        color = if (selected) {
-                            GsTheme.colorScheme.primary
-                        } else {
-                            GsTheme.colorScheme.surfaceContainerHigh
-                        },
-                        cornerRadius = GsTheme.shapes.chip,
-                    )
-                    .gsSpotlight(
-                        enabled = true,
-                        inScrollable = true,
-                        preset = if (selected) SpotlightPreset.OpaqueSmall1 else SpotlightPreset.OpaqueSmall2,
-                    )
-                    .clickable { onSelectDay(day) }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                GsText(
-                    text = day.displayName,
-                    style = GsTheme.textStyles.body2.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    ),
-                    color = if (selected) {
-                        GsTheme.colorScheme.onPrimary
-                    } else {
-                        GsTheme.colorScheme.onSurface
-                    },
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                !isToday -> GsTheme.colorScheme.surface.copy(alpha = 0f)
-                                selected -> GsTheme.colorScheme.onPrimary
-                                else -> GsTheme.colorScheme.primary
-                            },
-                        ),
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -1428,32 +1314,20 @@ private fun MatchedMaterialRow(
     material: TodayMatchedMaterial,
     onClick: () -> Unit,
 ) {
-    val spacing = GsTheme.spacing
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .gsSpringPress(enabled = true, inScrollable = true)
-            .gsClip(GsTheme.shapes.cardInner)
-            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MaterialSwatch(
-            icon = material.icon,
-            rarity = material.rarity,
-            name = material.name,
-            size = 44.dp,
-        )
-        Spacer(Modifier.width(spacing.md))
-        Column(modifier = Modifier.weight(1f)) {
-            GsText(
-                text = material.name,
-                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
-                color = GsTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+    Item(
+        contentPadding = PaddingValues(vertical = 6.dp),
+        onClick = onClick,
+        iconSize = 44.dp,
+        icon = {
+            MaterialSwatch(
+                icon = material.icon,
+                rarity = material.rarity,
+                name = material.name,
+                size = 44.dp,
             )
+        },
+        title = { GsText(material.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        summary = {
             if (material.targets.isNotEmpty()) {
                 GsText(
                     text = "用于 " + material.targets.joinToString("、") { it.targetName },
@@ -1474,15 +1348,15 @@ private fun MatchedMaterialRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        Spacer(Modifier.width(spacing.sm))
-        GsText(
-            text = "× ${formatMaterialCount(material.totalCount)}",
-            style = GsTheme.typography.numberBody,
-            color = GsTheme.colorScheme.onSurface,
-            maxLines = 1,
-        )
-    }
+        },
+        trailing = {
+            GsText(
+                text = "× ${formatMaterialCount(material.totalCount)}",
+                style = GsTheme.typography.numberBody,
+                maxLines = 1,
+            )
+        },
+    )
 }
 
 @Composable

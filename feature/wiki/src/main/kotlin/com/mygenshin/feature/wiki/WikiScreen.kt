@@ -3,7 +3,6 @@ package com.mygenshin.feature.wiki
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,18 +13,16 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,28 +39,26 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.effect.SpotlightPreset
+import com.itos.coui.floatingtoolbar.CouiFloatingToolbarItem
+import com.itos.coui.floatingtoolbar.FloatingToolbar
 import com.itos.coui.icon.Icon as CouiIcon
+import com.itos.coui.scroll.couiVerticalScroll
 import com.itos.coui.search.SearchBar as CouiSearchBar
 import com.itos.coui.search.rememberCouiSearchBarState
 import com.mygenshin.core.designsystem.effect.GsBackdrop
-import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.effect.gsSpotlight
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.gsClip
-import com.mygenshin.core.designsystem.theme.gsBackground
-import com.mygenshin.core.designsystem.theme.gsBorder
-import com.mygenshin.core.ui.GsTextButton
-import com.mygenshin.core.ui.GsInfiniteProgressIndicator
-import com.mygenshin.core.ui.GsIconButton
-import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
-import com.mygenshin.core.model.DayOfWeekKey
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsBorder
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.DailyDomain
+import com.mygenshin.core.model.DayOfWeekKey
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.GenshinTextFormatter
 import com.mygenshin.core.model.Rarity
@@ -78,14 +73,19 @@ import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
+import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsChipStrip
 import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsIconButton
+import com.mygenshin.core.ui.GsInfiniteProgressIndicator
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSegmentedTabs
 import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsTextField
 
 @Composable
@@ -165,6 +165,7 @@ fun WikiScreen(
 
     BackHandler(enabled = searchExpanded) {
         searchExpanded = false
+        if (state.query.isNotEmpty()) onAction(WikiAction.UpdateQuery(""))
     }
 
     GsPage(
@@ -181,11 +182,11 @@ fun WikiScreen(
                 onClick = { onAction(WikiAction.OpenFilterSheet) },
             )
         },
-        searchBar = { backdrop, collapseFraction ->
+        searchState = searchBarState,
+        searchBar = { collapseFraction ->
             WikiSearchBar(
                 query = state.query,
                 searchBarState = searchBarState,
-                backdrop = backdrop,
                 collapseFraction = collapseFraction,
                 onQueryChange = { onAction(WikiAction.UpdateQuery(it)) },
                 onExpandedChange = { expanded ->
@@ -198,15 +199,14 @@ fun WikiScreen(
         },
         contentPadding = contentPadding,
         floatingOverlay = { backdrop ->
-            if (state.compareMode) {
-                FloatingCompareBar(
-                    count = selectedCount,
-                    backdrop = backdrop,
-                    contentPadding = contentPadding,
-                    onAction = onAction,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-            }
+            FloatingCompareBar(
+                visible = state.compareMode,
+                count = selectedCount,
+                backdrop = backdrop,
+                contentPadding = contentPadding,
+                onAction = onAction,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         },
     ) {
         val trimmedQuery = state.query.trim()
@@ -214,15 +214,7 @@ fun WikiScreen(
             (trimmedQuery.isEmpty() || trimmedQuery in WikiMechanicIndex.suggestedMechanicTags)
         if (showMechanicChips) {
             item(key = "mechanic_quick_chips") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                GsChipStrip(Modifier.padding(bottom = 10.dp)) {
                     WikiMechanicIndex.suggestedMechanicTags.forEach { tag ->
                         val isSelected = trimmedQuery == tag
                         WikiChip(
@@ -390,7 +382,7 @@ fun WikiScreen(
         }
         if (state.compareMode) {
             item(key = "compare_bottom_spacer") {
-                Spacer(modifier = Modifier.height(76.dp))
+                Spacer(modifier = Modifier.height(120.dp))
             }
         }
     }
@@ -405,15 +397,14 @@ fun WikiScreen(
 private fun WikiSearchBar(
     query: String,
     searchBarState: com.itos.coui.search.CouiSearchBarState,
-    backdrop: GsBackdrop,
     collapseFraction: Float,
     onQueryChange: (String) -> Unit,
     onExpandedChange: (Boolean) -> Unit,
 ) {
-    val couiBackdrop = backdrop.coui
-    val canUseNativeSearchBar = couiBackdrop != null || Build.VERSION.SDK_INT < 34
-    if (canUseNativeSearchBar) {
-        val effectiveBackdrop = couiBackdrop ?: rememberCouiBackdrop()
+    // SearchBar constructs its pair internally and exposes no renderer parameter in 17.0.2.
+    val useSearch = Build.VERSION.SDK_INT < 34 || (GsTheme.effects.blurEnabled &&
+        remember { runCatching { CouiFloatingRenderer.pair() }.isSuccess })
+    if (useSearch) {
         CouiSearchBar(
             state = searchBarState,
             query = query,
@@ -423,7 +414,6 @@ private fun WikiSearchBar(
             cancelText = "取消",
             clearDescription = "清空搜索",
             dark = GsTheme.isDark,
-            backdrop = effectiveBackdrop,
             shadowProgress = maxOf(0.85f, collapseFraction),
         )
     } else {
@@ -473,60 +463,54 @@ private fun WikiSearchBar(
 
 @Composable
 private fun FloatingCompareBar(
+    visible: Boolean,
     count: Int,
     backdrop: GsBackdrop,
     contentPadding: PaddingValues,
     onAction: (WikiAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = GsTheme.colorScheme
-    val barCorner = 22.dp
-    val barShape = RoundedCornerShape(barCorner)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = contentPadding.calculateBottomPadding() + 8.dp)
-            .gsFrostedSurface(backdrop, shape = barShape, cornerRadius = barCorner, withGlassRim = true)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    val source = backdrop.coui
+    val space = (contentPadding.calculateBottomPadding() - 24.dp).coerceAtLeast(0.dp)
+    val status = when {
+        count < 2 -> "再选 ${2 - count} 个同类条目即可对比"
+        count >= MAX_COMPARE_SELECTION -> "已选 $count 项，已达上限"
+        else -> "已选 $count / $MAX_COMPARE_SELECTION"
+    }
+    Column(
+        modifier = modifier.padding(bottom = space).consumeWindowInsets(contentPadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        if (visible) {
             GsText(
-                text = "已选 $count / $MAX_COMPARE_SELECTION",
-                style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.SemiBold).copy(
-                    fontFeatureSettings = "tnum",
-                ),
-                color = colorScheme.onSurface,
-                maxLines = 1,
-            )
-            GsText(
-                text = when {
-                    count >= MAX_COMPARE_SELECTION -> "已达上限，请开始对比或取消已选项"
-                    count < 2 -> "再选 ${2 - count} 个同类条目即可对比"
-                    else -> "点击同类条目加入对比"
-                },
-                style = GsTheme.textStyles.footnote2,
-                color = colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                text = status,
+                style = GsTheme.textStyles.footnote1,
+                modifier = Modifier.gsBackground(GsTheme.colorScheme.surfaceContainer, GsTheme.shapes.tag)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
-        GsTextButton(
-            text = "取消",
-            onClick = { onAction(WikiAction.ExitCompareMode) },
-            minHeight = 40.dp,
-            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        )
-        GsTextButton(
-            text = "对比",
-            onClick = { onAction(WikiAction.OpenCompareSheet) },
-            enabled = count >= 2,
-            minHeight = 40.dp,
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            primary = true,
-        )
+        if (Build.VERSION.SDK_INT >= 34 && source != null && GsTheme.effects.blurEnabled) {
+            val renderer = remember { runCatching { CouiFloatingRenderer.standalone() }.getOrNull() }
+            if (renderer != null) {
+                FloatingToolbar(
+                    items = listOf(
+                        CouiFloatingToolbarItem(WikiAction.ExitCompareMode, "取消", GsIcons.Close),
+                        CouiFloatingToolbarItem(WikiAction.OpenCompareSheet, "对比", GsIcons.Check, enabled = count >= 2),
+                    ),
+                    visible = visible,
+                    onItemClick = onAction,
+                    renderer = renderer,
+                    backdrop = source,
+                )
+                return@Column
+            }
+        }
+        if (visible) {
+            Row(Modifier.padding(vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GsTextButton("取消", { onAction(WikiAction.ExitCompareMode) })
+                GsTextButton("对比", { onAction(WikiAction.OpenCompareSheet) }, enabled = count >= 2, primary = true)
+            }
+        }
     }
 }
 
@@ -536,15 +520,7 @@ private fun QuickFilterRow(
     onAction: (WikiAction) -> Unit,
 ) {
     val filter = state.filter
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    GsChipStrip(Modifier.padding(vertical = 8.dp)) {
         when (state.selectedTab) {
             WikiTab.CHARACTER -> {
                 ElementType.entries.forEach { element ->
@@ -976,6 +952,7 @@ private fun WikiFilterSheet(
     onAction: (WikiAction) -> Unit,
 ) {
     GsBottomSheet(
+        scrollableContent = false,
         show = state.showFilterSheet,
         title = "高级筛选与排序",
         onDismissRequest = { onAction(WikiAction.DismissFilterSheet) },
@@ -991,8 +968,7 @@ private fun WikiFilterSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 480.dp)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding(),
+                .couiVerticalScroll(rememberScrollState()),
         ) {
             if (state.selectedTab == WikiTab.CHARACTER) {
                 CardSubtitle("元素")
@@ -1130,6 +1106,7 @@ private fun WikiCompareSheet(
     onAction: (WikiAction) -> Unit,
 ) {
     GsBottomSheet(
+        scrollableContent = false,
         show = state.showCompareSheet,
         title = "横向对比",
         onDismissRequest = { onAction(WikiAction.DismissCompareSheet) },
@@ -1138,8 +1115,7 @@ private fun WikiCompareSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 480.dp)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding(),
+                .couiVerticalScroll(rememberScrollState()),
         ) {
             val characters = state.selectedCharacterIds.mapNotNull { id ->
                 state.characters.firstOrNull { it.id == id }
@@ -1291,6 +1267,7 @@ private fun ArtifactDetailSheet(
 ) {
     val artifact = state.selectedArtifact
     GsBottomSheet(
+        scrollableContent = false,
         show = artifact != null,
         title = artifact?.name ?: "圣遗物",
         onDismissRequest = { onAction(WikiAction.DismissArtifactSheet) },
@@ -1300,8 +1277,7 @@ private fun ArtifactDetailSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding(),
+                    .couiVerticalScroll(rememberScrollState()),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1459,6 +1435,7 @@ private fun MaterialDetailSheet(
 ) {
     val material = state.selectedMaterial
     GsBottomSheet(
+        scrollableContent = false,
         show = material != null,
         title = material?.name ?: "材料",
         onDismissRequest = { onAction(WikiAction.DismissMaterialSheet) },
@@ -1468,8 +1445,7 @@ private fun MaterialDetailSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding(),
+                    .couiVerticalScroll(rememberScrollState()),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

@@ -1,6 +1,5 @@
 package com.mygenshin.feature.wiki
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,10 +9,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -26,13 +23,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.layout.Scaffold
+import com.itos.coui.scroll.couiVerticalScroll
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.ui.GsText
-import com.mygenshin.core.ui.GsTextButton
-import com.mygenshin.core.ui.GsSwitch
-import com.mygenshin.core.ui.GsBottomSheet
-import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.model.BuildPlanCalculator
@@ -49,9 +43,14 @@ import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.model.WikiWeaponDetail
 import com.mygenshin.core.ui.GsActionIcon
+import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
+import com.mygenshin.core.ui.GsSegmentedTabs
+import com.mygenshin.core.ui.GsSwitch
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 
 @Composable
 fun WeaponDetailRoute(
@@ -297,21 +296,11 @@ private fun WeaponRefinementCard(
     GsCard {
         CardSubtitle("精炼特效")
         Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            (1..5).forEach { level ->
-                WikiChip(
-                    label = "R$level",
-                    selected = state.selectedRefinement == level,
-                    onClick = { onAction(WeaponDetailAction.SelectRefinement(level)) },
-                )
-            }
-        }
+        GsSegmentedTabs(
+            tabs = (1..5).map { "R$it" },
+            selectedIndex = state.selectedRefinement - 1,
+            onSelect = { onAction(WeaponDetailAction.SelectRefinement(it + 1)) },
+        )
         Spacer(modifier = Modifier.height(10.dp))
         GsText(
             text = detail.affixName.ifBlank { "武器特效" },
@@ -422,6 +411,7 @@ private fun WeaponPlanSheet(
 ) {
     val detail = state.detail
     GsBottomSheet(
+        scrollableContent = false,
         show = state.showPlanSheet,
         title = "加入养成计划",
         onDismissRequest = { onAction(WeaponDetailAction.DismissPlanSheet) },
@@ -445,7 +435,7 @@ private fun WeaponPlanSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .couiVerticalScroll(rememberScrollState()),
             ) {
                 CardSubtitle("武器等级")
                 Spacer(modifier = Modifier.height(6.dp))
@@ -501,7 +491,6 @@ private fun WeaponPlanSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
                         .padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,

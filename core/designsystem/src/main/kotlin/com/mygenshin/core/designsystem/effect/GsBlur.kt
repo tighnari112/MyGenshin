@@ -8,7 +8,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
@@ -119,16 +118,4 @@ fun Modifier.gsFrostedSurface(
     return this.background(tintColor.copy(alpha = alpha), shape)
         .then(fallbackBorder)
         .clip(shape)
-}
-
-@Composable
-fun Modifier.gsProgressiveTopBarBlur(backdrop: GsBackdrop): Modifier {
-    val surfaceColor = GsTheme.colorScheme.background
-    return background(
-        Brush.verticalGradient(
-            0f to surfaceColor.copy(alpha = 0.96f),
-            0.78f to surfaceColor.copy(alpha = 0.82f),
-            1f to surfaceColor.copy(alpha = 0f),
-        ),
-    )
 }

@@ -1,41 +1,32 @@
 package com.mygenshin.feature.assistant
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.itos.coui.icon.Icon
-import com.mygenshin.core.designsystem.icon.GsIcons
+import com.itos.coui.scroll.couiVerticalScroll
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.gsBackground
-import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.AiContextChip
 import com.mygenshin.core.model.GenshinTextFormatter
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsBottomSheet
+import com.mygenshin.core.ui.GsCheckboxPreference
 import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsText
@@ -85,8 +76,7 @@ internal fun AssistantContextPickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 540.dp)
-                .navigationBarsPadding(),
+                .heightIn(max = 540.dp),
             verticalArrangement = Arrangement.spacedBy(spacing.sm),
         ) {
             GsText(
@@ -125,7 +115,7 @@ internal fun AssistantContextPickerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
+                    .couiVerticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (filteredCharacters.isEmpty()) {
@@ -142,75 +132,30 @@ internal fun AssistantContextPickerSheet(
                 } else {
                     filteredCharacters.forEach { ch ->
                         val isSelected = ch.id in selectedCharIds
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .gsClip(GsTheme.shapes.cardInner)
-                                .gsBackground(
-                                    color = if (isSelected) {
-                                        colorScheme.primaryContainer
-                                    } else {
-                                        colorScheme.surfaceContainerHigh
-                                    },
-                                    cornerRadius = GsTheme.shapes.cardInner,
-                                )
-                                .clickable {
-                                    if (isSelected) {
-                                        onAction(
-                                            AssistantAction.RemoveContextChip(
-                                                AiContextChip.Character(ch.id, ch.name),
-                                            ),
-                                        )
-                                    } else {
-                                        onAction(AssistantAction.AddCharacterContext(ch.id, ch.name))
-                                    }
+                        GsCheckboxPreference(
+                            title = ch.name,
+                            checked = isSelected,
+                            summary = "${ch.rarity.stars}★ · ${ch.weaponType.displayName}",
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    onAction(AssistantAction.AddCharacterContext(ch.id, ch.name))
+                                } else {
+                                    onAction(AssistantAction.RemoveContextChip(AiContextChip.Character(ch.id, ch.name)))
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            GsAvatar(
-                                name = ch.name,
-                                rarity = ch.rarity,
-                                element = ch.element,
-                                size = GsAvatarSize.Small,
-                                image = {
-                                    GsNetworkImage(
-                                        icon = ch.icon,
-                                        contentDescription = ch.name,
-                                        modifier = Modifier.matchParentSize(),
-                                    )
-                                },
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                GsText(
-                                    text = ch.name,
-                                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.Medium),
-                                    color = if (isSelected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                GsText(
-                                    text = "${ch.rarity.stars}★ · ${ch.weaponType.displayName}",
-                                    style = GsTheme.textStyles.footnote2,
-                                    color = if (isSelected) {
-                                        colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                    } else {
-                                        colorScheme.onSurfaceVariantSummary
+                            },
+                            iconSize = GsAvatarSize.Small.size,
+                            icon = {
+                                GsAvatar(
+                                    name = ch.name,
+                                    rarity = ch.rarity,
+                                    element = ch.element,
+                                    size = GsAvatarSize.Small,
+                                    image = {
+                                        GsNetworkImage(icon = ch.icon, contentDescription = null, modifier = Modifier.matchParentSize())
                                     },
-                                    maxLines = 1,
                                 )
-                            }
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = GsIcons.Check,
-                                    contentDescription = "已选中",
-                                    tint = colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
+                            },
+                        )
                     }
                 }
                 Spacer(Modifier.height(spacing.sm))

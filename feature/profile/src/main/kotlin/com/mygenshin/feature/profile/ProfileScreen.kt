@@ -11,10 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,19 +28,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.dialog.CouiDialogDefaults
+import com.itos.coui.dialog.LoadingDialog
 import com.itos.coui.layout.Divider as CouiDivider
+import com.itos.coui.layout.Group
+import com.itos.coui.menu.rememberCouiWindowBackdrop
 import com.mygenshin.core.designsystem.theme.GsFontDownloadState
 import com.mygenshin.core.designsystem.theme.GsFontManager
 import com.mygenshin.core.designsystem.theme.GsFontPreset
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.ui.GsText
-import com.mygenshin.core.ui.GsTextButton
-import com.mygenshin.core.ui.GsSlider
-import com.mygenshin.core.ui.GsLinearProgressIndicator
-import com.mygenshin.core.ui.GsArrowPreference
-import com.mygenshin.core.ui.GsSwitchPreference
-import com.mygenshin.core.ui.GsDropdownPreference
-import com.mygenshin.core.ui.GsDialog
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsClampFontWeight
@@ -54,10 +47,17 @@ import com.mygenshin.core.model.AppDiagnosticsRegistry
 import com.mygenshin.core.model.AutoSignInPrefs
 import com.mygenshin.core.model.GameReminderPrefs
 import com.mygenshin.core.model.MiyousheAccount
-import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsArrowPreference
+import com.mygenshin.core.ui.GsDialog
+import com.mygenshin.core.ui.GsDropdownPreference
+import com.mygenshin.core.ui.GsGroupEdge
+import com.mygenshin.core.ui.GsLinearProgressIndicator
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
-import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.GsSlider
+import com.mygenshin.core.ui.GsSwitchPreference
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.rememberGsCopyText
 import java.time.Instant
 import java.time.ZoneId
@@ -270,11 +270,8 @@ fun ProfileScreen(
         title = "我的",
         contentPadding = contentPadding,
     ) {
-        item(key = "account_header") {
-            GsSectionHeader(title = "账号与提醒")
-        }
         item(key = "account_card") {
-            GsCard(insideMargin = PaddingValues(0.dp)) {
+            Group(title = "账号与提醒") {
                 if (activeAccount == null) {
                     GsArrowPreference(
                         title = "米游社账号",
@@ -283,6 +280,7 @@ fun ProfileScreen(
                     )
                 } else {
                     GsArrowPreference(
+                        edge = GsGroupEdge.First,
                         title = "${activeAccount.activeRoleNickname} · Lv.${activeAccount.activeRoleLevel}",
                         summary = "UID ${activeAccount.activeGameUid} · ${activeAccount.activeServerName}",
                         onClick = onOpenAccountManage,
@@ -296,6 +294,7 @@ fun ProfileScreen(
                     )
                     CouiDivider()
                     GsSwitchPreference(
+                        edge = if (reminderPrefs.enabled) GsGroupEdge.None else GsGroupEdge.Last,
                         title = "树脂与日常本地提醒",
                         summary = reminderSummary(reminderPrefs, notificationDenied),
                         checked = reminderPrefs.enabled,
@@ -313,6 +312,7 @@ fun ProfileScreen(
                         val selectedIdx = ResinThresholdOptions.indexOf(reminderPrefs.clampedResinThreshold)
                             .let { if (it >= 0) it else 1 }
                         GsDropdownPreference(
+                            edge = GsGroupEdge.Last,
                             title = "树脂提醒阈值",
                             items = ResinThresholdLabels,
                             selectedIndex = selectedIdx,
@@ -325,12 +325,10 @@ fun ProfileScreen(
                 }
             }
         }
-        item(key = "data_header") {
-            GsSectionHeader(title = "离线数据")
-        }
         item(key = "data_card") {
-            GsCard(insideMargin = PaddingValues(0.dp)) {
+            Group(title = "离线数据") {
                 GsArrowPreference(
+                    edge = GsGroupEdge.First,
                     title = "离线图鉴数据",
                     summary = wikiSyncSummary(
                         lastWikiSyncMillis = lastWikiSyncMillis,
@@ -354,6 +352,7 @@ fun ProfileScreen(
                 )
                 CouiDivider()
                 GsArrowPreference(
+                    edge = GsGroupEdge.Last,
                     title = "从本地备份恢复",
                     summary = if (isRestoring) "正在处理恢复文件…" else restoreStatus
                         ?: "合并导入备份文件，不覆盖敏感凭证",
@@ -364,9 +363,6 @@ fun ProfileScreen(
                     },
                 )
             }
-        }
-        item(key = "appearance_header") {
-            GsSectionHeader(title = "外观")
         }
         item(key = "appearance_card") {
             val isPreview = LocalInspectionMode.current
@@ -386,8 +382,9 @@ fun ProfileScreen(
             } else {
                 "首次切换自动下载并离线缓存"
             }
-            GsCard(insideMargin = PaddingValues(0.dp)) {
+            Group(title = "外观") {
                 GsDropdownPreference(
+                    edge = GsGroupEdge.First,
                     items = ThemeModeOptions,
                     selectedIndex = state.themeConfig.mode.ordinal,
                     title = "主题模式",
@@ -485,7 +482,9 @@ fun ProfileScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                CouiDivider()
                 GsSwitchPreference(
+                    edge = GsGroupEdge.Last,
                     checked = state.themeConfig.reduceEffects,
                     onCheckedChange = { onAction(ProfileAction.SetReduceEffects(it)) },
                     title = "降低视觉特效",
@@ -493,21 +492,21 @@ fun ProfileScreen(
                 )
             }
         }
-        item(key = "dev_header") {
-            GsSectionHeader(title = "关于与开发者工具")
-        }
         item(key = "dev_card") {
-            GsCard(insideMargin = PaddingValues(0.dp)) {
+            Group(title = "关于与开发者工具", footer = "MyGenshin 0.1.0-alpha01") {
                 GsArrowPreference(
+                    edge = GsGroupEdge.First,
                     title = "关于 MyGenshin",
-                    summary = "版本 0.1.0-alpha01",
                     onClick = { showAboutDialog = true },
                 )
+                CouiDivider()
                 GsArrowPreference(
                     title = "设计系统预览",
                     onClick = { onAction(ProfileAction.OpenCatalog) },
                 )
+                CouiDivider()
                 GsArrowPreference(
+                    edge = GsGroupEdge.Last,
                     title = "运行诊断台",
                     summary = "AI 性能遥测 · 上下文预算 · 脱敏异常",
                     onClick = {
@@ -519,6 +518,15 @@ fun ProfileScreen(
         }
     }
 
+    val windowBackdrop = rememberCouiWindowBackdrop()
+    LoadingDialog(
+        visible = isExporting || isRestoring,
+        message = if (isExporting) "正在导出备份…" else "正在处理恢复文件…",
+        backdrop = windowBackdrop,
+        material = if (GsTheme.effects.blurEnabled && windowBackdrop != null && CouiDialogDefaults.isMaterialSupported()) {
+            CouiDialogDefaults.material(GsTheme.isDark)
+        } else null,
+    )
     GsDialog(
         show = showDiagnosticsDialog,
         title = "运行诊断台",
@@ -531,18 +539,11 @@ fun ProfileScreen(
         }
         var copiedReport by remember(diagnosticsRefreshTick) { mutableStateOf(false) }
         Column(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 280.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                GsText(
-                    text = reportText,
-                    style = GsTheme.textStyles.footnote1,
-                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
+            GsText(
+                text = reportText,
+                style = GsTheme.textStyles.footnote1,
+                color = GsTheme.colorScheme.onSurfaceVariantSummary,
+            )
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -12,7 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,23 +35,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.delay
-import com.mygenshin.core.designsystem.icon.GsIcons
-import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.gsClip
-import com.mygenshin.core.designsystem.theme.gsBackground
-import com.mygenshin.core.ui.GsText
-import com.mygenshin.core.ui.GsTextButton
 import com.itos.coui.layout.Scaffold
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
+import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.QrLoginSession
-import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsQrCodeImage
 import com.mygenshin.core.ui.GsSegmentedTabs
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsTextField
+import kotlinx.coroutines.delay
 
 @Composable
 fun AccountLoginRoute(
@@ -355,6 +354,8 @@ private fun QrLoginCard(
                                         color = GsTheme.colorScheme.surface.copy(alpha = 0.86f),
                                         cornerRadius = GsTheme.shapes.cardInner,
                                     )
+                                    .gsSpringPress()
+                                    .gsSpotlight()
                                     .clickable { onAction(AccountLoginAction.RefreshQr) },
                                 contentAlignment = Alignment.Center,
                             ) {

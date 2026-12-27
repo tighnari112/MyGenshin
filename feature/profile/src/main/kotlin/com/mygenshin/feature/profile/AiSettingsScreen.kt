@@ -1,7 +1,5 @@
 package com.mygenshin.feature.profile
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,8 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,34 +34,36 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.itos.coui.icon.Icon as CouiIcon
+import com.itos.coui.layout.Item
+import com.itos.coui.layout.Scaffold
+import com.itos.coui.radiobutton.RadioButton
+import com.itos.coui.scroll.couiVerticalScroll
+import com.itos.coui.textfield.UnderlinedTextField
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.gsClip
-import com.mygenshin.core.designsystem.theme.gsBackground
-import com.mygenshin.core.designsystem.theme.gsBorder
-import com.mygenshin.core.ui.GsText
-import com.mygenshin.core.ui.GsTextButton
-import com.mygenshin.core.ui.GsIconButton
-import com.mygenshin.core.ui.GsSlider
-import com.mygenshin.core.ui.GsInfiniteProgressIndicator
-import com.mygenshin.core.ui.GsSwitchPreference
-import com.mygenshin.core.ui.GsBottomSheet
-import com.mygenshin.core.ui.GsDialog
-import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.model.AiConfigRepository
 import com.mygenshin.core.model.AiDiscoveredModel
 import com.mygenshin.core.model.AiModelMetadataCatalog
 import com.mygenshin.core.model.AiProviderConfig
 import com.mygenshin.core.model.AiProviderPreset
 import com.mygenshin.core.ui.GsActionIcon
+import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsCard
-import com.mygenshin.core.ui.GsChip
+import com.mygenshin.core.ui.GsChipTabs
+import com.mygenshin.core.ui.GsDialog
 import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsIconButton
+import com.mygenshin.core.ui.GsInfiniteProgressIndicator
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.GsSlider
+import com.mygenshin.core.ui.GsSwitchPreference
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsTextField
 import com.mygenshin.core.ui.gsDigitsOnlyTransformation
 import com.mygenshin.core.ui.rememberGsCopyText
@@ -349,18 +346,10 @@ private fun CopyableErrorBanner(message: String) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
         ) {
-            GsText(
+            GsTextButton(
                 text = if (copied) "已复制" else "复制错误",
-                modifier = Modifier
-                    .gsClip(GsTheme.shapes.tag)
-                    .clickable {
-                        copyText(message)
-                        copied = true
-                    }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                style = GsTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
-                color = colorScheme.onErrorContainer,
-                maxLines = 1,
+                onClick = { copyText(message); copied = true },
+                transparent = true,
             )
         }
     }
@@ -400,6 +389,7 @@ private fun AiProviderEditorSheet(
         AiModelMetadataCatalog.isStrictOpenAiReasoningModel(form.model)
 
     GsBottomSheet(
+        scrollableContent = false,
         show = state.showEditorSheet,
         title = if (editing) "编辑 AI 服务商" else "新增 AI 服务商",
         onDismissRequest = { onAction(AiSettingsAction.DismissEditor) },
@@ -408,8 +398,7 @@ private fun AiProviderEditorSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 600.dp)
-                .verticalScroll(rememberScrollState())
-                .imePadding(),
+                .couiVerticalScroll(rememberScrollState()),
         ) {
             GsText(
                 text = "服务商预设",
@@ -417,39 +406,28 @@ private fun AiProviderEditorSheet(
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(spacing.sm))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AiProviderPreset.entries.forEach { preset ->
-                    GsChip(
-                        label = preset.displayName,
-                        selected = form.preset == preset,
-                        onClick = { onAction(AiSettingsAction.ApplyPreset(preset)) },
-                    )
-                }
-            }
+            GsChipTabs(
+                labels = AiProviderPreset.entries.map { it.displayName },
+                selectedIndex = form.preset.ordinal,
+                onSelect = { onAction(AiSettingsAction.ApplyPreset(AiProviderPreset.entries[it])) },
+            )
             Spacer(Modifier.height(spacing.lg))
 
-            GsTextField(
+            UnderlinedTextField(
                 value = form.name,
                 onValueChange = { onAction(AiSettingsAction.UpdateForm(form.copy(name = it))) },
                 modifier = Modifier.fillMaxWidth(),
-                label = "配置名称",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
+                placeholder = "配置名称",
+                contentPadding = PaddingValues(vertical = 14.dp),
             )
             Spacer(Modifier.height(spacing.md))
 
-            GsTextField(
+            UnderlinedTextField(
                 value = form.baseUrl,
                 onValueChange = { onAction(AiSettingsAction.UpdateForm(form.copy(baseUrl = it))) },
                 modifier = Modifier.fillMaxWidth(),
-                label = "Base URL（如 https://api.deepseek.com/v1）",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
+                placeholder = "Base URL（如 https://api.deepseek.com/v1）",
+                contentPadding = PaddingValues(vertical = 14.dp),
             )
             Spacer(Modifier.height(spacing.md))
 
@@ -591,8 +569,7 @@ private fun AiProviderEditorSheet(
             Spacer(Modifier.height(spacing.lg))
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -640,26 +617,12 @@ private fun DiscoveredModelsPanel(
             .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
             .padding(spacing.md),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .gsClip(GsTheme.shapes.tag)
-                .clickable(onClick = onToggleExpanded)
-                .padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GsText(
-                text = "已获取 ${models.size} 个可用模型",
-                modifier = Modifier.weight(1f),
-                style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
-                color = colorScheme.onSurface,
-            )
-            GsText(
-                text = if (expanded) "收起" else "展开选择",
-                style = GsTheme.textStyles.footnote2,
-                color = colorScheme.primary,
-            )
-        }
+        Item(
+            contentPadding = PaddingValues(0.dp),
+            onClick = onToggleExpanded,
+            title = { GsText("已获取 ${models.size} 个可用模型", style = GsTheme.textStyles.footnote1) },
+            trailing = { GsText(if (expanded) "收起" else "展开选择", color = colorScheme.primary) },
+        )
         if (expanded) {
             if (models.size > 6) {
                 Spacer(Modifier.height(spacing.sm))
@@ -679,7 +642,7 @@ private fun DiscoveredModelsPanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 220.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .couiVerticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (filtered.isEmpty()) {
@@ -692,80 +655,21 @@ private fun DiscoveredModelsPanel(
                 } else {
                     filtered.forEach { item ->
                         val isSelected = item.id.equals(selectedModelId.trim(), ignoreCase = true)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .gsClip(GsTheme.shapes.tag)
-                                .gsBackground(
-                                    color = if (isSelected) {
-                                        colorScheme.primaryContainer
-                                    } else {
-                                        colorScheme.surfaceContainer
-                                    },
-                                    cornerRadius = GsTheme.shapes.tag,
-                                )
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.gsBorder(
-                                            width = 1.dp,
-                                            color = colorScheme.primary,
-                                            cornerRadius = GsTheme.shapes.tag,
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .clickable { onSelectModel(item) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                        ) {
-                            GsText(
-                                text = item.id,
-                                style = GsTheme.emphasized(
-                                    GsTheme.textStyles.footnote1,
-                                    if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                ),
-                                color = if (isSelected) {
-                                    colorScheme.onPrimaryContainer
-                                } else {
-                                    colorScheme.onSurface
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val badges = buildList {
-                                item.contextLength?.let {
-                                    add("上下文 ${AiModelMetadataCatalog.formatTokenCount(it)}")
-                                }
-                                item.maxOutputTokens?.let {
-                                    add("输出 ${AiModelMetadataCatalog.formatTokenCount(it)}")
-                                }
-                                if (item.supportsReasoning) add("思考")
-                                if (item.supportsVision) add("视觉")
-                                if (item.supportsToolCalling == true) add("工具")
-                            }
-                            if (badges.isNotEmpty()) {
-                                Spacer(Modifier.height(3.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    badges.forEach { badge ->
-                                        GsText(
-                                            text = badge,
-                                            style = GsTheme.textStyles.footnote2.copy(
-                                                fontFeatureSettings = "tnum",
-                                            ),
-                                            color = if (isSelected) {
-                                                colorScheme.onPrimaryContainer
-                                            } else {
-                                                colorScheme.onSurfaceVariantSummary
-                                            },
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
+                        val badges = buildList {
+                            item.contextLength?.let { add("上下文 ${AiModelMetadataCatalog.formatTokenCount(it)}") }
+                            item.maxOutputTokens?.let { add("输出 ${AiModelMetadataCatalog.formatTokenCount(it)}") }
+                            if (item.supportsReasoning) add("思考")
+                            if (item.supportsVision) add("视觉")
+                            if (item.supportsToolCalling == true) add("工具")
                         }
+                        Item(
+                            onClick = { onSelectModel(item) },
+                            icon = { RadioButton(selected = isSelected) },
+                            title = { GsText(item.id, style = GsTheme.textStyles.footnote1) },
+                            summary = if (badges.isEmpty()) null else {
+                                { GsText(badges.joinToString(" · "), style = GsTheme.textStyles.footnote2) }
+                            },
+                        )
                     }
                 }
             }
@@ -829,15 +733,10 @@ private fun ModelParametersPanel(
                 )
             }
             Spacer(Modifier.weight(1f))
-            GsText(
+            GsTextButton(
                 text = "识别参数",
-                modifier = Modifier
-                    .gsClip(GsTheme.shapes.tag)
-                    .clickable(onClick = onAutoDetect)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                style = GsTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
-                color = colorScheme.primary,
-                maxLines = 1,
+                onClick = onAutoDetect,
+                transparent = true,
             )
         }
 

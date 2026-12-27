@@ -1,6 +1,5 @@
 package com.mygenshin.core.genui.renderer
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -479,14 +478,10 @@ private fun GenUiProvenanceHeader(
             }
         }
         if (issueCount > 0) {
-            GsText(
+            GsTextButton(
                 text = if (expanded) "收起校验" else "校验($issueCount)",
-                style = GsTheme.textStyles.footnote2,
-                color = colorScheme.primary,
-                modifier = Modifier
-                    .gsClip(GsTheme.shapes.chip)
-                    .clickable(onClick = onToggle)
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                onClick = onToggle,
+                transparent = true,
             )
         }
     }

@@ -2,14 +2,12 @@ package com.mygenshin.feature.profile
 
 import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,22 +32,14 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.layout.Divider
+import com.itos.coui.layout.Group
+import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.designsystem.effect.gsBackdropSource
 import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
-import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsResinState
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.gsClip
-import com.mygenshin.core.designsystem.theme.gsBackground
-import com.mygenshin.core.ui.GsText
-import com.mygenshin.core.ui.GsTextButton
-import com.mygenshin.core.ui.GsButton
-import com.mygenshin.core.ui.GsSwitchPreference
-import com.mygenshin.core.ui.GsDropdownPreference
-import com.mygenshin.core.ui.GsBottomSheet
-import com.mygenshin.core.ui.GsDialog
-import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsResinStateOf
@@ -60,17 +50,25 @@ import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.GenUiActionOutcome
 import com.mygenshin.core.model.GenUiClientAction
 import com.mygenshin.core.model.Rarity
-import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
+import com.mygenshin.core.ui.GsBottomSheet
+import com.mygenshin.core.ui.GsButton
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsChipTabs
+import com.mygenshin.core.ui.GsDialog
+import com.mygenshin.core.ui.GsDropdownPreference
 import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsGroupEdge
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsResinRing
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.GsSwitchPreference
 import com.mygenshin.core.ui.GsTeamCard
 import com.mygenshin.core.ui.GsTeamMember
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 
 private val ThemeModeOptions = listOf("跟随系统", "浅色", "深色")
 private val AccentOptions = listOf("无", "火", "水", "风", "雷", "草", "冰", "岩")
@@ -115,7 +113,6 @@ fun CatalogScreen(
             title = "设计系统",
             contentPadding = inner,
         ) {
-            item(key = "theme_header") { GsSectionHeader(title = "主题") }
             item(key = "theme") {
                 ThemeSectionCard(
                     themeConfig = themeConfig,
@@ -243,8 +240,9 @@ private fun ThemeSectionCard(
     themeConfig: GsThemeConfig,
     onAction: (CatalogAction) -> Unit,
 ) {
-    GsCard(insideMargin = PaddingValues(0.dp)) {
+    Group(title = "主题") {
         GsDropdownPreference(
+            edge = GsGroupEdge.First,
             items = ThemeModeOptions,
             selectedIndex = themeConfig.mode.ordinal,
             title = "主题模式",
@@ -252,6 +250,7 @@ private fun ThemeSectionCard(
                 onAction(CatalogAction.SetThemeMode(GsThemeMode.entries[index]))
             },
         )
+        Divider()
         GsSwitchPreference(
             checked = themeConfig.monet,
             onCheckedChange = { onAction(CatalogAction.SetMonet(it)) },
@@ -262,6 +261,7 @@ private fun ThemeSectionCard(
                 "跟随壁纸取色"
             },
         )
+        Divider()
         GsDropdownPreference(
             items = AccentOptions,
             selectedIndex = themeConfig.accentElement?.let { it.ordinal + 1 } ?: 0,
@@ -274,7 +274,9 @@ private fun ThemeSectionCard(
                 )
             },
         )
+        Divider()
         GsSwitchPreference(
+            edge = GsGroupEdge.Last,
             checked = themeConfig.reduceEffects,
             onCheckedChange = { onAction(CatalogAction.SetReduceEffects(it)) },
             title = "降低视觉特效",
@@ -649,35 +651,11 @@ private fun GenUiShowcaseSection() {
     val safeIndex = selectedIndex.coerceIn(0, presets.lastIndex)
     val selected = presets[safeIndex]
     val colorScheme = GsTheme.colorScheme
-    val shapes = GsTheme.shapes
     val spacing = GsTheme.spacing
 
     GsCard {
         Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                presets.forEachIndexed { index, preset ->
-                    val active = index == safeIndex
-                    GsText(
-                        text = preset.label,
-                        style = GsTheme.textStyles.footnote1,
-                        color = if (active) colorScheme.onPrimary else colorScheme.onSurface,
-                        modifier = Modifier
-                            .gsClip(shapes.chip)
-                            .gsBackground(
-                                if (active) colorScheme.primary else colorScheme.surfaceContainerHigh,
-                                shapes.chip,
-                            )
-                            .clickable { selectedIndex = index }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
-            }
+            GsChipTabs(presets.map { it.label }, safeIndex, { selectedIndex = it })
             GsText(
                 text = "${selected.tierLabel} · ${selected.label}",
                 style = GsTheme.textStyles.footnote1,

@@ -1,6 +1,5 @@
 package com.mygenshin.feature.profile
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -31,12 +29,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.gsClip
-import com.mygenshin.core.designsystem.theme.gsBackground
-import com.mygenshin.core.ui.GsText
-import com.mygenshin.core.ui.GsSwitchPreference
+import com.itos.coui.layout.Divider
+import com.itos.coui.layout.Group
 import com.itos.coui.layout.Scaffold
+import com.mygenshin.core.designsystem.theme.GsTheme
+import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.genui.canvas.GenUiCanvasView
 import com.mygenshin.core.model.GachaRepository
 import com.mygenshin.core.model.GenUiBudgetConfig
@@ -49,17 +46,20 @@ import com.mygenshin.core.model.WishPlanTarget
 import com.mygenshin.core.model.WishPlannerEngine
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsChip
+import com.mygenshin.core.ui.GsGroupEdge
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.GsSwitchPreference
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsTextField
 import com.mygenshin.core.ui.gsDigitsOnlyTransformation
+import java.util.Locale
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.util.Locale
-import kotlin.math.roundToInt
 
 @Composable
 fun WishPlannerRoute(
@@ -387,26 +387,36 @@ fun WishPlannerScreen(
                             )
                         }
                     }
-                    Spacer(Modifier.height(spacing.sm))
+                }
+            }
+            item(key = "income_options") {
+                Group {
                     GsSwitchPreference(
+                        edge = GsGroupEdge.First,
                         checked = hasWelkin,
                         onCheckedChange = { hasWelkin = it },
                         title = "空月祝福（小月卡）",
                         summary = "每日 +90 原石",
                     )
+                    Divider()
                     GsSwitchPreference(
                         checked = hasBattlePass,
                         onCheckedChange = { hasBattlePass = it },
                         title = "珍珠纪行（大月卡）",
                         summary = "每版本折算 680 原石 + 4 纠缠之缘",
                     )
+                    Divider()
                     GsSwitchPreference(
+                        edge = GsGroupEdge.Last,
                         checked = includeEvents,
                         onCheckedChange = { includeEvents = it },
                         title = "计入版本活动估算",
                         summary = "按每日约 40 原石保守折算",
                     )
-                    Spacer(Modifier.height(spacing.xs))
+                }
+            }
+            item(key = "income_challenges") {
+                GsCard(modifier = Modifier.padding(top = spacing.sm)) {
                     StepperRow(
                         label = "深境螺旋每期星数",
                         valueText = "$abyssStars ★",
@@ -903,24 +913,5 @@ private fun StepPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = GsTheme.colorScheme
-    Box(
-        modifier = modifier
-            .heightIn(min = 44.dp)
-            .widthIn(min = 44.dp)
-            .gsClip(GsTheme.shapes.tag)
-            .gsBackground(
-                color = if (enabled) colorScheme.surfaceContainerHigh else colorScheme.surfaceContainer,
-                cornerRadius = GsTheme.shapes.tag,
-            )
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        GsText(
-            text = text,
-            style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold),
-            color = if (enabled) colorScheme.onSurface else colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f),
-        )
-    }
+    GsTextButton(text, onClick, modifier, enabled = enabled, minWidth = 44.dp, insideMargin = PaddingValues(6.dp))
 }

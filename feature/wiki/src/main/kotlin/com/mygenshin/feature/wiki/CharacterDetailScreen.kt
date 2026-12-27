@@ -2,7 +2,6 @@ package com.mygenshin.feature.wiki
 
 import android.content.Intent
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,19 +13,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,20 +43,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.layout.Scaffold
+import com.itos.coui.scroll.couiVerticalScroll
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.gsClip
-import com.mygenshin.core.designsystem.theme.gsBackground
-import com.mygenshin.core.designsystem.theme.gsBorder
-import com.mygenshin.core.ui.GsText
-import com.mygenshin.core.ui.GsTextButton
-import com.mygenshin.core.ui.GsSwitch
-import com.mygenshin.core.ui.GsSwitchPreference
-import com.mygenshin.core.ui.GsInfiniteProgressIndicator
-import com.mygenshin.core.ui.GsBottomSheet
-import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.BuildPlanCalculator
 import com.mygenshin.core.model.BuildPlanRepository
@@ -94,12 +80,19 @@ import com.mygenshin.core.ui.CharacterCardExporter
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
+import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsChipTabs
 import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsInfiniteProgressIndicator
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsSegmentedTabs
+import com.mygenshin.core.ui.GsSwitch
+import com.mygenshin.core.ui.GsSwitchPreference
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import kotlinx.coroutines.launch
 
 private val CharacterDetailTabs = listOf("概览", "天赋", "命座", "材料")
@@ -273,6 +266,7 @@ fun CharacterDetailScreen(
             )
         }
         GsBottomSheet(
+            scrollableContent = false,
             show = activeLinkDefinition != null,
             title = activeLinkDefinition?.name ?: "术语说明",
             onDismissRequest = { activeLinkDefinition = null },
@@ -283,8 +277,7 @@ fun CharacterDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState())
-                        .navigationBarsPadding()
+                        .couiVerticalScroll(rememberScrollState())
                         .padding(bottom = 16.dp),
                 ) {
                     GsText(
@@ -304,60 +297,7 @@ private fun CharacterDetailTabBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
 ) {
-    val colorScheme = GsTheme.colorScheme
-    val shapes = GsTheme.shapes
-    val rowState = rememberLazyListState()
-    LaunchedEffect(selectedIndex) {
-        if (selectedIndex in tabs.indices) {
-            rowState.animateScrollToItem(selectedIndex)
-        }
-    }
-    LazyRow(
-        state = rowState,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = GsTheme.spacing.cardGap),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        itemsIndexed(tabs) { index, label ->
-            val selected = index == selectedIndex
-            Box(
-                modifier = Modifier
-                    .height(38.dp)
-                    .gsClip(shapes.chip)
-                    .gsBackground(
-                        color = if (selected) colorScheme.primary else colorScheme.surfaceContainerHigh,
-                        cornerRadius = shapes.chip,
-                    )
-                    .then(
-                        if (selected) {
-                            Modifier
-                        } else {
-                            Modifier.gsBorder(
-                                width = 1.dp,
-                                color = colorScheme.outline.copy(alpha = 0.55f),
-                                cornerRadius = shapes.chip,
-                            )
-                        },
-                    )
-                    .clickable { onSelect(index) }
-                    .padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                GsText(
-                    text = label,
-                    style = GsTheme.textStyles.body2.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    ),
-                    color = if (selected) colorScheme.onPrimary else colorScheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
-    }
+    GsChipTabs(tabs, selectedIndex, onSelect, Modifier.padding(bottom = GsTheme.spacing.cardGap))
 }
 
 @Composable
@@ -463,14 +403,10 @@ private fun CharacterHeaderCard(detail: WikiCharacterDetail) {
             }
             if (infoLines.isNotEmpty() || cleanedBio.length > 48) {
                 Spacer(modifier = Modifier.height(6.dp))
-                GsText(
+                GsTextButton(
                     text = if (bioExpanded) "收起资料" else "展开档案与配音",
-                    modifier = Modifier
-                        .gsClip(GsTheme.shapes.tag)
-                        .clickable { bioExpanded = !bioExpanded }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    style = GsTheme.textStyles.footnote2,
-                    color = colorScheme.primary,
+                    onClick = { bioExpanded = !bioExpanded },
+                    transparent = true,
                 )
             }
         }
@@ -1395,6 +1331,7 @@ private fun CharacterPlanSheet(
 ) {
     val detail = state.detail
     GsBottomSheet(
+        scrollableContent = false,
         show = state.showPlanSheet,
         title = "加入养成计划",
         onDismissRequest = { onAction(CharacterDetailAction.DismissPlanSheet) },
@@ -1429,7 +1366,7 @@ private fun CharacterPlanSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .couiVerticalScroll(rememberScrollState()),
             ) {
                 CardSubtitle("角色等级")
                 Spacer(modifier = Modifier.height(6.dp))
@@ -1512,7 +1449,6 @@ private fun CharacterPlanSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
                         .padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1713,6 +1649,7 @@ private fun CharacterShareSheet(
         null
     }
     GsBottomSheet(
+        scrollableContent = false,
         show = show,
         title = "导出练度卡",
         onDismissRequest = onDismiss,
@@ -1722,7 +1659,7 @@ private fun CharacterShareSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
-                .verticalScroll(rememberScrollState()),
+                .couiVerticalScroll(rememberScrollState()),
         ) {
             GsSegmentedTabs(
                 tabs = ShareCardTemplate.entries.map { it.displayName },
@@ -1765,8 +1702,7 @@ private fun CharacterShareSheet(
             Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,8 +59,9 @@ fun GsCard(
             .background(cardColor, shape)
             .then(clickModifier)
             .padding(insideMargin),
-        content = content,
-    )
+    ) {
+        CompositionLocalProvider(LocalChipSurface provides cardColor) { content() }
+    }
 }
 
 @Composable

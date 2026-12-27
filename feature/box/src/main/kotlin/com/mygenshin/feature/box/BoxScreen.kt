@@ -1,7 +1,6 @@
 package com.mygenshin.feature.box
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,13 +12,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.icon.Icon
+import com.itos.coui.scroll.couiVerticalScroll
 import com.mygenshin.core.designsystem.effect.gsSpotlight
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
@@ -60,6 +58,7 @@ import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsChip
+import com.mygenshin.core.ui.GsChipStrip
 import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsGeetestVerifySheet
@@ -513,14 +512,7 @@ private fun BoxQuickFilterRow(
             .fillMaxWidth()
             .padding(bottom = 8.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        GsChipStrip {
             ElementType.entries.forEach { element ->
                 GsElementChip(
                     element = element,
@@ -530,14 +522,7 @@ private fun BoxQuickFilterRow(
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        GsChipStrip(spacing = 10.dp) {
             BoxSortMode.entries.forEach { mode ->
                 BoxChip(
                     label = mode.label,
@@ -655,7 +640,7 @@ private fun BoxFilterSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 480.dp)
-                .verticalScroll(rememberScrollState()),
+                .couiVerticalScroll(rememberScrollState()),
         ) {
             GsText(
                 text = "元素",
@@ -720,7 +705,6 @@ private fun BoxFilterSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,

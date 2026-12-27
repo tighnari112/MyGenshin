@@ -31,7 +31,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.itos.coui.dialog.CouiDialogDefaults
+import com.itos.coui.dialog.CouiSingleChoiceItem
+import com.itos.coui.dialog.SingleChoiceDialog
 import com.itos.coui.layout.Divider
+import com.itos.coui.layout.Item
+import com.itos.coui.menu.rememberCouiWindowBackdrop
+import com.mygenshin.core.designsystem.effect.gsSpotlight
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
@@ -48,13 +54,14 @@ import com.mygenshin.core.model.GenUiComponentNode
 import com.mygenshin.core.model.Rarity
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
+import com.mygenshin.core.ui.GsCheckboxPreference
 import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsLinearProgressIndicator
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsSegmentedTabs
 import com.mygenshin.core.ui.GsSlider
-import com.mygenshin.core.ui.GsSwitch
+import com.mygenshin.core.ui.GsSwitchPreference
 import com.mygenshin.core.ui.GsText
 import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsTextField
@@ -121,8 +128,8 @@ internal fun GenUiRenderNode(
         // ---------------- Interactive Controls ----------------
         "Button" -> RenderButton(node, scopePrefix, ctx, modifier)
         "Slider" -> RenderSlider(node, scopePrefix, ctx, modifier)
-        "Switch" -> RenderSwitch(node, scopePrefix, ctx, modifier)
-        "CheckBox" -> RenderCheckBox(node, scopePrefix, ctx, modifier)
+        "Switch" -> RenderToggle(node, scopePrefix, ctx, modifier, checkbox = false)
+        "CheckBox" -> RenderToggle(node, scopePrefix, ctx, modifier, checkbox = true)
         "TextField" -> RenderTextField(node, scopePrefix, ctx, modifier)
         "ChoicePicker" -> RenderChoicePicker(node, scopePrefix, ctx, modifier)
         "Stepper" -> RenderStepper(node, scopePrefix, ctx, modifier)
@@ -398,26 +405,12 @@ private fun RenderCollapsible(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .gsClip(GsTheme.shapes.chip)
-                .clickable { expanded = !expanded }
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GsText(
-                text = title,
-                style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.Medium),
-                color = colorScheme.onSurface,
-            )
-            GsText(
-                text = if (expanded) "收起" else "展开",
-                style = GsTheme.textStyles.footnote2,
-                color = colorScheme.primary,
-            )
-        }
+        Item(
+            contentPadding = PaddingValues(horizontal = 4.dp),
+            onClick = { expanded = !expanded },
+            title = { GsText(title, style = GsTheme.textStyles.body2) },
+            trailing = { GsText(if (expanded) "收起" else "展开", color = colorScheme.primary) },
+        )
         if (expanded) {
             children.forEach { (cid, childScope) ->
                 GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
@@ -956,11 +949,12 @@ private fun RenderSlider(
 }
 
 @Composable
-private fun RenderSwitch(
+private fun RenderToggle(
     node: GenUiComponentNode,
     scopePrefix: String,
     ctx: GenUiRenderContext,
     modifier: Modifier,
+    checkbox: Boolean,
 ) {
     val pathRaw = (node.props["valuePath"] as? JsonPrimitive)?.contentOrNull ?: return
     val resolvedPath = JsonPointer.resolvePath(pathRaw, scopePrefix)
@@ -968,37 +962,12 @@ private fun RenderSwitch(
     val summary = DynamicValueEvaluator.resolveString(node.props["summary"], ctx.surface.dataModel, scopePrefix)
     val checked = (JsonPointer.get(ctx.surface.dataModel, resolvedPath) as? JsonPrimitive)?.booleanOrNull ?: false
 
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            GsText(text = label, style = GsTheme.textStyles.body2, color = GsTheme.colorScheme.onSurface)
-            if (summary.isNotBlank()) {
-                GsText(
-                    text = summary,
-                    style = GsTheme.textStyles.footnote2,
-                    color = GsTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
-        GsSwitch(
-            checked = checked,
-            onCheckedChange = { ctx.onUserInput(resolvedPath, JsonPrimitive(it)) },
-        )
+    val update: (Boolean) -> Unit = { ctx.onUserInput(resolvedPath, JsonPrimitive(it)) }
+    if (checkbox) {
+        GsCheckboxPreference(label, checked, update, modifier, summary)
+    } else {
+        GsSwitchPreference(label, checked, update, modifier, summary)
     }
-}
-
-@Composable
-private fun RenderCheckBox(
-    node: GenUiComponentNode,
-    scopePrefix: String,
-    ctx: GenUiRenderContext,
-    modifier: Modifier,
-) {
-    // Uses COUI Switch-backed toggle row for consistent ColorOS tactile styling
-    RenderSwitch(node, scopePrefix, ctx, modifier)
 }
 
 @Composable
@@ -1056,6 +1025,34 @@ private fun RenderChoicePicker(
 
     val selected = (JsonPointer.get(ctx.surface.dataModel, resolvedPath) as? JsonPrimitive)?.contentOrNull.orEmpty()
     val colorScheme = GsTheme.colorScheme
+
+    if (options.size > 6) {
+        var open by remember(node.id) { mutableStateOf(false) }
+        val backdrop = rememberCouiWindowBackdrop()
+        val title = label.ifBlank { "选择选项" }
+        Item(
+            modifier = modifier,
+            onClick = { open = true },
+            title = { GsText(title) },
+            summary = { GsText(options.firstOrNull { it.first == selected }?.second ?: "请选择") },
+        )
+        SingleChoiceDialog(
+            visible = open,
+            title = title,
+            items = options.distinctBy { it.first }.map { CouiSingleChoiceItem(it.first, it.second) },
+            selectedValue = selected,
+            onItemSelected = {
+                open = false
+                ctx.onUserInput(resolvedPath, JsonPrimitive(it))
+            },
+            onDismissRequest = { open = false },
+            backdrop = backdrop,
+            material = if (GsTheme.effects.blurEnabled && backdrop != null && CouiDialogDefaults.isMaterialSupported()) {
+                CouiDialogDefaults.material(GsTheme.isDark)
+            } else null,
+        )
+        return
+    }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (label.isNotBlank()) {
@@ -1506,7 +1503,7 @@ private fun RenderGsTeamRoster(
                         .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
                         .let { base ->
                             if (matched != null) {
-                                base.clickable {
+                                base.gsSpringPress().gsSpotlight().clickable {
                                     ctx.onGestureAction(
                                         node.id,
                                         "nav.character",

@@ -1,89 +1,141 @@
 package com.mygenshin.core.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
+import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.itos.coui.effect.SpotlightPreset
-import com.itos.coui.effect.couiButtonFeedback
+import com.itos.coui.backdrop.couiBackdrop
+import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.itos.coui.chip.ChipTab
+import com.itos.coui.chip.ChipTabRow
+import com.itos.coui.chip.CouiChipTabItem
+import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.shape.CouiCapsuleShape
-import com.mygenshin.core.designsystem.effect.gsSpotlight
-import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 
-@Composable
-internal fun selectionColor(target: Color): Color =
-    if (GsTheme.effects.animationsEnabled) {
-        animateColorAsState(target, tween(160), label = "selection").value
-    } else {
-        target
-    }
+internal val LocalChipSurface = staticCompositionLocalOf { Color.Unspecified }
 
-/**
- * ColorOS 17 capsule chip (aligned with COUI-Kit `Chip` visual tokens: borderless soft neutral
- * capsule fill in unselected state, vibrant accent capsule fill when selected, with COUI tactile
- * button feedback).
- */
+@Composable
+private fun chipSurfaceColor() = LocalChipSurface.current.takeOrElse { GsTheme.colorScheme.background }
+
+/** ChipTab cancels a press during scroll. Button takes over drags, so wrap its fallback instead. */
+@Composable
+fun GsChipStrip(
+    modifier: Modifier = Modifier,
+    spacing: Dp = 8.dp,
+    content: @Composable () -> Unit,
+) {
+    if (Build.VERSION.SDK_INT >= 34 && GsTheme.effects.blurEnabled) {
+        Row(
+            modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { content() }
+    } else {
+        FlowRow(
+            modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) { content() }
+    }
+}
+
 @Composable
 fun GsChip(
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    selectedColor: Color = GsTheme.colorScheme.primary,
+    selectedContentColor: Color = GsTheme.colorScheme.onPrimary,
+    icon: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val colorScheme = GsTheme.colorScheme
-    val isDark = GsTheme.isDark
-    val source = remember { MutableInteractionSource() }
-    val unselectedBg = colorScheme.onSurface.copy(alpha = if (isDark) 0.12f else 0.06f)
-    Box(
-        modifier = modifier
-            .gsSpringPress(enabled = true, inScrollable = true)
-            .clip(CouiCapsuleShape)
-            .background(
-                color = selectionColor(if (selected) colorScheme.primary else unselectedBg),
-                shape = CouiCapsuleShape,
-            )
-            .gsSpotlight(
-                enabled = true,
-                inScrollable = true,
-                preset = if (selected) SpotlightPreset.OpaqueSmall1 else SpotlightPreset.OpaqueSmall2,
-            )
-            .couiButtonFeedback(isDark, source)
-            .selectable(
-                selected = selected,
-                interactionSource = source,
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick,
-            )
-            .heightIn(min = 38.dp)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
+    // The published 17.0.2 AAR includes ChipTab and ChipTabRow but no standalone Chip.
+    if (Build.VERSION.SDK_INT >= 34 && GsTheme.effects.blurEnabled) {
+        val renderer = remember { runCatching { CouiFloatingRenderer.standalone() }.getOrNull() }
+        if (renderer != null) {
+            val backdrop = rememberCouiBackdrop()
+            Box(modifier) {
+                Box(Modifier.matchParentSize().clip(CouiCapsuleShape).couiBackdrop(backdrop).background(chipSurfaceColor()))
+                ChipTab(
+                    selected = selected,
+                    label = label,
+                    onClick = onClick,
+                    backdrop = backdrop,
+                    renderer = renderer,
+                    icon = icon,
+                    selectedColor = selectedColor,
+                    selectedContentColor = selectedContentColor,
+                )
+            }
+            return
+        }
+    }
+    GsButton(
+        modifier = modifier.height(36.dp).semantics { this.selected = selected },
+        onClick = onClick,
+        primary = selected,
+        contentPadding = PaddingValues(horizontal = 12.dp),
     ) {
-        GsText(
-            text = label,
-            style = if (selected) {
-                GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.SemiBold)
-            } else {
-                GsTheme.textStyles.body2
-            },
-            color = selectionColor(if (selected) colorScheme.onPrimary else colorScheme.onSurface),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        icon?.invoke()
+        GsText(label, style = GsTheme.textStyles.body2, maxLines = 1)
+    }
+}
+
+@Composable
+fun GsChipTabs(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (labels.isEmpty()) return
+    if (Build.VERSION.SDK_INT >= 34 && GsTheme.effects.blurEnabled && selectedIndex in labels.indices) {
+        val renderers = remember(labels.size) {
+            runCatching { List(labels.size) { CouiFloatingRenderer.standalone() } }.getOrNull()
+        }
+        if (renderers != null) {
+            val backdrop = rememberCouiBackdrop()
+            Box(modifier.fillMaxWidth()) {
+                Box(Modifier.matchParentSize().couiBackdrop(backdrop).background(chipSurfaceColor()))
+                ChipTabRow(
+                    items = labels.mapIndexed { index, label -> CouiChipTabItem(index, label) },
+                    selectedKey = selectedIndex,
+                    onSelectedKeyChange = { onSelect(it as Int) },
+                    backdrop = backdrop,
+                    renderers = renderers,
+                    selectedColor = GsTheme.colorScheme.primary,
+                    selectedContentColor = GsTheme.colorScheme.onPrimary,
+                )
+            }
+            return
+        }
+    }
+    FlowRow(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        labels.forEachIndexed { index, label -> GsChip(label, index == selectedIndex) { onSelect(index) } }
     }
 }

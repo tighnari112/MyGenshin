@@ -1,7 +1,7 @@
 package com.mygenshin.feature.assistant
 
+import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -32,11 +34,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.backdrop.couiBackdrop
+import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.itos.coui.effect.CouiFloatingRenderer
+import com.itos.coui.floatingactionbutton.Fab
+import com.itos.coui.icon.Icon
 import com.itos.coui.scroll.rememberCouiOverscrollEffect
-import com.itos.coui.shape.CouiShape
-import com.mygenshin.core.designsystem.effect.gsBackdropSource
-import com.mygenshin.core.designsystem.effect.gsFrostedSurface
-import com.mygenshin.core.designsystem.effect.rememberGsBackdrop
+import com.itos.coui.topappbar.CouiTopAppBarDefaults
+import com.itos.coui.topappbar.TopAppBar
+import com.itos.coui.topappbar.TopAppBarButtonGroup
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.genui.action.GenUiActionDispatcher
@@ -56,11 +62,10 @@ import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.ui.GsActionIcon
-import com.mygenshin.core.ui.GsCollapsingTopBar
 import com.mygenshin.core.ui.GsPreviewSurface
-import com.mygenshin.core.ui.GsText
 import com.mygenshin.core.ui.GsTextButton
-import com.mygenshin.core.ui.gsTopBarCollapsedHeight
+import com.mygenshin.core.ui.GsToolbarBackdrop
+import com.mygenshin.core.ui.GsToolbarTitle
 import kotlinx.coroutines.launch
 
 @Composable
@@ -198,10 +203,10 @@ fun AssistantScreen(
         }
     }
 
-    val backdrop = rememberGsBackdrop()
+    val backdrop = rememberCouiBackdrop()
     val density = LocalDensity.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val topContentPadding = statusBarTop + gsTopBarCollapsedHeight()
+    val topContentPadding = statusBarTop + CouiTopAppBarDefaults.height
     var inputBarHeightPx by remember { mutableIntStateOf(0) }
     val bottomListPadding = if (inputBarHeightPx > 0) {
         with(density) { inputBarHeightPx.toDp() } + spacing.sm
@@ -218,7 +223,7 @@ fun AssistantScreen(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .gsBackdropSource(backdrop)
+                .couiBackdrop(backdrop)
                 .background(colorScheme.surface),
             overscrollEffect = rememberCouiOverscrollEffect(),
             contentPadding = PaddingValues(
@@ -339,52 +344,57 @@ fun AssistantScreen(
                 }
             }
         }
-        GsCollapsingTopBar(
-            title = "助手",
-            collapseFraction = 1f,
-            topBackdrop = backdrop,
-            alwaysCollapsed = true,
-            actions = {
-                GsActionIcon(
-                    symbol = GsIcons.TabBox,
-                    contentDescription = "我的工具箱",
-                    onClick = { onAction(AssistantAction.OpenPinnedToolsSheet) },
-                )
-                GsActionIcon(
-                    symbol = GsIcons.Messages,
-                    contentDescription = "历史会话与新建对话",
-                    onClick = { onAction(AssistantAction.OpenHistorySheet) },
-                )
-                GsActionIcon(
-                    symbol = GsIcons.Bookmark,
-                    contentDescription = "配队收藏",
-                    onClick = { onAction(AssistantAction.OpenSavedTeamsSheet) },
-                )
-            },
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
-        if (showScrollToBottom) {
-            val pillShape = CouiShape(18.dp)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = spacing.pageHorizontal, bottom = bottomListPadding + 4.dp)
-                    .gsFrostedSurface(backdrop, shape = pillShape, cornerRadius = 18.dp, withGlassRim = true)
-                    .clickable {
-                        coroutineScope.launch {
-                            val last = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-                            listState.animateScrollToItem(last)
-                        }
+        GsToolbarBackdrop(backdrop) {
+            TopAppBar(
+                title = { GsToolbarTitle("助手") },
+                actions = {
+                    TopAppBarButtonGroup {
+                        GsActionIcon(
+                            symbol = GsIcons.TabBox,
+                            contentDescription = "我的工具箱",
+                            onClick = { onAction(AssistantAction.OpenPinnedToolsSheet) },
+                        )
+                        GsActionIcon(
+                            symbol = GsIcons.Messages,
+                            contentDescription = "历史会话与新建对话",
+                            onClick = { onAction(AssistantAction.OpenHistorySheet) },
+                        )
+                        GsActionIcon(
+                            symbol = GsIcons.Bookmark,
+                            contentDescription = "配队收藏",
+                            onClick = { onAction(AssistantAction.OpenSavedTeamsSheet) },
+                        )
                     }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                GsText(
-                    text = "↓ 回到底部",
-                    style = GsTheme.textStyles.footnote1,
-                    color = colorScheme.primary,
-                    maxLines = 1,
-                )
+                },
+            )
+        }
+        if (showScrollToBottom) {
+            val position = Modifier.align(Alignment.BottomEnd)
+                .padding(end = spacing.pageHorizontal, bottom = bottomListPadding + 4.dp)
+            val scrollToBottom: () -> Unit = {
+                coroutineScope.launch {
+                    listState.animateScrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+                }
+            }
+            val renderer = if (Build.VERSION.SDK_INT >= 34 && GsTheme.effects.blurEnabled) {
+                remember { runCatching { CouiFloatingRenderer.standalone() }.getOrNull() }
+            } else null
+            if (Build.VERSION.SDK_INT >= 34 && renderer != null) {
+                Fab(
+                    modifier = position,
+                    backdrop = backdrop,
+                    renderer = renderer,
+                    foregroundComposition = true,
+                    onClick = scrollToBottom,
+                ) {
+                    Icon(
+                        modifier = Modifier.size(24.dp).rotate(90f),
+                        imageVector = GsIcons.Forward,
+                        contentDescription = "回到底部",
+                    )
+                }
+            } else {
+                GsTextButton("回到底部", scrollToBottom, position, primary = true)
             }
         }
         AssistantInputBar(

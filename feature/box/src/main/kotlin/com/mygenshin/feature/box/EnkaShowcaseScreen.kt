@@ -12,17 +12,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,7 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -44,6 +40,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.itos.coui.icon.Icon
+import com.itos.coui.layout.Item
+import com.itos.coui.scroll.couiVerticalScroll
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
@@ -68,7 +68,9 @@ import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsIconButton
 import com.mygenshin.core.ui.GsInfiniteProgressIndicator
 import com.mygenshin.core.ui.GsNetworkImage
 import com.mygenshin.core.ui.GsPage
@@ -301,40 +303,13 @@ private fun EnkaSavedProfileChip(
     onSelect: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val colorScheme = GsTheme.colorScheme
-    val shapes = GsTheme.shapes
-    Row(
-        modifier = Modifier
-            .height(36.dp)
-            .gsClip(shapes.chip)
-            .gsBackground(
-                color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
-                cornerRadius = shapes.chip,
-            )
-            .gsBorder(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) colorScheme.primary else colorScheme.outline.copy(alpha = 0.55f),
-                cornerRadius = shapes.chip,
-            )
-            .clickable(onClick = onSelect)
-            .padding(start = 12.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        GsText(
-            text = if (nickname.isNotBlank()) "$nickname · $uid" else uid,
-            style = GsTheme.textStyles.body2,
-            color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false,
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        GsChip(
+            label = if (nickname.isNotBlank()) "$nickname · $uid" else uid,
+            selected = selected,
+            onClick = onSelect,
         )
-        Spacer(Modifier.width(4.dp))
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onDelete),
-            contentAlignment = Alignment.Center,
-        ) {
+        GsIconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
             Icon(
                 imageVector = GsIcons.Close,
                 contentDescription = "删除历史 UID $uid",
@@ -476,6 +451,8 @@ private fun EnkaCharacterSelector(
                                 Modifier
                             },
                         )
+                        .gsSpringPress()
+                        .gsSpotlight()
                         .clickable { onSelect(character.avatarId) }
                         .padding(vertical = 8.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -893,50 +870,22 @@ private fun EnkaEffectiveRollsLeaderboardCard(
             indices.forEach { idx ->
                 val (ch, eval) = ranked[idx]
                 val selected = ch.avatarId == selectedAvatarId
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .gsClip(GsTheme.shapes.tag)
-                        .gsBackground(
-                            color = if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
-                            cornerRadius = GsTheme.shapes.tag,
+                Item(
+                    modifier = Modifier.gsClip(GsTheme.shapes.tag).gsBackground(
+                        if (selected) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
+                        GsTheme.shapes.tag,
+                    ),
+                    onClick = { onSelect(ch.avatarId) },
+                    title = { GsText("#${idx + 1}  ${ch.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    summary = { GsText(eval.archetype.displayName, style = GsTheme.textStyles.footnote2) },
+                    trailing = {
+                        GsText(
+                            text = String.format(java.util.Locale.US, "%.1f · %s", eval.totalEffectiveRolls, eval.grade.code),
+                            style = GsTheme.typography.numberBody,
+                            color = if (selected) colorScheme.onPrimaryContainer else colorScheme.primary,
                         )
-                        .clickable { onSelect(ch.avatarId) }
-                        .heightIn(min = 44.dp)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    GsText(
-                        text = "#${idx + 1}",
-                        style = GsTheme.typography.numberCaption,
-                        color = when {
-                            selected -> colorScheme.onPrimaryContainer
-                            idx == 0 -> colorScheme.primary
-                            else -> colorScheme.onSurfaceVariantSummary
-                        },
-                    )
-                    GsText(
-                        text = ch.name,
-                        modifier = Modifier.weight(1f),
-                        style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.Medium),
-                        color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    GsText(
-                        text = eval.archetype.displayName,
-                        style = GsTheme.textStyles.footnote2,
-                        color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                    )
-                    GsText(
-                        text = String.format(java.util.Locale.US, "%.1f · %s", eval.totalEffectiveRolls, eval.grade.code),
-                        style = GsTheme.typography.numberBody,
-                        color = if (selected) colorScheme.onPrimaryContainer else colorScheme.primary,
-                        maxLines = 1,
-                    )
-                }
+                    },
+                )
             }
         }
     }
@@ -1094,8 +1043,7 @@ private fun EnkaExportSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding(),
+                .couiVerticalScroll(rememberScrollState()),
         ) {
             GsSegmentedTabs(
                 tabs = ShareCardTemplate.entries.map { it.displayName },

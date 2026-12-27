@@ -1,7 +1,6 @@
 package com.mygenshin.core.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -10,24 +9,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.itos.coui.effect.SpotlightPreset
-import com.itos.coui.effect.couiButtonFeedback
-import com.mygenshin.core.designsystem.effect.gsSpotlight
-import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.designsystem.theme.gsBorder
@@ -44,42 +37,35 @@ fun GsElementChip(
 ) {
     val elementColors = GsTheme.colors.element(element)
     val shapes = GsTheme.shapes
-    val interaction = if (onClick != null) {
-        val source = remember { MutableInteractionSource() }
-        Modifier
-            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueSmall2)
-            .couiButtonFeedback(GsTheme.isDark, source)
-            .selectable(
+    val dot: @Composable () -> Unit = {
+        Box(Modifier.size(if (showLabel) 8.dp else 12.dp).clip(CircleShape).background(elementColors.primary))
+    }
+    if (onClick != null) {
+        if (showLabel) {
+            GsChip(
+                label = element.displayName,
                 selected = selected,
-                interactionSource = source,
-                indication = null,
-                role = Role.Tab,
+                modifier = modifier,
+                selectedColor = elementColors.container,
+                selectedContentColor = elementColors.onContainer,
+                icon = dot,
                 onClick = onClick,
             )
-    } else {
-        Modifier
+        } else {
+            GsIconButton(
+                modifier = modifier.semantics { contentDescription = element.displayName; this.selected = selected },
+                onClick = onClick,
+                content = dot,
+            )
+        }
+        return
     }
     if (!showLabel) {
-        Box(
-            modifier = modifier
-                .gsSpringPress(enabled = onClick != null, inScrollable = true)
-                .then(interaction)
-                .then(
-                    if (onClick != null) {
-                        Modifier.size(40.dp).semantics { contentDescription = element.displayName }
-                    } else {
-                        Modifier
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(Modifier.size(12.dp).clip(CircleShape).background(elementColors.primary))
-        }
+        Box(modifier, contentAlignment = Alignment.Center) { dot() }
         return
     }
     Row(
         modifier = modifier
-            .gsSpringPress(enabled = onClick != null, inScrollable = true)
             .gsClip(shapes.chip)
             .gsBackground(color = elementColors.container, cornerRadius = shapes.chip)
             .then(
@@ -93,17 +79,11 @@ fun GsElementChip(
                     Modifier
                 },
             )
-            .then(interaction)
             .heightIn(min = 40.dp)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(elementColors.primary),
-        )
+        dot()
         Spacer(Modifier.width(6.dp))
         GsText(
             text = element.displayName,

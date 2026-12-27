@@ -18,6 +18,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.ElementType
@@ -48,14 +50,14 @@ fun GsAvatar(
         GsAvatarSize.Large -> shapes.avatarLarge
     }
     Box(
-        modifier = modifier.size(size.size),
+        modifier = modifier.size(size.size).gsSpringPress(enabled = onClick != null),
     ) {
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .gsClip(cornerRadius = radius)
                 .background(colors.rarity(rarity).brush())
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+                .then(if (onClick != null) Modifier.gsSpotlight().clickable(onClick = onClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             if (image != null) {

@@ -2,8 +2,6 @@ package com.mygenshin.feature.profile
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,17 +12,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,18 +30,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.layout.Scaffold
+import com.itos.coui.scroll.couiVerticalScroll
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.gsClip
-import com.mygenshin.core.designsystem.theme.gsBackground
-import com.mygenshin.core.ui.GsText
-import com.mygenshin.core.ui.GsTextButton
-import com.mygenshin.core.ui.GsLinearProgressIndicator
-import com.mygenshin.core.ui.GsBottomSheet
-import com.mygenshin.core.ui.GsDialog
-import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
+import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.model.FiveStarPullSummary
 import com.mygenshin.core.model.GachaAccountSummary
 import com.mygenshin.core.model.GachaPoolStats
@@ -53,14 +44,18 @@ import com.mygenshin.core.model.GachaPoolType
 import com.mygenshin.core.model.GachaRecord
 import com.mygenshin.core.model.GachaRepository
 import com.mygenshin.core.ui.GsActionIcon
+import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsCard
-import com.mygenshin.core.ui.GsChip
+import com.mygenshin.core.ui.GsChipTabs
+import com.mygenshin.core.ui.GsDialog
 import com.mygenshin.core.ui.GsEmptyState
+import com.mygenshin.core.ui.GsLinearProgressIndicator
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsSectionHeader
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsTextField
-import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -246,21 +241,11 @@ fun GachaScreen(
                     GsSectionHeader(title = "账号 UID")
                 }
                 item(key = "uid_selector") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = spacing.pageHorizontal, vertical = spacing.xs),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        state.uids.forEach { uid ->
-                            GsChip(
-                                label = "UID $uid",
-                                selected = uid == state.selectedUid,
-                                onClick = { onAction(GachaAction.SelectUid(uid)) },
-                            )
-                        }
-                    }
+                    GsChipTabs(
+                        labels = state.uids.map { "UID $it" },
+                        selectedIndex = state.uids.indexOf(state.selectedUid),
+                        onSelect = { onAction(GachaAction.SelectUid(state.uids[it])) },
+                    )
                 }
             }
 
@@ -335,8 +320,7 @@ fun GachaScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
+                    .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 GsTextButton(
@@ -523,14 +507,10 @@ private fun PoolStatsCard(stats: GachaPoolStats) {
                     color = colorScheme.onSurfaceVariantSummary,
                 )
                 if (stats.fiveStarHistory.size > 8) {
-                    GsText(
+                    GsTextButton(
                         text = if (expandedHistory) "收起" else "展开全部",
-                        modifier = Modifier
-                            .gsClip(GsTheme.shapes.tag)
-                            .clickable { expandedHistory = !expandedHistory }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        style = GsTheme.textStyles.footnote2,
-                        color = colorScheme.primary,
+                        onClick = { expandedHistory = !expandedHistory },
+                        transparent = true,
                     )
                 }
             }
@@ -615,6 +595,7 @@ private fun ImportSheet(
     val spacing = GsTheme.spacing
     val colorScheme = GsTheme.colorScheme
     GsBottomSheet(
+        scrollableContent = false,
         show = state.showImportSheet,
         title = "导入抽卡记录",
         onDismissRequest = { onAction(GachaAction.DismissImportSheet) },
@@ -623,8 +604,7 @@ private fun ImportSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 520.dp)
-                .verticalScroll(rememberScrollState())
-                .imePadding(),
+                .couiVerticalScroll(rememberScrollState()),
         ) {
             GsText(
                 text = "支持两种方式：选择 UIGF v4/v3/v2 JSON 文件，或直接粘贴国服抽卡链接（含 authkey=）一键拉取 / 粘贴 UIGF JSON 文本。",
@@ -668,8 +648,7 @@ private fun ImportSheet(
             Spacer(Modifier.height(spacing.md))
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

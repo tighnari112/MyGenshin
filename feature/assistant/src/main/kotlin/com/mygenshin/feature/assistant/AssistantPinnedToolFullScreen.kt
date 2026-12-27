@@ -6,9 +6,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,12 +32,10 @@ import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsCard
-import com.mygenshin.core.ui.GsDialog
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsText
 import com.mygenshin.core.ui.GsTextButton
-import com.mygenshin.core.ui.GsTextField
 import com.mygenshin.core.ui.rememberGsCopyText
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -137,7 +136,7 @@ fun PinnedToolFullScreen(
     }
 
     var showRenameDialog by remember { mutableStateOf(false) }
-    var renameDraft by remember(tool?.id, showRenameDialog) { mutableStateOf(tool?.title.orEmpty()) }
+    val renameDraft = rememberTextFieldState()
     var showDeleteDialog by remember { mutableStateOf(false) }
     var copiedSnapshot by remember(tool?.id) { mutableStateOf(false) }
 
@@ -200,7 +199,7 @@ fun PinnedToolFullScreen(
                         GsTextButton(
                             text = "重命名",
                             onClick = {
-                                renameDraft = tool.title
+                                renameDraft.setTextAndPlaceCursorAtEnd(tool.title)
                                 showRenameDialog = true
                             },
                             minHeight = 40.dp,
@@ -225,45 +224,14 @@ fun PinnedToolFullScreen(
         }
     }
 
-    GsDialog(
-        show = showRenameDialog,
+    AssistantRenameDialog(
+        visible = showRenameDialog,
         title = "重命名工具",
-        onDismissRequest = { showRenameDialog = false },
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(spacing.md),
-        ) {
-            GsTextField(
-                value = renameDraft,
-                onValueChange = { renameDraft = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = "输入新工具名称",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                GsTextButton(
-                    text = "取消",
-                    onClick = { showRenameDialog = false },
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                )
-                GsTextButton(
-                    text = "保存",
-                    onClick = {
-                        onRename(renameDraft)
-                        showRenameDialog = false
-                    },
-                    enabled = renameDraft.isNotBlank(),
-                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                    primary = true,
-                )
-            }
-        }
-    }
+        placeholder = "输入新工具名称",
+        draft = renameDraft,
+        onDismiss = { showRenameDialog = false },
+        onSave = onRename,
+    )
 
     AssistantDeleteDialog(
         kind = "工具",

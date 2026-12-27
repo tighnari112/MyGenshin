@@ -31,12 +31,16 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.itos.coui.icon.Icon
+import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsSyntaxColors
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.designsystem.theme.gsBorder
 import com.mygenshin.core.designsystem.theme.gsClip
+import com.mygenshin.core.ui.GsChip
+import com.mygenshin.core.ui.GsIconButton
 import com.mygenshin.core.ui.GsText
 import com.mygenshin.core.ui.rememberGsCopyText
 import kotlinx.coroutines.delay
@@ -346,6 +350,8 @@ private fun JsonTreeNodeView(
                 modifier = Modifier
                     .padding(start = indent)
                     .gsClip(6.dp)
+                    .gsSpringPress()
+                    .gsSpotlight()
                     .clickable { expandedMap[path] = !isExpanded }
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -399,6 +405,8 @@ private fun JsonTreeNodeView(
                 modifier = Modifier
                     .padding(start = indent)
                     .gsClip(6.dp)
+                    .gsSpringPress()
+                    .gsSpotlight()
                     .clickable { expandedMap[path] = !isExpanded }
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -491,6 +499,8 @@ private fun JsonLeafRow(
         modifier = Modifier
             .padding(start = indent + 14.dp)
             .gsClip(6.dp)
+            .gsSpringPress()
+            .gsSpotlight()
             .clickable(onClick = onCopy)
             .padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -524,18 +534,7 @@ internal fun RichHeaderChip(
     label: String,
     onClick: () -> Unit,
 ) {
-    val colorScheme = GsTheme.colorScheme
-    GsText(
-        text = label,
-        modifier = Modifier
-            .gsClip(GsTheme.shapes.tag)
-            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.tag)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        style = GsTheme.textStyles.footnote2,
-        color = colorScheme.onSurfaceVariantSummary,
-        maxLines = 1,
-    )
+    GsChip(label = label, selected = false, onClick = onClick)
 }
 
 @Composable
@@ -544,13 +543,7 @@ internal fun RichBlockCopyButton(
     onClick: () -> Unit,
 ) {
     val colorScheme = GsTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .size(28.dp)
-            .gsClip(8.dp)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
+    GsIconButton(onClick = onClick, modifier = Modifier.size(32.dp)) {
         Icon(
             imageVector = if (copied) GsIcons.Check else GsIcons.Copy,
             contentDescription = if (copied) "已复制" else "复制",

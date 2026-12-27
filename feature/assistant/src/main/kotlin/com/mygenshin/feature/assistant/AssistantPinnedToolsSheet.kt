@@ -1,8 +1,6 @@
 package com.mygenshin.feature.assistant
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,11 +8,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,14 +18,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.itos.coui.icon.Icon
+import com.itos.coui.layout.Item
+import com.itos.coui.scroll.couiVerticalScroll
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.gsBackground
-import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.genui.action.GenUiActionDispatcher
 import com.mygenshin.core.genui.renderer.GenUiSurfaceHost
 import com.mygenshin.core.genui.validation.GenUiWikiIndex
@@ -81,8 +76,7 @@ internal fun AssistantPinnedToolsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 560.dp)
-                .padding(horizontal = spacing.lg, vertical = spacing.sm)
-                .navigationBarsPadding(),
+                .padding(horizontal = spacing.lg, vertical = spacing.sm),
             verticalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
             if (activeTool != null) {
@@ -147,7 +141,7 @@ internal fun AssistantPinnedToolsSheet(
                 }
 
                 Column(
-                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.weight(1f, fill = false).couiVerticalScroll(rememberScrollState()),
                 ) {
                     GenUiSurfaceHost(
                         surface = activeTool.surface,
@@ -173,7 +167,7 @@ internal fun AssistantPinnedToolsSheet(
                 )
             } else {
                 Column(
-                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.weight(1f, fill = false).couiVerticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(spacing.md),
                 ) {
                     state.pinnedTools.forEach { tool ->
@@ -206,65 +200,17 @@ private fun PinnedToolListRow(
     onDelete: () -> Unit,
 ) {
     val colorScheme = GsTheme.colorScheme
-    val spacing = GsTheme.spacing
     val dateLabel = remember(tool.updatedAtMillis) {
         SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(tool.updatedAtMillis))
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .gsClip(GsTheme.shapes.cardInner)
-            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier.weight(1f).clickable(onClick = onOpen).padding(spacing.md),
-            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .gsBackground(colorScheme.primaryContainer, 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = GsIcons.TabBox,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = colorScheme.onPrimaryContainer,
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                GsText(
-                    text = tool.title,
-                    style = GsTheme.emphasized(GsTheme.textStyles.main, FontWeight.SemiBold),
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GsText(
-                        text = tool.category,
-                        style = GsTheme.textStyles.footnote2,
-                        color = colorScheme.primary,
-                        maxLines = 1,
-                    )
-                    GsText(
-                        text = "· 更新于 $dateLabel",
-                        style = GsTheme.textStyles.footnote2,
-                        color = colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-        AssistantDeleteButton(onDelete)
-    }
+    Item(
+        onClick = onOpen,
+        icon = { Icon(imageVector = GsIcons.TabBox, contentDescription = null, tint = colorScheme.primary) },
+        title = { GsText(tool.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        summary = { GsText("${tool.category} · 更新于 $dateLabel", style = GsTheme.textStyles.footnote2) },
+        trailing = { AssistantDeleteButton(onDelete) },
+    )
 }
 
 internal fun inferDefaultToolTitle(surface: GenUiSurfaceRecord): String {

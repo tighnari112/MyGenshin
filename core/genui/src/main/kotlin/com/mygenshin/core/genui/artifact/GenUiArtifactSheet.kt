@@ -7,7 +7,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -178,8 +176,7 @@ fun GenUiArtifactSheet(
         if (current != null) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding(),
+                    .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
             ) {
                 // Security sandbox banner
@@ -215,18 +212,14 @@ fun GenUiArtifactSheet(
                 val warnings = validation?.warnings.orEmpty()
                 if (warnings.isNotEmpty()) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        GsText(
+                        GsTextButton(
                             text = if (warningsExpanded) {
                                 "收起安全提示 (${warnings.size})"
                             } else {
                                 "查看安全提示 (${warnings.size})"
                             },
-                            modifier = Modifier
-                                .gsClip(GsTheme.shapes.chip)
-                                .clickable { warningsExpanded = !warningsExpanded }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            style = GsTheme.textStyles.footnote2,
-                            color = colorScheme.primary,
+                            onClick = { warningsExpanded = !warningsExpanded },
+                            transparent = true,
                         )
                         if (warningsExpanded) {
                             Spacer(Modifier.height(4.dp))

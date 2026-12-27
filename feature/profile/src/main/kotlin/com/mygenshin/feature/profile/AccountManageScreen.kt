@@ -1,11 +1,7 @@
 package com.mygenshin.feature.profile
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,14 +19,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.layout.Divider
+import com.itos.coui.layout.Item
+import com.itos.coui.layout.Scaffold
+import com.itos.coui.radiobutton.RadioButton
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.designsystem.theme.gsBackground
-import com.mygenshin.core.ui.GsText
-import com.mygenshin.core.ui.GsTextButton
-import com.mygenshin.core.ui.GsDialog
-import com.itos.coui.layout.Scaffold
 import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.GenshinGameRole
 import com.mygenshin.core.model.MiyousheAccount
@@ -39,9 +34,12 @@ import com.mygenshin.core.ui.GsActionIcon
 import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsDialog
 import com.mygenshin.core.ui.GsEmptyState
 import com.mygenshin.core.ui.GsPage
 import com.mygenshin.core.ui.GsPreviewSurface
+import com.mygenshin.core.ui.GsText
+import com.mygenshin.core.ui.GsTextButton
 
 @Composable
 fun AccountManageRoute(
@@ -228,13 +226,7 @@ private fun AccountCard(
             )
         }
         if (isExpanded && account.roles.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = spacing.xs)
-                    .height(1.dp)
-                    .background(colorScheme.dividerLine),
-            )
+            Divider(modifier = Modifier.padding(vertical = spacing.xs), startIndent = 0.dp, endIndent = 0.dp)
             GsText(
                 text = "选择该账号下的游戏角色（天空岛 / 世界树）",
                 style = GsTheme.textStyles.footnote2,
@@ -260,48 +252,13 @@ private fun GameRoleRow(
     isActiveRole: Boolean,
     onClick: () -> Unit,
 ) {
-    val spacing = GsTheme.spacing
-    val colorScheme = GsTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .gsClip(GsTheme.shapes.cardInner)
-            .clickable(onClick = onClick)
-            .padding(vertical = spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            GsText(
-                text = role.nickname,
-                style = GsTheme.textStyles.body1,
-                color = colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            GsText(
-                text = "UID ${role.gameUid} · ${role.serverName}",
-                style = GsTheme.typography.numberCaption,
-                color = colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-            )
-        }
-        Spacer(Modifier.width(spacing.sm))
-        if (isActiveRole) {
-            GsText(
-                text = "当前角色",
-                style = GsTheme.textStyles.footnote1,
-                color = colorScheme.primary,
-                maxLines = 1,
-            )
-        } else {
-            GsText(
-                text = "Lv.${role.level}",
-                style = GsTheme.typography.numberCaption,
-                color = colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-            )
-        }
-    }
+    Item(
+        onClick = onClick,
+        icon = { RadioButton(selected = isActiveRole) },
+        title = { GsText(role.nickname, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        summary = { GsText("UID ${role.gameUid} · ${role.serverName}", style = GsTheme.typography.numberCaption) },
+        trailing = { GsText(if (isActiveRole) "当前角色" else "Lv.${role.level}", style = GsTheme.textStyles.footnote1) },
+    )
 }
 
 private val previewRoles = listOf(

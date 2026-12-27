@@ -1,18 +1,15 @@
 package com.mygenshin.feature.wiki
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,17 +19,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mygenshin.core.designsystem.theme.GsTheme
-import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.designsystem.theme.gsBackground
-import com.mygenshin.core.designsystem.theme.gsBorder
-import com.mygenshin.core.ui.GsText
-import com.mygenshin.core.ui.GsInfiniteProgressIndicator
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.mygenshin.core.model.ElementType
 import com.mygenshin.core.model.MaterialRequirement
 import com.mygenshin.core.model.Rarity
+import com.mygenshin.core.ui.GsButton
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsChip
+import com.mygenshin.core.ui.GsChipTabs
+import com.mygenshin.core.ui.GsInfiniteProgressIndicator
 import com.mygenshin.core.ui.GsNetworkImage
+import com.mygenshin.core.ui.GsText
 
 @Composable
 internal fun WikiChip(
@@ -159,21 +157,7 @@ internal fun LevelNodeRow(
     modifier: Modifier = Modifier,
     label: (Int) -> String = { "Lv.$it" },
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        levels.forEach { level ->
-            WikiChip(
-                label = label(level),
-                selected = level == selectedLevel,
-                onClick = { onSelectLevel(level) },
-            )
-        }
-    }
+    GsChipTabs(levels.map(label), levels.indexOf(selectedLevel), { onSelectLevel(levels[it]) }, modifier)
 }
 
 @Composable
@@ -182,26 +166,8 @@ internal fun StepButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = GsTheme.colorScheme
-    Box(
-        modifier = modifier
-            .size(36.dp)
-            .gsClip(GsTheme.shapes.chip)
-            .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.chip)
-            .gsBorder(
-                width = 1.dp,
-                color = colorScheme.outline.copy(alpha = 0.55f),
-                cornerRadius = GsTheme.shapes.chip,
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        GsText(
-            text = label,
-            style = GsTheme.textStyles.title4,
-            color = colorScheme.onSurface,
-            maxLines = 1,
-        )
+    GsButton(onClick = onClick, modifier = modifier.size(36.dp), contentPadding = PaddingValues(0.dp)) {
+        GsText(text = label, style = GsTheme.textStyles.title4, maxLines = 1)
     }
 }
 

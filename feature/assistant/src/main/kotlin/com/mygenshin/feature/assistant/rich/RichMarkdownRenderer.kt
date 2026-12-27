@@ -1,13 +1,13 @@
 package com.mygenshin.feature.assistant.rich
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -44,6 +44,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.itos.coui.layout.Divider
+import com.itos.coui.layout.Item
 import com.mygenshin.core.designsystem.theme.GsSyntaxColors
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
@@ -328,13 +330,7 @@ private fun RichBlockView(block: RichBlock, entities: WikiEntityLinks?) {
         }
 
         RichBlock.HorizontalRule -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .height(1.dp)
-                    .background(colorScheme.dividerLine),
-            )
+            Divider(modifier = Modifier.padding(vertical = 4.dp), startIndent = 0.dp, endIndent = 0.dp, color = colorScheme.dividerLine)
         }
     }
 }
@@ -439,12 +435,7 @@ private fun RichGfmTableCard(
                 },
             )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(0.5.dp)
-                .background(colorScheme.dividerLine),
-        )
+        Divider(startIndent = 0.dp, endIndent = 0.dp, color = colorScheme.dividerLine)
 
         // Adaptive table layout: stretches to fill width when narrow, cleanly fits 2-3 col tables
         // without right-edge clipping, and enables smooth horizontal scrolling only for wide tables.
@@ -508,21 +499,11 @@ private fun RichGfmTableCard(
                             )
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(colorScheme.dividerLine),
-                    )
+                    Divider(startIndent = 0.dp, endIndent = 0.dp, color = colorScheme.dividerLine)
                     // Body rows with subtle alternating zebra shading
                     table.rows.forEachIndexed { rowIdx, rowCells ->
                         if (rowIdx > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(0.5.dp)
-                                    .background(colorScheme.dividerLine.copy(alpha = 0.65f)),
-                            )
+                            Divider(startIndent = 0.dp, endIndent = 0.dp, color = colorScheme.dividerLine.copy(alpha = 0.65f))
                         }
                         val rowBg = if (rowIdx % 2 == 1) {
                             colorScheme.surfaceContainer.copy(alpha = 0.45f)
@@ -671,26 +652,12 @@ private fun RichDetailsDisclosure(block: RichBlock.DetailsBlock, entities: WikiE
             .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .gsClip(GsTheme.shapes.tag)
-                .clickable { expanded = !expanded }
-                .padding(vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GsText(
-                text = if (expanded) "▾ " else "▸ ",
-                style = GsTheme.textStyles.footnote1,
-                color = colorScheme.primary,
-            )
-            GsText(
-                text = block.summary,
-                modifier = Modifier.weight(1f),
-                style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
-                color = colorScheme.onSurface,
-            )
-        }
+        Item(
+            contentPadding = PaddingValues(0.dp),
+            onClick = { expanded = !expanded },
+            title = { GsText(block.summary, style = GsTheme.textStyles.footnote1) },
+            trailing = { GsText(if (expanded) "收起" else "展开", color = colorScheme.primary) },
+        )
         if (expanded && block.innerBlocks.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
