@@ -15,6 +15,7 @@ import com.mygenshin.core.model.OwnedArtifactSubStat
 import com.mygenshin.core.model.OwnedCharacter
 import com.mygenshin.core.model.OwnedSkillLevel
 import com.mygenshin.core.model.OwnedWeapon
+import com.mygenshin.core.model.PassportRequest
 import com.mygenshin.core.model.QrLoginPollResult
 import com.mygenshin.core.model.QrLoginSession
 import com.mygenshin.core.model.Rarity
@@ -26,6 +27,8 @@ import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.model.WorldExplorationSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -45,13 +48,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
-import kotlin.random.Random
 
 data class MiyousheDeviceProfile(
     val model: String = "Pixel 8",
@@ -67,6 +67,7 @@ data class MiyousheDeviceProfile(
 
 interface MiyousheDeviceIdentityStore {
     suspend fun getOrCreateDeviceId(): String
+    suspend fun getOrCreateDeviceSeed(): Pair<String, Long>
     suspend fun getCachedDeviceFp(): Pair<String, Long>
     suspend fun saveDeviceFp(fp: String, updatedAtMillis: Long)
     fun deviceProfile(): MiyousheDeviceProfile = MiyousheDeviceProfile()
@@ -74,10 +75,12 @@ interface MiyousheDeviceIdentityStore {
 
 class InMemoryDeviceIdentityStore : MiyousheDeviceIdentityStore {
     private var id: String = UUID.randomUUID().toString().lowercase()
+    private val seed = UUID.randomUUID().toString() to System.currentTimeMillis()
     private var fp: String = ""
     private var updatedAt: Long = 0L
 
     override suspend fun getOrCreateDeviceId(): String = id
+    override suspend fun getOrCreateDeviceSeed() = seed
     override suspend fun getCachedDeviceFp(): Pair<String, Long> = fp to updatedAt
     override suspend fun saveDeviceFp(fp: String, updatedAtMillis: Long) {
         this.fp = fp
@@ -86,10 +89,12 @@ class InMemoryDeviceIdentityStore : MiyousheDeviceIdentityStore {
 }
 
 class MiyousheApiClient(
-    private val httpClient: OkHttpClient = YattaApiClient.defaultOkHttpClient(),
+    httpClient: OkHttpClient = YattaApiClient.defaultOkHttpClient(),
     private val json: Json = YattaApiClient.defaultJson(),
     private val deviceIdentityStore: MiyousheDeviceIdentityStore = InMemoryDeviceIdentityStore(),
 ) {
+    private val httpClient = httpClient.newBuilder().followRedirects(false).build()
+
     private data class PendingChallengeRecord(
         val challenge: String,
         val challengePath: String,
@@ -119,6 +124,7 @@ class MiyousheApiClient(
                     fetchDeviceFp(
                         deviceId = deviceId,
                         seedFp = seedFp,
+                        seed = deviceIdentityStore.getOrCreateDeviceSeed(),
                         profile = deviceIdentityStore.deviceProfile(),
                     )
                 }.getOrDefault("")
@@ -140,6 +146,7 @@ class MiyousheApiClient(
         deviceId: String,
         profile: MiyousheDeviceProfile,
         nowMs: Long = System.currentTimeMillis(),
+        packageVersion: String = MiyousheDsSigner.APP_VERSION,
     ): JsonObject {
         // Deterministic realistic elapsed durations per device (never raw epoch ms!)
         val seedInt = (deviceId.hashCode() and 0x7FFFFFFF)
@@ -200,7 +207,7 @@ class MiyousheApiClient(
             put("magnetometer", "0.0x0.0x0.0")
             put("display", profile.display)
             put("appInstallTimeDiff", installDiffMs)
-            put("packageVersion", MiyousheDsSigner.APP_VERSION)
+            put("packageVersion", packageVersion)
             put("gyroscope", "0.0x0.0x0.0")
             put("batteryStatus", 80)
             put("hasKeyboard", 0)
@@ -211,31 +218,27 @@ class MiyousheApiClient(
     internal fun fetchDeviceFp(
         deviceId: String,
         seedFp: String,
+        seed: Pair<String, Long>,
         profile: MiyousheDeviceProfile,
     ): String {
-        val hexChars = "0123456789abcdef"
-        val hardwareDeviceId = buildString(16) {
-            repeat(16) { append(hexChars[Random.nextInt(hexChars.length)]) }
-        }
-        val seedId = UUID.randomUUID().toString().lowercase()
-        val nowMs = System.currentTimeMillis()
-        val extFields = buildDeviceFpExtFields(deviceId, profile, nowMs).toString()
+        val extFields = buildDeviceFpExtFields(deviceId, profile, packageVersion = PassportProtocol.SDK_VERSION)
 
         val payload = buildJsonObject {
-            put("device_id", hardwareDeviceId)
-            put("seed_id", seedId)
-            put("seed_time", nowMs.toString())
+            put("device_id", deviceId)
+            put("seed_id", seed.first)
+            put("seed_time", seed.second.toString())
             put("platform", "2")
             put("device_fp", seedFp)
             put("app_name", "bbs_cn")
-            put("ext_fields", extFields)
-            put("bbs_device_id", deviceId)
+            put("ext_fields", extFields.toString())
+            put("bbs_device_id", UUID.nameUUIDFromBytes(deviceId.toByteArray()).toString())
         }.toString()
 
         val req = Request.Builder()
             .url(URL_GET_FP)
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-            .header("User-Agent", buildHyperionUserAgent(profile))
+            .header("Accept", "application/json")
+            .header("User-Agent", PassportProtocol.USER_AGENT)
             .build()
         val data = executeAndUnwrap(req)
         return parseDeviceFpFromData(data)
@@ -501,21 +504,24 @@ class MiyousheApiClient(
         )
     }
 
-    // ======================== QR Login Flow (CN Miyoushe Web Passport) ========================
+    // ======================== CN passport app login ========================
 
-    private fun Request.Builder.addPassportWebQrHeaders(
-        deviceId: String,
-        deviceFp: String,
-    ): Request.Builder = this
-        .header("Accept", "application/json, text/plain, */*")
-        .header("x-rpc-app_id", MiyousheDsSigner.BBS_APP_ID)
-        .header("x-rpc-client_type", CLIENT_TYPE_WEB_PASSPORT)
-        .header("x-rpc-app_version", MiyousheDsSigner.APP_VERSION)
-        .header("x-rpc-device_id", deviceId)
-        .header("x-rpc-device_fp", deviceFp)
-        .header("Origin", ORIGIN_MIYOUSHE_WEB)
-        .header("Referer", REFERER_MIYOUSHE_WEB)
-        .header("User-Agent", WEB_BROWSER_USER_AGENT)
+    private fun loginHeaders(deviceId: String, fp: String, qr: Boolean = false): Request.Builder {
+        val profile = deviceIdentityStore.deviceProfile()
+        return PassportProtocol.headers(Request.Builder(), deviceId, qr)
+            .header("x-rpc-device_fp", fp)
+            .header("x-rpc-device_name", encodeDeviceName(profile))
+            .header("x-rpc-device_model", sanitizeHeaderValue(profile.model))
+    }
+
+    suspend fun submitPassport(input: PassportRequest): MiyousheCredentials? = withContext(Dispatchers.IO) {
+        val (id, fp) = ensureDeviceIdentity()
+        val request = PassportProtocol.request(input, loginHeaders(id, fp))
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("登录接口 HTTP ${response.code}")
+            PassportProtocol.parseResponse(input, response.body.string(), response.header("X-Rpc-Aigis"))
+        }
+    }
 
     private fun Request.Builder.addPassportAppHeaders(
         deviceId: String,
@@ -540,10 +546,9 @@ class MiyousheApiClient(
     suspend fun fetchQrCode(): QrLoginSession =
         withContext(Dispatchers.IO) {
             val (deviceId, deviceFp) = ensureDeviceIdentity()
-            val req = Request.Builder()
-                .url(URL_PASSPORT_WEB_QR_CREATE)
+            val req = loginHeaders(deviceId, deviceFp, qr = true)
+                .url(PassportProtocol.APP_BASE + "createQRLogin")
                 .post("{}".toRequestBody(JSON_MEDIA_TYPE))
-                .addPassportWebQrHeaders(deviceId, deviceFp)
                 .build()
             val data = executeAndUnwrap(req)
             val url = data.str("url")
@@ -563,10 +568,9 @@ class MiyousheApiClient(
             val payload = buildJsonObject {
                 put("ticket", session.ticket)
             }.toString()
-            val req = Request.Builder()
-                .url(URL_PASSPORT_WEB_QR_QUERY)
+            val req = loginHeaders(session.deviceId.ifBlank { deviceId }, deviceFp, qr = true)
+                .url(PassportProtocol.APP_BASE + "queryQRLoginStatus")
                 .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                .addPassportWebQrHeaders(deviceId = session.deviceId.ifBlank { deviceId }, deviceFp = deviceFp)
                 .build()
             try {
                 val (root, setCookieHeaders) = executeRawJsonWithCookies(req)
@@ -575,7 +579,7 @@ class MiyousheApiClient(
                 if (retcode == -3505) return@withContext QrLoginPollResult.Failed("扫码登录已取消，请刷新二维码重试")
                 if (retcode != 0) {
                     return@withContext QrLoginPollResult.Failed(
-                        root.str("message").ifBlank { "扫码状态查询失败 ($retcode)" },
+                        "扫码状态查询失败 ($retcode)",
                     )
                 }
                 val data = root["data"] as? JsonObject ?: return@withContext QrLoginPollResult.WaitingForScan
@@ -600,7 +604,7 @@ class MiyousheApiClient(
                             }
                             .orEmpty()
                             .ifBlank { parsedFromCookie?.stoken.orEmpty() }
-                        if (parsedFromCookie != null || (aid.isNotBlank() && stoken.isNotBlank())) {
+                        if (parsedFromCookie != null || ((mid.isNotBlank() || aid.isNotBlank()) && stoken.isNotBlank())) {
                             QrLoginPollResult.Confirmed(
                                 accountId = aid,
                                 stoken = stoken,
@@ -614,7 +618,7 @@ class MiyousheApiClient(
                     else -> QrLoginPollResult.WaitingForScan
                 }
             } catch (e: Exception) {
-                QrLoginPollResult.Failed(e.message ?: "网络异常")
+                QrLoginPollResult.Failed("扫码状态查询失败，请重试")
             }
         }
 
@@ -623,21 +627,31 @@ class MiyousheApiClient(
         stoken: String,
         mid: String,
     ): MiyousheCredentials = withContext(Dispatchers.IO) {
-        val ltokenResult = fetchLTokenBySToken(stoken, mid, accountId)
-        val cookieTokenResult = fetchCookieTokenBySToken(stoken, mid, accountId)
-        val ltoken = ltokenResult.getOrDefault("")
-        val cookieToken = cookieTokenResult.getOrDefault("")
-        if (ltoken.isBlank() && cookieToken.isBlank()) {
-            val detail = ltokenResult.exceptionOrNull()?.message
-                ?: cookieTokenResult.exceptionOrNull()?.message
-                ?: "未返回 ltoken / cookie_token"
-            throw MiyousheApiException(
-                kind = MiyousheApiException.Kind.COOKIE_EXPIRED,
-                message = "SToken 换取登录凭证失败：$detail",
-            )
+        val passport = if (mid.isNotBlank()) {
+            val id = deviceIdentityStore.getOrCreateDeviceId()
+            val req = PassportProtocol.headers(Request.Builder(), id)
+                .url(URL_GET_COOKIE_TOKEN_BY_STOKEN)
+                .header("Cookie", "mid=$mid; stoken=$stoken")
+                .build()
+            try {
+                executeAndUnwrap(req)
+            } catch (_: IOException) {
+                null
+            } catch (_: MiyousheApiException) {
+                null
+            }
+        } else null
+        val uid = passport?.str("uid").orEmpty().ifBlank { accountId }
+        val cookieToken = passport?.str("cookie_token").orEmpty().ifBlank {
+            fetchCookieTokenBySToken(stoken, mid, uid).getOrDefault("")
+        }
+        val ltoken = fetchLTokenBySToken(stoken, mid, uid).getOrDefault("")
+        // Gacha only needs a verified SToken + MID. Role binding validates this pair independently.
+        if (ltoken.isBlank() && cookieToken.isBlank() && mid.isBlank()) {
+            throw MiyousheApiException(MiyousheApiException.Kind.COOKIE_EXPIRED, message = "请提供有效的 SToken 和 MID")
         }
         val creds = MiyousheCredentials(
-            accountId = accountId,
+            accountId = uid,
             mid = mid,
             stoken = stoken,
             ltoken = ltoken,
@@ -790,6 +804,21 @@ class MiyousheApiClient(
 
     suspend fun getUserGenshinRoles(credentials: MiyousheCredentials): List<GenshinGameRole> =
         withContext(Dispatchers.IO) {
+            if (credentials.stoken.isNotBlank() && credentials.mid.isNotBlank()) {
+                val request = Request.Builder()
+                    .url("https://api-takumi.miyoushe.com/binding/api/getUserGameRolesByStoken")
+                    .header("User-Agent", PassportProtocol.USER_AGENT)
+                    .header("x-rpc-client_type", "2")
+                    .header("x-rpc-verify_key", MiyousheDsSigner.BBS_APP_ID)
+                    .header("x-rpc-app_version", PassportProtocol.APP_VERSION)
+                    .header("DS", MiyousheDsSigner.bindingDs(MiyousheDsSigner.SALT_ROLES))
+                    .header("Cookie", "stoken=${credentials.stoken};mid=${credentials.mid};")
+                    .build()
+                val result = runCatching { parseGameRoles(executeAndUnwrap(request), requireBiz = true) }
+                if (result.isSuccess || (credentials.cookieToken.isBlank() && credentials.ltoken.isBlank())) {
+                    return@withContext result.getOrThrow()
+                }
+            }
             val (deviceId, deviceFp) = ensureDeviceIdentity()
             val primaryAttempt = runCatching {
                 val req = buildUserGameRolesRequest(
@@ -847,10 +876,11 @@ class MiyousheApiClient(
             .build()
     }
 
-    private fun parseGameRoles(data: JsonObject): List<GenshinGameRole> {
+    private fun parseGameRoles(data: JsonObject, requireBiz: Boolean = false): List<GenshinGameRole> {
         val list = data["list"] as? JsonArray ?: return emptyList()
         return list.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
+            if (requireBiz && obj.str("game_biz") != "hk4e_cn") return@mapNotNull null
             val uid = obj.str("game_uid")
             if (uid.isBlank()) return@mapNotNull null
             val server = obj.str("region")
@@ -1722,7 +1752,7 @@ class MiyousheApiClient(
         private const val TOOL_VERSION = "v5.0.1-ys"
         private const val PAGE_YS = "v5.0.1-ys_#/ys"
         private const val DEFAULT_SEED_FP = "38d7ee834d1e9"
-        private const val DEVICE_FP_TTL_MS = 24 * 60 * 60 * 1000L
+        private const val DEVICE_FP_TTL_MS = 5 * 60 * 1000L
         private const val CHALLENGE_TTL_MS = 120_000L
 
         private const val URL_GET_FP = "https://public-data-api.mihoyo.com/device-fp/api/getFp"
@@ -1738,13 +1768,6 @@ class MiyousheApiClient(
         private const val PASSPORT_USER_AGENT = "okhttp/4.9.3"
         private const val WEB_BROWSER_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-        private const val CLIENT_TYPE_WEB_PASSPORT = "4"
-        private const val ORIGIN_MIYOUSHE_WEB = "https://www.miyoushe.com"
-        private const val REFERER_MIYOUSHE_WEB = "https://www.miyoushe.com/"
-        private const val URL_PASSPORT_WEB_QR_CREATE =
-            "https://passport-api.miyoushe.com/account/ma-cn-passport/web/createQRLogin"
-        private const val URL_PASSPORT_WEB_QR_QUERY =
-            "https://passport-api.miyoushe.com/account/ma-cn-passport/web/queryQRLoginStatus"
         private const val URL_PASSPORT_SESSION_EXCHANGE =
             "https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange"
         private const val URL_GET_TOKEN_BY_GAME_TOKEN =

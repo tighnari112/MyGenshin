@@ -40,9 +40,13 @@ class GachaRepositoryImpl(
 
     override suspend fun importFromAuthKeyUrl(
         rawInput: String,
+        expectedUid: String?,
         onProgress: (String) -> Unit,
     ): Result<Int> = runCatching {
         val records = authKeyClient.fetchAllPools(rawInput, onProgress)
+        if (expectedUid != null && records.any { it.uid != expectedUid }) {
+            error("抽卡记录 UID 与选定的角色不符，已取消写入")
+        }
         if (records.isEmpty()) {
             error("未从该链接获取到任何抽卡记录，可能已超过 6 个月/1 年查询期限或链接无效")
         }

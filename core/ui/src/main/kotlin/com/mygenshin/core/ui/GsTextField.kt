@@ -9,7 +9,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,6 +67,7 @@ fun GsTextField(
     minLines: Int = 1,
     maxLines: Int = if (singleLine) 1 else 6,
     passwordMasked: Boolean = false,
+    sensitive: Boolean = passwordMasked,
     inputTransformation: InputTransformation? = null,
     outputTransformation: OutputTransformation? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
@@ -73,7 +76,8 @@ fun GsTextField(
     trailingIcon: (@Composable () -> Unit)? = null,
     interactionSource: MutableInteractionSource? = null,
 ) {
-    val state = rememberTextFieldState(initialText = value)
+    // Credentials must never enter the Activity saved-state Bundle.
+    val state = if (sensitive) remember { TextFieldState(initialText = value) } else rememberTextFieldState(initialText = value)
     val latestValue by rememberUpdatedState(value)
     val latestOnValueChange by rememberUpdatedState(onValueChange)
 

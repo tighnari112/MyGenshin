@@ -27,6 +27,16 @@ object MiyousheDsSigner {
     // Passport PROD salt used for passport-api ma-cn-session exchange endpoints
     const val SALT_PROD = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS"
 
+    internal const val SALT_GACHA = "bc36a13efaf2ac7260ae2e9c96b9c033"
+    internal const val SALT_ROLES = "887a728ba088de91856eaf79299cd017"
+
+    internal fun bindingDs(salt: String): String = createDs1(
+        salt = salt,
+        randomStr = buildString {
+            repeat(6) { append("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".random()) }
+        },
+    )
+
     private const val DS1_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 
     /**

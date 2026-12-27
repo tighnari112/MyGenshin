@@ -2,6 +2,9 @@ package com.mygenshin.core.network
 
 import com.mygenshin.core.model.GachaPoolType
 import com.mygenshin.core.model.GachaRecord
+import com.mygenshin.core.model.GenshinGameRole
+import com.mygenshin.core.model.MiyousheApiException
+import com.mygenshin.core.model.MiyousheCredentials
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -9,17 +12,22 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 
 /**
- * Official CN Genshin Impact gacha history fetcher using a user-provided AuthKey URL
+ * CN account authorization and Genshin Impact gacha history import from official URLs
  * (`https://public-operation-hk4e.mihoyo.com/gacha_info/api/getGachaLog?...`).
  *
  * Security:
@@ -27,9 +35,79 @@ import java.io.IOException
  * - Never logs or echoes the `authkey` query parameter in errors.
  */
 class GachaAuthKeyClient(
-    private val httpClient: OkHttpClient = NetworkClients.standardApi,
+    httpClient: OkHttpClient = NetworkClients.standardApi,
     private val json: Json = YattaApiClient.defaultJson(),
 ) {
+
+    private val httpClient = httpClient.newBuilder().followRedirects(false).build()
+
+    suspend fun generateUrl(credentials: MiyousheCredentials, role: GenshinGameRole): String =
+        withContext(Dispatchers.IO) {
+            if (credentials.stoken.isBlank() || credentials.mid.isBlank()) {
+                throw MiyousheApiException(
+                    MiyousheApiException.Kind.COOKIE_EXPIRED,
+                    message = "此账号缺少抽卡授权，请用扫码、短信或密码重新登录",
+                )
+            }
+            require(role.server.startsWith("cn_") && role.gameUid.toLongOrNull() != null)
+            val payload = buildJsonObject {
+                put("auth_appid", "webview_gacha")
+                put("game_biz", "hk4e_cn")
+                put("game_uid", role.gameUid)
+                put("region", role.server)
+            }
+            val request = Request.Builder()
+                .url("https://api-takumi.mihoyo.com/binding/api/genAuthKey")
+                .header("User-Agent", PassportProtocol.USER_AGENT)
+                .header("Cookie", "mid=${credentials.mid}; stoken=${credentials.stoken}")
+                .header("x-rpc-client_type", "5")
+                .header("x-rpc-app_version", PassportProtocol.APP_VERSION)
+                .header("DS", MiyousheDsSigner.bindingDs(MiyousheDsSigner.SALT_GACHA))
+                .post(payload.toString().toRequestBody("application/json".toMediaType()))
+                .build()
+            val root = httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("抽卡授权接口 HTTP ${response.code}")
+                val raw = response.body.string()
+                runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                    ?: throw IOException("抽卡授权响应异常")
+            }
+            val code = root.str("retcode").toIntOrNull()
+            if (code != 0) {
+                throw MiyousheApiException(
+                    when (code) {
+                        -100, -101, 10001 -> MiyousheApiException.Kind.COOKIE_EXPIRED
+                        -110, 10101 -> MiyousheApiException.Kind.RATE_LIMITED
+                        else -> MiyousheApiException.Kind.NETWORK_OR_API_ERROR
+                    },
+                    code ?: -1,
+                    when (code) {
+                        -100, -101, 10001 -> "抽卡授权已失效，请用扫码、短信或密码重新登录"
+                        -110, 10101 -> "获取抽卡授权过于频繁，请稍后再试"
+                        else -> "未能获取抽卡授权（${code ?: "响应异常"}），请重新登录或稍后再试"
+                    },
+                )
+            }
+            val key = (root["data"] as? JsonObject)?.str("authkey").orEmpty()
+            if (key.isEmpty()) throw IOException("未返回抽卡授权")
+            "https://public-operation-hk4e.mihoyo.com/gacha_info/api/getGachaLog".toHttpUrl().newBuilder()
+                .addQueryParameter("win_mode", "fullscreen")
+                .addQueryParameter("no_joypad_close", "1")
+                .addQueryParameter("authkey_ver", "1")
+                .addQueryParameter("sign_type", "2")
+                .addQueryParameter("auth_appid", "webview_gacha")
+                .addQueryParameter("init_type", "301")
+                .addQueryParameter("lang", "zh-cn")
+                .addQueryParameter("device_type", "mobile")
+                .addQueryParameter("plat_type", "android")
+                .addQueryParameter("region", role.server)
+                .addQueryParameter("authkey", key)
+                .addQueryParameter("game_biz", "hk4e_cn")
+                .addQueryParameter("gacha_type", "301")
+                .addQueryParameter("page", "1")
+                .addQueryParameter("size", "5")
+                .addQueryParameter("end_id", "0")
+                .build().toString()
+        }
 
     suspend fun fetchAllPools(
         rawInput: String,
@@ -42,12 +120,14 @@ class GachaAuthKeyClient(
             GachaPoolType.WEAPON_EVENT,
             GachaPoolType.PERMANENT,
             GachaPoolType.CHRONICLED,
+            GachaPoolType.NOVICE,
         )
 
         for (pool in poolsToFetch) {
             var endId = "0"
             var page = 1
             while (page <= MAX_PAGES_PER_POOL) {
+                if (page > 1 || pool != poolsToFetch.first()) delay(PAGE_DELAY_MS)
                 onProgress("正在拉取 ${pool.displayName}（第 $page 页，已获取 ${allRecords.size} 条）…")
                 val pageUrl = buildPageUrl(baseUrl, pool.uigfCode, page, endId)
                 val req = Request.Builder()
@@ -64,10 +144,12 @@ class GachaAuthKeyClient(
                 val parsed = parseGachaLogPage(bodyStr, fallbackGachaType = pool.uigfCode)
                 if (parsed.records.isEmpty()) break
                 allRecords += parsed.records
+                if (parsed.records.size < PAGE_SIZE) break
+                if (parsed.lastId == endId || page == MAX_PAGES_PER_POOL) {
+                    throw IOException("抽卡记录分页异常，已停止同步")
+                }
                 endId = parsed.lastId
-                if (parsed.records.size < PAGE_SIZE || endId.isBlank()) break
                 page++
-                delay(PAGE_DELAY_MS)
             }
         }
         allRecords
@@ -83,12 +165,11 @@ class GachaAuthKeyClient(
             ?: throw IOException("抽卡记录返回非法的 JSON 格式")
         val retcode = (root["retcode"] as? JsonPrimitive)?.intOrNull ?: -1
         if (retcode != 0) {
-            val msg = (root["message"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             val friendly = when (retcode) {
                 -101 -> "抽卡链接 authkey 已过期，请重新在游戏内打开祈愿历史记录获取最新链接"
                 -100 -> "抽卡链接 authkey 无效，请检查是否复制完整"
                 -110 -> "访问过于频繁，请稍候片刻再试"
-                else -> "抽卡接口错误 ($retcode)${if (msg.isNotBlank()) ": $msg" else ""}"
+                else -> "抽卡接口错误 ($retcode)"
             }
             throw IOException(friendly)
         }
@@ -154,7 +235,8 @@ class GachaAuthKeyClient(
                 ?: throw IllegalArgumentException("未检测到有效的 HTTPS 抽卡记录链接")
             val parsed = extracted.toHttpUrlOrNull()
                 ?: throw IllegalArgumentException("抽卡记录链接格式无法解析")
-            if (!parsed.isHttps || parsed.host.lowercase() !in ALLOWED_GACHA_HOSTS) {
+            if (!parsed.isHttps || parsed.port != 443 || parsed.username.isNotEmpty() ||
+                parsed.password.isNotEmpty() || parsed.host.lowercase() !in ALLOWED_GACHA_HOSTS) {
                 throw IllegalArgumentException("仅支持米哈游官方抽卡记录域名（${parsed.host} 不在安全白名单内）")
             }
             if (parsed.queryParameter("authkey").isNullOrBlank()) {

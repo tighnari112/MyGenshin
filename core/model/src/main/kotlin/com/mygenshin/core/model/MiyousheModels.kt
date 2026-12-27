@@ -281,3 +281,21 @@ class MiyousheApiException(
         NETWORK_OR_API_ERROR,
     }
 }
+
+enum class PassportOperation { SEND_SMS, SMS_LOGIN, PASSWORD_LOGIN }
+
+// Short-lived login data. Never serialize, persist or include in diagnostics.
+class PassportRequest(
+    val operation: PassportOperation,
+    val account: String,
+    val secret: String = "",
+    val proof: PassportProof? = null,
+)
+
+class PassportChallenge(
+    val sessionId: String,
+    val captchaId: String,
+    val riskType: String,
+) : Exception("请完成米游社安全验证")
+
+class PassportProof(val sessionId: String, val validationJson: String)

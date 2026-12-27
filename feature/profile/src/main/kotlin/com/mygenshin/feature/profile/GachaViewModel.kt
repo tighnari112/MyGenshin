@@ -3,12 +3,17 @@ package com.mygenshin.feature.profile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.GachaRepository
+import com.mygenshin.core.model.MiyousheApiException
 import com.mygenshin.core.model.UigfGachaParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
@@ -19,6 +24,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private data class GachaLocalState(
+    val role: GachaRole? = null,
     val selectedUid: String? = null,
     val showImportSheet: Boolean = false,
     val importText: String = "",
@@ -32,9 +38,13 @@ private data class GachaLocalState(
 @OptIn(ExperimentalCoroutinesApi::class)
 class GachaViewModel(
     private val gachaRepository: GachaRepository,
+    private val accountRepository: AccountRepository,
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(GachaLocalState())
+    // Only deliver to the live Route on an explicit copy request. Never replay or save an authkey.
+    private val copyEvents = MutableSharedFlow<String>()
+    val linksToCopy = copyEvents.asSharedFlow()
     private val trackedUids = gachaRepository.observeTrackedUids()
 
     private val selectedUidFlow = combine(trackedUids, localState) { uids, local ->
@@ -56,8 +66,16 @@ class GachaViewModel(
         selectedUidFlow,
         summaryFlow,
         localState,
-    ) { uids, uid, summary, local ->
+        accountRepository.observeAccounts(),
+    ) { uids, uid, summary, local, accounts ->
+        val roles = accounts.flatMap { account -> account.roles.map { GachaRole(account.id, it) } }
+        val active = accounts.firstOrNull { it.isSelected }
+        val target = roles.firstOrNull { it == local.role }
+            ?: roles.firstOrNull { it.accountId == active?.id && it.role.gameUid == active.activeGameUid }
+            ?: roles.firstOrNull()
         GachaUiState(
+            roles = roles,
+            syncRole = target,
             uids = uids,
             selectedUid = uid,
             summary = summary?.takeIf { it.uid == uid },
@@ -77,6 +95,10 @@ class GachaViewModel(
 
     fun onAction(action: GachaAction) {
         when (action) {
+            GachaAction.CopyLink -> authorize(copy = true)
+            GachaAction.Sync -> authorize(copy = false)
+            is GachaAction.SelectRole -> localState.update { if (it.isImporting) it else it.copy(role = action.target) }
+            GachaAction.OpenLogin -> localState.update { it.copy(role = null, message = null) }
             GachaAction.Back,
             GachaAction.RequestImportFile,
             GachaAction.RequestExport,
@@ -124,6 +146,33 @@ class GachaViewModel(
 
             GachaAction.DismissMessage -> localState.update {
                 it.copy(message = null)
+            }
+        }
+    }
+
+    private fun authorize(copy: Boolean) {
+        val target = localState.value.role?.takeIf { it in uiState.value.roles } ?: uiState.value.syncRole ?: return
+        if (localState.value.isImporting) return
+        val uid = target.role.gameUid
+        localState.update { it.copy(isImporting = true, message = null, importProgress = "正在获取 UID $uid 的抽卡授权…") }
+        viewModelScope.launch {
+            try {
+                val url = accountRepository.generateGachaUrl(target.accountId, uid).getOrThrow()
+                if (copy) {
+                    copyEvents.emit(url)
+                } else {
+                    val count = gachaRepository.importFromAuthKeyUrl(url, expectedUid = uid) { progress ->
+                        localState.update { it.copy(importProgress = progress) }
+                    }.getOrThrow()
+                    localState.update { it.copy(selectedUid = uid, message = "已同步 UID $uid 的 $count 条抽卡记录") }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val message = (e as? MiyousheApiException)?.message ?: "获取抽卡记录失败，请检查网络或重新登录后重试"
+                localState.update { it.copy(message = message) }
+            } finally {
+                localState.update { it.copy(isImporting = false, importProgress = null) }
             }
         }
     }
@@ -240,11 +289,11 @@ class GachaViewModel(
     }
 
     companion object {
-        fun factory(gachaRepository: GachaRepository): ViewModelProvider.Factory =
+        fun factory(gachaRepository: GachaRepository, accountRepository: AccountRepository): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    GachaViewModel(gachaRepository) as T
+                    GachaViewModel(gachaRepository, accountRepository) as T
             }
     }
 }

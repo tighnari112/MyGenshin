@@ -6,6 +6,10 @@ interface AccountRepository {
     fun observeAccounts(): Flow<List<MiyousheAccount>>
     fun observeActiveAccount(): Flow<MiyousheAccount?>
 
+    /** Returns null after sending an SMS, or the bound account after login. */
+    suspend fun submitPassport(request: PassportRequest): Result<MiyousheAccount?>
+    suspend fun generateGachaUrl(accountId: String, gameUid: String): Result<String>
+
     suspend fun startQrLogin(): Result<QrLoginSession>
     suspend fun pollQrLogin(session: QrLoginSession): QrLoginPollResult
     suspend fun completeQrLogin(

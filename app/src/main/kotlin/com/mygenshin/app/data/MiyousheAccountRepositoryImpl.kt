@@ -9,8 +9,10 @@ import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.MiyousheAccount
 import com.mygenshin.core.model.MiyousheApiException
 import com.mygenshin.core.model.MiyousheCredentials
+import com.mygenshin.core.model.PassportRequest
 import com.mygenshin.core.model.QrLoginPollResult
 import com.mygenshin.core.model.QrLoginSession
+import com.mygenshin.core.network.GachaAuthKeyClient
 import com.mygenshin.core.network.MiyousheApiClient
 import com.mygenshin.core.network.MiyousheCookieParser
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +22,7 @@ class MiyousheAccountRepositoryImpl(
     private val accountDao: AccountDao,
     private val credentialStore: SecureCredentialStore,
     private val apiClient: MiyousheApiClient,
+    private val authKeyClient: GachaAuthKeyClient,
 ) : AccountRepository {
 
     override fun observeAccounts(): Flow<List<MiyousheAccount>> =
@@ -27,6 +30,20 @@ class MiyousheAccountRepositoryImpl(
 
     override fun observeActiveAccount(): Flow<MiyousheAccount?> =
         accountDao.observeActiveAccount().map { it?.toDomain() }
+
+    override suspend fun submitPassport(request: PassportRequest): Result<MiyousheAccount?> = runCatching {
+        val login = apiClient.submitPassport(request) ?: return@runCatching null
+        bindAndPersistAccount(apiClient.exchangeSTokenForCredentials(login.accountId, login.stoken, login.mid))
+    }
+
+    override suspend fun generateGachaUrl(accountId: String, gameUid: String): Result<String> = runCatching {
+        val account = accountDao.getAccount(accountId)?.toDomain()
+        val role = account?.roles?.firstOrNull { it.gameUid == gameUid }
+            ?: throw MiyousheApiException(MiyousheApiException.Kind.NO_GENSHIN_ROLE, message = "请重新选择原神角色")
+        val credentials = credentialStore.loadCredentials(accountId)
+            ?: throw MiyousheApiException(MiyousheApiException.Kind.NOT_LOGGED_IN, message = "请重新登录米游社")
+        authKeyClient.generateUrl(credentials, role)
+    }
 
     override suspend fun startQrLogin(): Result<QrLoginSession> = runCatching {
         apiClient.fetchQrCode()
@@ -113,6 +130,7 @@ class MiyousheAccountRepositoryImpl(
                     mid = credentials.mid,
                 )
                 credentials = credentials.copy(
+                    accountId = exchanged.accountId.ifBlank { credentials.accountId },
                     ltoken = exchanged.ltoken.ifBlank { credentials.ltoken },
                     cookieToken = exchanged.cookieToken.ifBlank { credentials.cookieToken },
                 )

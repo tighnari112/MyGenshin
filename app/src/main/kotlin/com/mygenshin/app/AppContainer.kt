@@ -3,6 +3,7 @@ package com.mygenshin.app
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.provider.Settings
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -40,6 +41,7 @@ import com.mygenshin.core.model.PlayerDataRepository
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.network.BwikiApiClient
 import com.mygenshin.core.network.EnkaApiClient
+import com.mygenshin.core.network.GachaAuthKeyClient
 import com.mygenshin.core.network.MiyousheApiClient
 import com.mygenshin.core.network.MiyousheCommunityClient
 import com.mygenshin.core.network.MiyousheDeviceIdentityStore
@@ -75,7 +77,13 @@ class AppContainer(context: Context) {
     private val miyousheCommunityClient: MiyousheCommunityClient = MiyousheCommunityClient()
     private val deviceIdentityStore: MiyousheDeviceIdentityStore = object : MiyousheDeviceIdentityStore {
         override suspend fun getOrCreateDeviceId(): String =
-            preferencesStore.getOrCreateDeviceId { UUID.randomUUID().toString().lowercase() }
+            preferencesStore.getOrCreateDeviceId {
+                Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+                    ?.takeIf { it.isNotBlank() && it.any { ch -> ch != '0' } }
+                    ?: UUID.randomUUID().toString().replace("-", "").take(16)
+            }
+
+        override suspend fun getOrCreateDeviceSeed() = preferencesStore.getOrCreateDeviceSeed()
 
         override suspend fun getCachedDeviceFp(): Pair<String, Long> =
             preferencesStore.getCachedDeviceFp()
@@ -113,7 +121,9 @@ class AppContainer(context: Context) {
         buildPlanDao = database.buildPlanDao(),
     )
 
+    private val authKeyClient = GachaAuthKeyClient()
     val accountRepository: AccountRepository = MiyousheAccountRepositoryImpl(
+        authKeyClient = authKeyClient,
         accountDao = database.accountDao(),
         credentialStore = credentialStore,
         apiClient = miyousheApiClient,
@@ -127,6 +137,7 @@ class AppContainer(context: Context) {
     )
 
     val gachaRepository: GachaRepository = GachaRepositoryImpl(
+        authKeyClient = authKeyClient,
         gachaDao = database.gachaDao(),
     )
 

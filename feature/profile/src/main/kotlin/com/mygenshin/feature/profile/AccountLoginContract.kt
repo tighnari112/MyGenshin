@@ -1,11 +1,15 @@
 package com.mygenshin.feature.profile
 
 import androidx.compose.runtime.Immutable
+import com.mygenshin.core.model.PassportChallenge
+import com.mygenshin.core.model.PassportOperation
 import com.mygenshin.core.model.QrLoginSession
 
 enum class LoginMode(val label: String) {
-    QR("扫码登录"),
-    WEB("网页登录"),
+    QR("扫码"),
+    SMS("短信"),
+    PASSWORD("密码"),
+    WEB("网页"),
     MANUAL("Cookie"),
 }
 
@@ -29,18 +33,32 @@ data class AccountLoginUiState(
     val qrStatus: QrUiStatus = QrUiStatus.Loading,
     val qrSession: QrLoginSession? = null,
     val isSubmittingWeb: Boolean = false,
+    val account: String = "",
+    val secret: String = "",
+    val smsSeconds: Int = 0,
+    val submittingPassport: Boolean = false,
+    val challenge: PassportChallenge? = null,
     val manualCookie: String = "",
     val isSubmittingManual: Boolean = false,
     val errorMessage: String? = null,
     val loginSucceeded: Boolean = false,
-)
+) {
+    val busy get() = submittingPassport || isSubmittingManual || isSubmittingWeb ||
+        qrStatus == QrUiStatus.Confirming || challenge != null
+
+    override fun toString() = "AccountLoginUiState(mode=$mode, busy=$busy)"
+}
 
 sealed interface AccountLoginAction {
     data class SelectMode(val mode: LoginMode) : AccountLoginAction
+    class EnterAccount(val value: String) : AccountLoginAction
+    class EnterSecret(val value: String) : AccountLoginAction
+    class SubmitPassport(val operation: PassportOperation) : AccountLoginAction
+    class CompleteVerification(val challenge: PassportChallenge, val validation: String?) : AccountLoginAction
     data object RefreshQr : AccountLoginAction
     data object PollQr : AccountLoginAction
-    data class UpdateManualCookie(val value: String) : AccountLoginAction
-    data class SubmitCookie(val rawCookie: String, val source: LoginSource) : AccountLoginAction
+    class UpdateManualCookie(val value: String) : AccountLoginAction
+    class SubmitCookie(val rawCookie: String, val source: LoginSource) : AccountLoginAction
     data object ClearMessage : AccountLoginAction
 }
 

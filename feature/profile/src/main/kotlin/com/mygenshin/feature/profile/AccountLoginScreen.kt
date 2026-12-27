@@ -146,6 +146,9 @@ fun AccountLoginScreen(
                 }
             }
             when (state.mode) {
+                LoginMode.SMS, LoginMode.PASSWORD -> item(key = state.mode.name) {
+                    PassportLoginCard(state, onAction)
+                }
                 LoginMode.QR -> {
                     item(key = "qr_card") {
                         QrLoginCard(
@@ -260,7 +263,8 @@ fun AccountLoginScreen(
                                     onAction(AccountLoginAction.UpdateManualCookie(it))
                                 },
                                 modifier = Modifier.fillMaxWidth(),
-                                label = "粘贴米游社 Cookie 或 SToken",
+                                label = "粘贴米游社 Cookie（抽卡需 stoken 和 mid）",
+                                sensitive = true,
                                 useLabelAsPlaceholder = true,
                                 singleLine = false,
                                 minLines = 4,
@@ -302,6 +306,7 @@ fun AccountLoginScreen(
             }
         }
     }
+    PassportVerificationSheet(state.challenge, onAction)
 }
 
 @Composable

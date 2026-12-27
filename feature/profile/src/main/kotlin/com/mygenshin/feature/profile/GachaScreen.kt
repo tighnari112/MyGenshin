@@ -1,5 +1,8 @@
 package com.mygenshin.feature.profile
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +41,7 @@ import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsBackground
+import com.mygenshin.core.model.AccountRepository
 import com.mygenshin.core.model.FiveStarPullSummary
 import com.mygenshin.core.model.GachaAccountSummary
 import com.mygenshin.core.model.GachaPoolStats
@@ -62,17 +67,34 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun GachaRoute(
+    accountRepository: AccountRepository,
+    onOpenLogin: () -> Unit,
     gachaRepository: GachaRepository,
     onBack: () -> Unit,
     onOpenWishPlanner: (selectedUid: String?) -> Unit = {},
 ) {
     val viewModel: GachaViewModel = viewModel(
-        factory = GachaViewModel.factory(gachaRepository),
+        factory = GachaViewModel.factory(gachaRepository, accountRepository),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pendingExportUid by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(viewModel, context) {
+        viewModel.linksToCopy.collect { link ->
+            val result = runCatching {
+                val clip = ClipData.newPlainText("原神抽卡链接", link)
+                clip.description.extras = PersistableBundle().apply {
+                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                }
+                checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+            }
+            viewModel.onAction(GachaAction.ShowMessage(
+                if (result.isSuccess) "抽卡链接已复制，请勿分享给他人" else "无法写入剪贴板，请重试",
+            ))
+        }
+    }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -131,6 +153,10 @@ fun GachaRoute(
         state = state,
         onAction = { action ->
             when (action) {
+                GachaAction.OpenLogin -> {
+                    viewModel.onAction(action)
+                    onOpenLogin()
+                }
                 GachaAction.Back -> onBack()
                 GachaAction.RequestImportFile -> importLauncher.launch(
                     arrayOf("application/json", "text/plain", "*/*"),
@@ -206,6 +232,10 @@ fun GachaScreen(
                         onDismiss = { onAction(GachaAction.DismissMessage) },
                     )
                 }
+            }
+
+            item(key = "account_sync") {
+                GachaSyncCard(state, onAction)
             }
 
             item(key = "wish_planner_banner") {
@@ -621,6 +651,7 @@ private fun ImportSheet(
             Spacer(Modifier.height(spacing.md))
             GsTextField(
                 value = state.importText,
+                sensitive = true,
                 onValueChange = { onAction(GachaAction.UpdateImportText(it)) },
                 modifier = Modifier.fillMaxWidth(),
                 label = "粘贴国服抽卡链接 (https://...authkey=...) 或 UIGF JSON",
@@ -784,5 +815,64 @@ private fun GachaImportSheetDarkPreview() {
             ),
             onAction = {},
         )
+    }
+}
+
+@Composable
+private fun GachaSyncCard(state: GachaUiState, onAction: (GachaAction) -> Unit) {
+    val target = state.syncRole
+    val spacing = GsTheme.spacing
+    GsCard {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            GsText(
+                text = "米游社抽卡同步",
+                style = GsTheme.emphasized(GsTheme.textStyles.subtitle, FontWeight.SemiBold),
+            )
+            if (target != null) {
+                if (state.roles.size > 1) {
+                    GsChipTabs(
+                        labels = state.roles.map { it.role.gameUid },
+                        selectedIndex = state.roles.indexOf(target),
+                        onSelect = { onAction(GachaAction.SelectRole(state.roles[it])) },
+                    )
+                }
+                GsText(
+                    text = "${target.role.nickname} · ${target.role.serverName} · UID ${target.role.gameUid}",
+                    style = GsTheme.textStyles.body2,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                    GsTextButton(
+                        text = "一键同步",
+                        onClick = { onAction(GachaAction.Sync) },
+                        primary = true,
+                        enabled = !state.isImporting,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GsTextButton(
+                        text = "复制抽卡链接",
+                        onClick = { onAction(GachaAction.CopyLink) },
+                        enabled = !state.isImporting,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            GsText(
+                text = state.importProgress ?: if (target == null) {
+                    "扫码、短信或密码登录国服账号，即可选择角色并同步祈愿记录。"
+                } else {
+                    "抽卡链接含临时授权，请勿分享。授权失效时请重新登录。"
+                },
+                style = GsTheme.textStyles.footnote1,
+                color = GsTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            GsTextButton(
+                text = if (target == null) "账号登录获取抽卡链接" else "重新登录或添加账号",
+                onClick = { onAction(GachaAction.OpenLogin) },
+                primary = target == null,
+                transparent = target != null,
+                enabled = !state.isImporting,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }

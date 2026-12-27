@@ -182,6 +182,16 @@ class AppPreferencesStore(context: Context) {
         return created
     }
 
+    suspend fun getOrCreateDeviceSeed(): Pair<String, Long> {
+        val prefs = dataStore.edit { mutable ->
+            if (mutable[KEY_DEVICE_SEED] == null || mutable[KEY_DEVICE_SEED_TIME] == null) {
+                mutable[KEY_DEVICE_SEED] = java.util.UUID.randomUUID().toString()
+                mutable[KEY_DEVICE_SEED_TIME] = System.currentTimeMillis()
+            }
+        }
+        return checkNotNull(prefs[KEY_DEVICE_SEED]) to checkNotNull(prefs[KEY_DEVICE_SEED_TIME])
+    }
+
     suspend fun getCachedDeviceFp(): Pair<String, Long> {
         val prefs = dataStore.data.first()
         val fp = prefs[KEY_DEVICE_FP].orEmpty()
@@ -205,6 +215,8 @@ class AppPreferencesStore(context: Context) {
         private val KEY_FONT_WEIGHT = intPreferencesKey("theme_font_weight")
         private val KEY_WIKI_SYNC_MILLIS = longPreferencesKey("wiki_sync_millis")
         private val KEY_DEVICE_ID = stringPreferencesKey("miyoushe_device_id")
+        private val KEY_DEVICE_SEED = stringPreferencesKey("miyoushe_device_seed")
+        private val KEY_DEVICE_SEED_TIME = longPreferencesKey("miyoushe_device_seed_time")
         private val KEY_DEVICE_FP = stringPreferencesKey("miyoushe_device_fp_v3")
         private val KEY_DEVICE_FP_UPDATED_AT = longPreferencesKey("miyoushe_device_fp_updated_at_v3")
         private val KEY_AUTO_SIGNIN_ENABLED = booleanPreferencesKey("miyoushe_auto_signin_enabled")

@@ -2,10 +2,16 @@ package com.mygenshin.feature.profile
 
 import androidx.compose.runtime.Immutable
 import com.mygenshin.core.model.GachaAccountSummary
+import com.mygenshin.core.model.GenshinGameRole
 import java.util.Locale
 
 @Immutable
+data class GachaRole(val accountId: String, val role: GenshinGameRole)
+
+@Immutable
 data class GachaUiState(
+    val roles: List<GachaRole> = emptyList(),
+    val syncRole: GachaRole? = null,
     val uids: List<String> = emptyList(),
     val selectedUid: String? = null,
     val summary: GachaAccountSummary? = null,
@@ -22,6 +28,10 @@ data class GachaUiState(
 }
 
 sealed interface GachaAction {
+    data object OpenLogin : GachaAction
+    data class SelectRole(val target: GachaRole) : GachaAction
+    data object CopyLink : GachaAction
+    data object Sync : GachaAction
     data object Back : GachaAction
     data object OpenImportSheet : GachaAction
     data object DismissImportSheet : GachaAction

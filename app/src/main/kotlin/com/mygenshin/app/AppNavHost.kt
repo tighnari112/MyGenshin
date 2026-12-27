@@ -296,6 +296,8 @@ fun AppNavHost(
             composable<GachaDestination> {
                 SecondaryScreenContainer {
                     GachaRoute(
+                        accountRepository = container.accountRepository,
+                        onOpenLogin = { navController.navigate(AccountLoginDestination) },
                         gachaRepository = container.gachaRepository,
                         onBack = { navController.popBackStack() },
                         onOpenWishPlanner = { uid ->
