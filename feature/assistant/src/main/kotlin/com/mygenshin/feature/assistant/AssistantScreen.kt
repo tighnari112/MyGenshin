@@ -371,12 +371,7 @@ fun AssistantScreen(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = spacing.pageHorizontal, bottom = bottomListPadding + 4.dp)
-                    .gsFrostedSurface(backdrop, pillShape)
-                    .border(
-                        width = 0.75.dp,
-                        color = colorScheme.outline.copy(alpha = 0.45f),
-                        shape = pillShape,
-                    )
+                    .gsFrostedSurface(backdrop, pillShape, withGlassRim = true)
                     .clip(pillShape)
                     .clickable {
                         coroutineScope.launch {

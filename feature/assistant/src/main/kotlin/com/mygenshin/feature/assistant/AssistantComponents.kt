@@ -1410,12 +1410,7 @@ internal fun AssistantInputBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .gsFrostedSurface(backdrop, glassShape)
-                    .border(
-                        width = 0.75.dp,
-                        color = colorScheme.outline.copy(alpha = 0.45f),
-                        shape = glassShape,
-                    )
+                    .gsFrostedSurface(backdrop, glassShape, withGlassRim = true)
                     .clip(glassShape),
             ) {
                 GsTextField(
@@ -1440,15 +1435,17 @@ internal fun AssistantInputBar(
             Box(
                 modifier = Modifier
                     .size(controlHeight)
-                    .gsFrostedSurface(backdrop, glassShape)
-                    .border(
-                        width = if (hasCustomQuickParams) 1.25.dp else 0.75.dp,
-                        color = if (hasCustomQuickParams) {
-                            colorScheme.primary.copy(alpha = 0.75f)
+                    .gsFrostedSurface(backdrop, glassShape, withGlassRim = !hasCustomQuickParams)
+                    .then(
+                        if (hasCustomQuickParams) {
+                            Modifier.border(
+                                width = 1.25.dp,
+                                color = colorScheme.primary.copy(alpha = 0.75f),
+                                shape = glassShape,
+                            )
                         } else {
-                            colorScheme.outline.copy(alpha = 0.45f)
+                            Modifier
                         },
-                        shape = glassShape,
                     )
                     .clip(glassShape)
                     .clickable { onAction(AssistantAction.OpenQuickParamsSheet) },
@@ -1479,12 +1476,7 @@ internal fun AssistantInputBar(
                                 .clip(glassShape)
                                 .background(colorScheme.primary, glassShape)
                             else -> Modifier
-                                .gsFrostedSurface(backdrop, glassShape)
-                                .border(
-                                    width = 0.75.dp,
-                                    color = colorScheme.outline.copy(alpha = 0.45f),
-                                    shape = glassShape,
-                                )
+                                .gsFrostedSurface(backdrop, glassShape, withGlassRim = true)
                                 .clip(glassShape)
                         },
                     )

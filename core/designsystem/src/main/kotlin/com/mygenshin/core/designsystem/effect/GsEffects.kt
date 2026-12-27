@@ -6,6 +6,6 @@ import androidx.compose.runtime.Immutable
 data class GsEffects(
     val blurEnabled: Boolean,
     val animationsEnabled: Boolean,
-    val frostedTintAlpha: Float = 0.54f,
+    val frostedTintAlpha: Float = 0.30f,
     val fallbackAlpha: Float = 0.92f,
 )
