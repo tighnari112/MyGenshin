@@ -297,11 +297,24 @@ fun GachaScreen(
                 }
                 item(key = "overview_card") {
                     GsCard {
-                        GsText(
-                            text = "UID ${summary.uid}",
-                            style = GsTheme.textStyles.footnote2,
-                            color = colorScheme.onSurfaceVariantSummary,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            GsText(
+                                text = "UID ${summary.uid}",
+                                modifier = Modifier.weight(1f),
+                                style = GsTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                            )
+                            state.rating?.let { rating ->
+                                val gold = GsTheme.colors.geo
+                                GsText(
+                                    text = rating.title + if (summary.totalFiveStars > 0) " · ${rating.score} 分" else "",
+                                    modifier = Modifier.gsBackground(gold.container, GsTheme.shapes.chip)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = GsTheme.textStyles.footnote1,
+                                    color = gold.onContainer,
+                                )
+                            }
+                        }
                         Spacer(Modifier.height(spacing.md))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -323,7 +336,24 @@ fun GachaScreen(
                                 modifier = Modifier.weight(1f),
                             )
                         }
+                        Spacer(Modifier.height(spacing.md))
+                        Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm)) {
+                            GsTextButton(
+                                text = "查看明细流水",
+                                onClick = { onAction(GachaAction.OpenDetail(GachaDetailSheet.HISTORY)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            GsTextButton(
+                                text = "生成战报图",
+                                onClick = { onAction(GachaAction.OpenDetail(GachaDetailSheet.REPORT)) },
+                                primary = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
+                }
+                if (state.months.isNotEmpty()) {
+                    item(key = "monthly_trend") { GachaMonthlyTrendCard(state.months) }
                 }
                 items(
                     items = summary.pools,
@@ -375,6 +405,8 @@ fun GachaScreen(
             }
         }
 
+        GachaHistorySheet(state, onAction)
+        GachaReportSheet(state, onAction)
         ImportSheet(
             state = state,
             onAction = onAction,

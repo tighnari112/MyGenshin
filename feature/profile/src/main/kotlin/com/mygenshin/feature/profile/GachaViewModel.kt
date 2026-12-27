@@ -4,10 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.mygenshin.core.model.AccountRepository
+import com.mygenshin.core.model.GachaAccountSummary
+import com.mygenshin.core.model.GachaAnalytics
+import com.mygenshin.core.model.GachaHistoryEntry
+import com.mygenshin.core.model.GachaHistoryFilter
+import com.mygenshin.core.model.GachaMonthlyBucket
 import com.mygenshin.core.model.GachaRepository
 import com.mygenshin.core.model.MiyousheApiException
 import com.mygenshin.core.model.UigfGachaParser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,13 +26,28 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private class GachaAnalysis(
+    val summary: GachaAccountSummary,
+    val months: List<GachaMonthlyBucket>,
+    val history: List<GachaHistoryEntry>,
+) {
+    val rating = GachaAnalytics.rate(summary)
+}
 
 private data class GachaLocalState(
     val role: GachaRole? = null,
     val selectedUid: String? = null,
+    val detailSheet: GachaDetailSheet? = null,
+    val detailUid: String? = null,
+    val historyFilter: GachaHistoryFilter = GachaHistoryFilter(),
+    val reportOptions: GachaReportOptions = GachaReportOptions(),
     val showImportSheet: Boolean = false,
     val importText: String = "",
     val isImporting: Boolean = false,
@@ -39,6 +61,7 @@ private data class GachaLocalState(
 class GachaViewModel(
     private val gachaRepository: GachaRepository,
     private val accountRepository: AccountRepository,
+    private val analysisDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(GachaLocalState())
@@ -51,23 +74,30 @@ class GachaViewModel(
         local.selectedUid?.takeIf { it in uids } ?: uids.firstOrNull()
     }.distinctUntilChanged()
 
-    private val summaryFlow = selectedUidFlow.flatMapLatest { uid ->
-        if (uid == null) {
-            flowOf(null)
-        } else {
-            gachaRepository.observeRecords(uid).map { records ->
-                UigfGachaParser.analyze(uid, records)
+    // Keep the expensive chronological sort independent of search input and other local actions.
+    private val analysisFlow = selectedUidFlow.flatMapLatest { uid ->
+        if (uid == null) return@flatMapLatest flowOf(null)
+        gachaRepository.observeRecords(uid).mapLatest { records ->
+            withContext(analysisDispatcher) {
+                val summary = UigfGachaParser.analyze(uid, records)
+                GachaAnalysis(summary, GachaAnalytics.monthly(records), GachaAnalytics.history(records, summary))
+            }
+        }.flatMapLatest { analysis ->
+            localState.map { it.historyFilter }.distinctUntilChanged().mapLatest { filter ->
+                val matches = withContext(analysisDispatcher) { GachaAnalytics.filter(analysis.history, filter) }
+                analysis to matches
             }
         }
-    }
+    }.onStart { emit(null) }
 
     val uiState: StateFlow<GachaUiState> = combine(
         trackedUids,
         selectedUidFlow,
-        summaryFlow,
+        analysisFlow,
         localState,
         accountRepository.observeAccounts(),
-    ) { uids, uid, summary, local, accounts ->
+    ) { uids, uid, result, local, accounts ->
+        val analysis = result?.first?.takeIf { it.summary.uid == uid }
         val roles = accounts.flatMap { account -> account.roles.map { GachaRole(account.id, it) } }
         val active = accounts.firstOrNull { it.isSelected }
         val target = roles.firstOrNull { it == local.role }
@@ -78,7 +108,13 @@ class GachaViewModel(
             syncRole = target,
             uids = uids,
             selectedUid = uid,
-            summary = summary?.takeIf { it.uid == uid },
+            summary = analysis?.summary,
+            rating = analysis?.rating,
+            months = analysis?.months.orEmpty(),
+            detailSheet = local.detailSheet.takeIf { local.detailUid == uid && analysis != null },
+            historyFilter = local.historyFilter,
+            history = if (analysis != null) result.second else emptyList(),
+            reportOptions = local.reportOptions,
             showImportSheet = local.showImportSheet,
             importText = local.importText,
             isImporting = local.isImporting,
@@ -104,6 +140,14 @@ class GachaViewModel(
             GachaAction.RequestExport,
             -> Unit
 
+            is GachaAction.OpenDetail -> {
+                val uid = uiState.value.takeIf { it.hasRecords }?.selectedUid ?: return
+                localState.update { it.copy(detailSheet = action.sheet, detailUid = uid) }
+            }
+            GachaAction.DismissDetail -> localState.update { it.copy(detailSheet = null, detailUid = null) }
+            is GachaAction.FilterHistory -> localState.update { it.copy(historyFilter = action.filter) }
+            is GachaAction.ConfigureReport -> localState.update { it.copy(reportOptions = action.options) }
+
             GachaAction.OpenImportSheet -> localState.update {
                 it.copy(showImportSheet = true, importError = null)
             }
@@ -127,7 +171,7 @@ class GachaViewModel(
             )
 
             is GachaAction.SelectUid -> localState.update {
-                it.copy(selectedUid = action.uid)
+                it.copy(selectedUid = action.uid, detailSheet = null, detailUid = null, historyFilter = GachaHistoryFilter())
             }
 
             is GachaAction.RequestClear -> localState.update {

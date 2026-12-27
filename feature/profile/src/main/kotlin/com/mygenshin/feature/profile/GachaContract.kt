@@ -2,11 +2,25 @@ package com.mygenshin.feature.profile
 
 import androidx.compose.runtime.Immutable
 import com.mygenshin.core.model.GachaAccountSummary
+import com.mygenshin.core.model.GachaAnalytics
+import com.mygenshin.core.model.GachaHistoryEntry
+import com.mygenshin.core.model.GachaHistoryFilter
+import com.mygenshin.core.model.GachaLuckRating
+import com.mygenshin.core.model.GachaMonthlyBucket
 import com.mygenshin.core.model.GenshinGameRole
 import java.util.Locale
 
 @Immutable
 data class GachaRole(val accountId: String, val role: GenshinGameRole)
+
+enum class GachaDetailSheet { HISTORY, REPORT }
+
+@Immutable
+data class GachaReportOptions(
+    val detailed: Boolean = false,
+    val dark: Boolean = true,
+    val hideUid: Boolean = true,
+)
 
 @Immutable
 data class GachaUiState(
@@ -15,6 +29,12 @@ data class GachaUiState(
     val uids: List<String> = emptyList(),
     val selectedUid: String? = null,
     val summary: GachaAccountSummary? = null,
+    val rating: GachaLuckRating? = summary?.let(GachaAnalytics::rate),
+    val months: List<GachaMonthlyBucket> = emptyList(),
+    val detailSheet: GachaDetailSheet? = null,
+    val historyFilter: GachaHistoryFilter = GachaHistoryFilter(),
+    val history: List<GachaHistoryEntry> = emptyList(),
+    val reportOptions: GachaReportOptions = GachaReportOptions(),
     val showImportSheet: Boolean = false,
     val importText: String = "",
     val isImporting: Boolean = false,
@@ -33,6 +53,10 @@ sealed interface GachaAction {
     data object CopyLink : GachaAction
     data object Sync : GachaAction
     data object Back : GachaAction
+    data class OpenDetail(val sheet: GachaDetailSheet) : GachaAction
+    data object DismissDetail : GachaAction
+    data class FilterHistory(val filter: GachaHistoryFilter) : GachaAction
+    data class ConfigureReport(val options: GachaReportOptions) : GachaAction
     data object OpenImportSheet : GachaAction
     data object DismissImportSheet : GachaAction
     data class UpdateImportText(val text: String) : GachaAction
