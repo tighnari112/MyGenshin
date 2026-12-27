@@ -1,7 +1,6 @@
 package com.mygenshin.core.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -104,21 +103,13 @@ fun GsTextField(
     val resolvedBg = if (backgroundColor.isSpecified) {
         backgroundColor
     } else {
-        colorScheme.surfaceContainerHigh
+        colorScheme.onSurface.copy(alpha = if (GsTheme.isDark) 0.10f else 0.055f)
     }
-    val showBorder = resolvedBg != Color.Transparent
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(resolvedBg, shape)
-            .then(
-                if (showBorder) {
-                    Modifier.border(0.75.dp, colorScheme.outline.copy(alpha = 0.55f), shape)
-                } else {
-                    Modifier
-                },
-            ),
+            .background(resolvedBg, shape),
     ) {
         CouiTextField(
             modifier = Modifier.fillMaxWidth(),

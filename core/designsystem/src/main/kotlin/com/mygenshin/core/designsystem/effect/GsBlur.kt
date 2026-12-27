@@ -11,15 +11,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.effect.CouiFloatingRenderer
-import com.itos.coui.effect.CouiGlassPanelDefaults
 import com.itos.coui.effect.couiGlassPanel
 import com.itos.coui.menu.ProvideCouiMenuBackdrop
+import com.itos.coui.messageinput.CouiMessageInputBarDefaults
+import com.itos.coui.navigation.CouiNavigationBarDefaults
 import com.itos.coui.shape.CouiShape
 import com.mygenshin.core.designsystem.theme.GsTheme
 
@@ -58,12 +60,13 @@ fun Modifier.gsBackdropSource(backdrop: GsBackdrop): Modifier {
 }
 
 /**
- * COUI-Kit frosted / liquid glass panel surface.
+ * COUI-Kit luminous floating glass surface (`CouiNavigationBarDefaults.material` +
+ * `CouiMessageInputBarDefaults.shadow`) backed by `couiGlassPanel` on Android 14+ (API 34+).
  *
- * On Android 14+ (API 34+) when blur is enabled and [backdrop] has an active source, uses COUI's
- * native `couiGlassPanel` shader pipeline with an independently owned `CouiFloatingRenderer.standalone()`.
- * Gracefully degrades to a crisp translucent surface on API 31–33, `reduceEffects`, `@Preview`,
- * or if shader compilation fails.
+ * Uses ColorOS 17's bright ColorDodge + Luminosity glass formula (matching `NavigationBar` and
+ * `MessageInputBar`) instead of the heavier dark-gray sheet preset. Callers should NOT apply
+ * `.clip(...)` after this modifier on API 34+, otherwise the outer shadow and contour glow
+ * will be clipped.
  */
 @Composable
 fun Modifier.gsFrostedSurface(
@@ -77,17 +80,27 @@ fun Modifier.gsFrostedSurface(
     val effects = GsTheme.effects
     val isDark = GsTheme.isDark
     val colorScheme = GsTheme.colorScheme
+    val density = LocalDensity.current.density
     val couiBackdrop = backdrop.coui
     val couiShape = (shape as? CouiShape) ?: CouiShape(cornerRadius)
     if (effects.blurEnabled && couiBackdrop != null && Build.VERSION.SDK_INT >= 34) {
         val renderer = remember { runCatching { CouiFloatingRenderer.standalone() }.getOrNull() }
         if (renderer != null) {
+            val luminousMaterial = CouiNavigationBarDefaults.material(dark = isDark)
+            val floatingShadow = remember(isDark, density, effects.contourGlowEnabled) {
+                CouiMessageInputBarDefaults.shadow(
+                    dark = isDark,
+                    density = density,
+                    contourGlowEnabled = effects.contourGlowEnabled,
+                )
+            }
             return this.couiGlassPanel(
                 backdrop = couiBackdrop,
                 renderer = renderer,
                 dark = isDark,
                 shape = couiShape,
-                material = CouiGlassPanelDefaults.material(dark = isDark),
+                material = luminousMaterial,
+                shadow = floatingShadow,
                 contourGlowEnabled = effects.contourGlowEnabled,
             )
         }
@@ -97,7 +110,7 @@ fun Modifier.gsFrostedSurface(
     val fallbackBorder = if (withGlassRim) {
         Modifier.border(
             width = 0.75.dp,
-            color = colorScheme.outline.copy(alpha = 0.45f),
+            color = colorScheme.outline.copy(alpha = 0.55f),
             shape = shape,
         )
     } else {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -49,6 +50,7 @@ import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.icon.Icon as CouiIcon
 import com.itos.coui.scroll.rememberCouiOverscrollEffect
+import com.itos.coui.topappbar.CouiTopAppBarDefaults
 import com.itos.coui.topappbar.TopAppBarButton
 import com.itos.coui.topappbar.TopAppBarSurface
 import com.mygenshin.core.designsystem.effect.GsBackdrop
@@ -120,7 +122,6 @@ fun GsCollapsingTopBar(
 ) {
     val colorScheme = GsTheme.colorScheme
     val density = LocalDensity.current
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val fraction = if (alwaysCollapsed) 1f else collapseFraction.coerceIn(0f, 1f)
     val hasSubtitle = !alwaysCollapsed && subtitle.isNotBlank()
     val expandedHeight = gsTopBarExpandedHeight(hasSubtitle)
@@ -151,6 +152,7 @@ fun GsCollapsingTopBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .windowInsetsPadding(CouiTopAppBarDefaults.windowInsets)
                 .height(currentHeight),
         ) {
             Box(
@@ -235,8 +237,7 @@ fun GsCollapsingTopBar(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .gsProgressiveTopBarBlur(topBackdrop)
-                .padding(top = statusBarTop),
+                .gsProgressiveTopBarBlur(topBackdrop),
         ) {
             barContent()
         }

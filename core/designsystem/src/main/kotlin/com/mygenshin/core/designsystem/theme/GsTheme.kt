@@ -182,6 +182,8 @@ private fun buildGsColorScheme(
     val onError = Color.White
     val errorContainer = if (isDark) Color(0xFF4B1E1E) else Color(0xFFFDE8E7)
     val onErrorContainer = if (isDark) Color(0xFFFFDAD6) else Color(0xFF8C1D18)
+    val outline = if (isDark) Color(0xFF3E424B) else Color(0xFFD5DAE2)
+    val dividerLine = if (isDark) Color(0xFF2E3138) else Color(0xFFE6E9EF)
 
     return GsColorScheme(
         primary = primary,
@@ -208,8 +210,8 @@ private fun buildGsColorScheme(
         onSurfaceContainerHigh = onSurface,
         surfaceContainerHighest = surfaceContainerHighest,
         onSurfaceContainerHighest = onSurface,
-        outline = coui.outlineVariant,
-        dividerLine = coui.outlineVariant,
+        outline = outline,
+        dividerLine = dividerLine,
         error = error,
         onError = onError,
         errorContainer = errorContainer,

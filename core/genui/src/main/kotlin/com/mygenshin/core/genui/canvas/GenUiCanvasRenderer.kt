@@ -948,9 +948,12 @@ fun GenUiCanvasView(
     val props = node.props
 
     val viewport = remember(props) { parseCanvasViewport(props) }
-    val heightDp = remember(props) {
-        ((props["height"] as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: 180f)
-            .takeIf { it.isFinite() }?.coerceIn(96f, 360f) ?: 180f
+    val heightDp = remember(props, viewport) {
+        val rawHeight = ((props["height"] as? JsonPrimitive)?.doubleOrNull?.toFloat() ?: viewport.height)
+            .takeIf { it.isFinite() } ?: 200f
+        // Respect viewport height so vertical legends & multi-row bars are never truncated
+        val minAspectHeight = (viewport.height * 0.92f).coerceIn(112f, 360f)
+        maxOf(rawHeight, minAspectHeight).coerceIn(112f, 440f)
     }
     val panZoomEnabled = remember(props) {
         val panZoom = props["panZoom"] as? JsonObject ?: return@remember false
@@ -1019,6 +1022,7 @@ fun GenUiCanvasView(
         Canvas(
             modifier = Modifier
                 .matchParentSize()
+                .padding(horizontal = 6.dp, vertical = 6.dp)
                 .pointerInput(scene, viewport) {
                     detectTapGestures { tap ->
                         val sx = size.width / viewport.width
@@ -1356,13 +1360,26 @@ private fun DrawScope.drawCanvasPrimitive(
                 CanvasTextAlign.Right -> -layout.size.width.toFloat()
             }
             val topY = -layout.size.height / 2f
+            // Clamp text inside visible canvas bounds so right/bottom chart labels never clip
+            val canvasWidthPx = viewport.width * safeSx
+            val canvasHeightPx = viewport.height * safeSy
+            val anchorPxX = primitive.x * safeSx
+            val anchorPxY = primitive.y * safeSy
+            val clampedX = alignedX.coerceIn(
+                minimumValue = -anchorPxX + 2f,
+                maximumValue = (canvasWidthPx - anchorPxX - layout.size.width - 2f).coerceAtLeast(-anchorPxX + 2f),
+            )
+            val clampedY = topY.coerceIn(
+                minimumValue = -anchorPxY + 2f,
+                maximumValue = (canvasHeightPx - anchorPxY - layout.size.height - 2f).coerceAtLeast(-anchorPxY + 2f),
+            )
             withTransform({
                 translate(primitive.x, primitive.y)
                 scale(1f / safeSx, 1f / safeSy, pivot = Offset.Zero)
             }) {
                 drawText(
                     textLayoutResult = layout,
-                    topLeft = Offset(alignedX, topY),
+                    topLeft = Offset(clampedX, clampedY),
                 )
             }
         }

@@ -31,6 +31,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.itos.coui.layout.Divider as CouiDivider
 import com.mygenshin.core.designsystem.theme.GsFontDownloadState
 import com.mygenshin.core.designsystem.theme.GsFontManager
 import com.mygenshin.core.designsystem.theme.GsFontPreset
@@ -286,12 +287,14 @@ fun ProfileScreen(
                         summary = "UID ${activeAccount.activeGameUid} · ${activeAccount.activeServerName}",
                         onClick = onOpenAccountManage,
                     )
+                    CouiDivider()
                     GsSwitchPreference(
                         title = "米游社每日自动签到",
                         summary = autoSignInSummary(autoSignInPrefs),
                         checked = autoSignInPrefs.enabled,
                         onCheckedChange = onToggleAutoSignIn,
                     )
+                    CouiDivider()
                     GsSwitchPreference(
                         title = "树脂与日常本地提醒",
                         summary = reminderSummary(reminderPrefs, notificationDenied),
@@ -306,6 +309,7 @@ fun ProfileScreen(
                         },
                     )
                     if (reminderPrefs.enabled) {
+                        CouiDivider()
                         val selectedIdx = ResinThresholdOptions.indexOf(reminderPrefs.clampedResinThreshold)
                             .let { if (it >= 0) it else 1 }
                         GsDropdownPreference(
@@ -334,6 +338,7 @@ fun ProfileScreen(
                     ),
                     onClick = onSyncWiki,
                 )
+                CouiDivider()
                 GsArrowPreference(
                     title = "导出本地备份 (JSON)",
                     summary = if (isExporting) "正在导出备份…" else exportStatus
@@ -347,6 +352,7 @@ fun ProfileScreen(
                         }
                     },
                 )
+                CouiDivider()
                 GsArrowPreference(
                     title = "从本地备份恢复",
                     summary = if (isRestoring) "正在处理恢复文件…" else restoreStatus
@@ -389,6 +395,7 @@ fun ProfileScreen(
                         onAction(ProfileAction.SetThemeMode(GsThemeMode.entries[index]))
                     },
                 )
+                CouiDivider()
                 GsDropdownPreference(
                     items = FontPresetOptions,
                     selectedIndex = currentPreset.ordinal,

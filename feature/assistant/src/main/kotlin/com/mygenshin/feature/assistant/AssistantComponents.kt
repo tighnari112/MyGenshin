@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -1349,11 +1351,17 @@ internal fun AssistantInputBar(
     val glassShape = CouiShape(actionCorner)
     val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val barBottom = contentPadding.calculateBottomPadding()
-    val effectiveBottomPadding = maxOf(imeBottom, barBottom)
+    val effectiveBottomPadding = maxOf(imeBottom, (barBottom - 4.dp).coerceAtLeast(0.dp))
+    val fadeScrim = Brush.verticalGradient(
+        0.0f to Color.Transparent,
+        0.35f to colorScheme.background.copy(alpha = 0.80f),
+        1.0f to colorScheme.background.copy(alpha = 0.96f),
+    )
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = effectiveBottomPadding),
+            .background(fadeScrim)
+            .padding(top = 10.dp, bottom = effectiveBottomPadding),
     ) {
         if (state.editingMessageId != null) {
             Row(
@@ -1430,8 +1438,10 @@ internal fun AssistantInputBar(
                             Modifier
                         },
                     )
-                    .clip(glassShape)
-                    .clickable { onAction(AssistantAction.OpenQuickParamsSheet) },
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onAction(AssistantAction.OpenQuickParamsSheet) },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1450,17 +1460,27 @@ internal fun AssistantInputBar(
                 modifier = Modifier
                     .height(controlHeight)
                     .widthIn(min = 72.dp)
-                    .gsFrostedSurface(backdrop, shape = glassShape, cornerRadius = actionCorner, withGlassRim = true)
-                    .background(
-                        color = when {
-                            state.isStreaming -> colorScheme.errorContainer
-                            hasInput -> colorScheme.primary
-                            else -> Color.Transparent
+                    .then(
+                        when {
+                            state.isStreaming -> Modifier
+                                .clip(glassShape)
+                                .background(colorScheme.errorContainer, glassShape)
+                            hasInput -> Modifier
+                                .clip(glassShape)
+                                .background(colorScheme.primary, glassShape)
+                            else -> Modifier.gsFrostedSurface(
+                                backdrop = backdrop,
+                                shape = glassShape,
+                                cornerRadius = actionCorner,
+                                withGlassRim = true,
+                            )
                         },
-                        shape = glassShape,
                     )
-                    .clip(glassShape)
-                    .clickable(enabled = state.isStreaming || hasInput) {
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        enabled = state.isStreaming || hasInput,
+                    ) {
                         if (state.isStreaming) {
                             onAction(AssistantAction.Stop)
                         } else {

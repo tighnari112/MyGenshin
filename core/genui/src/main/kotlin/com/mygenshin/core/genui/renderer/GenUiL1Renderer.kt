@@ -547,10 +547,12 @@ private fun RenderMetricGrid(
                         )
                         GsText(
                             text = if (unit.isNotBlank()) "$value$unit" else value,
-                            style = GsTheme.emphasized(GsTheme.textStyles.headline2, FontWeight.SemiBold)
-                                .copy(fontFeatureSettings = "tnum"),
+                            style = GsTheme.emphasized(
+                                if (columns >= 3) GsTheme.textStyles.subtitle else GsTheme.textStyles.headline2,
+                                FontWeight.SemiBold,
+                            ).copy(fontFeatureSettings = "tnum"),
                             color = valColor,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
@@ -733,67 +735,80 @@ private fun RenderDataTable(
             .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), GsTheme.shapes.cardInner),
     ) {
         val innerMaxWidthDp = (maxWidth.value - 16f).coerceAtLeast(160f)
-        val colGapDp = 10f
+        val colGapDp = if (colCount <= 3) 6f else 8f
         val totalGaps = colGapDp * (colCount - 1)
         val idealWidths = remember(headers, rows, colCount) {
             List(colCount) { c ->
                 val hLen = estimateGenUiCellWidthDp(headers.getOrNull(c).orEmpty())
                 val rLen = rows.maxOfOrNull { estimateGenUiCellWidthDp(it.getOrNull(c).orEmpty()) } ?: 0f
-                maxOf(hLen, rLen).coerceIn(56f, 168f)
+                maxOf(hLen, rLen).coerceIn(44f, if (colCount <= 3) 144f else 120f)
             }
         }
         val totalIdeal = idealWidths.sum() + totalGaps
         val colWidths = remember(idealWidths, innerMaxWidthDp, colCount) {
-            val available = (innerMaxWidthDp - totalGaps).coerceAtLeast(56f * colCount)
+            val available = (innerMaxWidthDp - totalGaps).coerceAtLeast(44f * colCount)
             when {
-                totalIdeal <= innerMaxWidthDp -> {
+                // Always fit 1..3 column tables cleanly within card width (no right-edge clipping)
+                colCount <= 3 || totalIdeal <= innerMaxWidthDp * 1.15f -> {
                     val scale = available / idealWidths.sum().coerceAtLeast(1f)
-                    idealWidths.map { (it * scale).dp }
-                }
-                colCount <= 3 && totalIdeal <= innerMaxWidthDp * 1.32f -> {
-                    val scale = available / idealWidths.sum().coerceAtLeast(1f)
-                    idealWidths.map { (it * scale).coerceAtLeast(56f).dp }
+                    val scaled = idealWidths.map { (it * scale).coerceAtLeast(44f) }
+                    val sumScaled = scaled.sum().coerceAtLeast(1f)
+                    val norm = if (sumScaled > available) available / sumScaled else 1f
+                    scaled.map { (it * norm).dp }
                 }
                 else -> idealWidths.map { it.dp }
             }
         }
-        val needsScroll = colWidths.sumOf { it.value.toDouble() }.toFloat() + totalGaps > innerMaxWidthDp + 1f
+        val needsScroll = colCount > 3 &&
+            (colWidths.sumOf { it.value.toDouble() }.toFloat() + totalGaps > innerMaxWidthDp + 1f)
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .let { if (needsScroll) it.horizontalScroll(rememberScrollState()) else it }
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (headers.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(colGapDp.dp)) {
-                    for (c in 0 until colCount) {
-                        GsText(
-                            text = headers.getOrNull(c).orEmpty(),
-                            style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold),
-                            color = colorScheme.onSurface,
-                            modifier = Modifier.width(colWidths[c]),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .let { if (needsScroll) it.horizontalScroll(rememberScrollState()) else it }
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (headers.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(colGapDp.dp)) {
+                        for (c in 0 until colCount) {
+                            GsText(
+                                text = headers.getOrNull(c).orEmpty(),
+                                style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.SemiBold),
+                                color = colorScheme.onSurface,
+                                modifier = Modifier.width(colWidths[c]),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Divider()
+                }
+                rows.forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(colGapDp.dp)) {
+                        for (c in 0 until colCount) {
+                            GsText(
+                                text = row.getOrNull(c).orEmpty(),
+                                style = GsTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                                color = colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.width(colWidths[c]),
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
-                Divider()
             }
-            rows.forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(colGapDp.dp)) {
-                    for (c in 0 until colCount) {
-                        GsText(
-                            text = row.getOrNull(c).orEmpty(),
-                            style = GsTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
-                            color = colorScheme.onSurfaceVariantSummary,
-                            modifier = Modifier.width(colWidths[c]),
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+            if (needsScroll) {
+                GsText(
+                    text = "← 左右滑动查看全部 $colCount 列 →",
+                    style = GsTheme.textStyles.footnote2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
+                )
             }
         }
     }

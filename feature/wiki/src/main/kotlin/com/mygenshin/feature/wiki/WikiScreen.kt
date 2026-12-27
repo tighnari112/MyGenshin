@@ -383,7 +383,7 @@ private fun WikiSearchBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = GsTheme.spacing.pageHorizontal)
             .padding(bottom = 10.dp),
     ) {
         GsTextField(
@@ -391,7 +391,7 @@ private fun WikiSearchBar(
             onValueChange = onQueryChange,
             modifier = Modifier.fillMaxWidth(),
             insideMargin = DpSize(14.dp, 12.dp),
-            cornerRadius = 18.dp,
+            cornerRadius = 24.dp,
             label = "搜索名称、拼音、别名或机制",
             useLabelAsPlaceholder = true,
             singleLine = true,
