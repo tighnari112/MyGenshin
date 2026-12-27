@@ -2,7 +2,6 @@ package com.mygenshin.core.ui
 
 import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +28,6 @@ import com.itos.coui.chip.ChipTab
 import com.itos.coui.chip.ChipTabRow
 import com.itos.coui.chip.CouiChipTabItem
 import com.itos.coui.effect.CouiFloatingRenderer
-import com.itos.coui.shape.CouiCapsuleShape
 import com.mygenshin.core.designsystem.theme.GsTheme
 
 internal val LocalChipSurface = staticCompositionLocalOf { Color.Unspecified }
@@ -71,11 +69,7 @@ fun GsChip(
         val renderer = remember { runCatching { CouiFloatingRenderer.standalone() }.getOrNull() }
         if (renderer != null) {
             GsControlSurface(modifier) { backdrop ->
-                // The native unchecked preset has zero edge width and elevation.
                 ChipTab(
-                    modifier = Modifier.border(
-                        0.75.dp, GsTheme.colorScheme.primary.copy(alpha = if (selected) 0.36f else 0.16f), CouiCapsuleShape,
-                    ),
                     selected = selected,
                     label = label,
                     onClick = onClick,
