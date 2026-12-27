@@ -1136,6 +1136,7 @@ class AiChatRepositoryImpl(
                   - gs.ui.validate(envelopes, extension?)：预校验结构、预算与图鉴实体
                   - gs.ui.emit(envelopes, extension?)：向客户端实时推送原生交互界面（不占用回复 Token）
                   注意：动态伤害计算器、词条收益模拟器等交互工具必须用通用控件（Slider/Switch/ChoicePicker/Stepper/MetricGrid/CanvasView）+ L2 extension.logic.script 组合生成，严禁假设存在专用硬编码计算器组件。
+                  CanvasView 绘图前查 gs.ui.catalog.guide("canvas_l3")。横条标签与条心对齐，堆叠条统一圆角裁剪并逐段标注同色图例。
                 - 【仅在用户明确要求写入时允许】gs.plan.addCharacterPlan({query, from_level, to_level, from_normal?, to_normal?, from_skill?, to_skill?, from_burst?, to_burst?}) / gs.plan.addWeaponPlan({query, from_level, to_level}) / gs.team.save({title, subtitle?, members:[{name, role?, weapon?, artifact?}], rotation?, substitutes?, tags?})
             """.trimIndent(),
             parametersSchema = buildJsonObject {

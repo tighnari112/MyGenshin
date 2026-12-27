@@ -35,6 +35,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.icon.Icon
 import com.itos.coui.scroll.couiVerticalScroll
+import com.itos.coui.shape.CouiShape
+import com.mygenshin.core.designsystem.effect.gsFrostedSurface
 import com.mygenshin.core.designsystem.effect.gsSpotlight
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
@@ -58,6 +60,7 @@ import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsCard
 import com.mygenshin.core.ui.GsChip
+import com.mygenshin.core.ui.GsControlSurface
 import com.mygenshin.core.ui.GsChipStrip
 import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsEmptyState
@@ -406,38 +409,44 @@ private fun BoxQuickHubTile(
 ) {
     val colorScheme = GsTheme.colorScheme
     val shapes = GsTheme.shapes
-    Column(
-        modifier = modifier
-            .gsSpringPress(enabled = true, inScrollable = true)
-            .gsClip(shapes.cardInner)
-            .gsBackground(colorScheme.surfaceContainer, shapes.cardInner)
-            .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), shapes.cardInner)
-            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            imageVector = symbol,
-            contentDescription = title,
-            tint = colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-        )
-        Spacer(Modifier.height(2.dp))
-        GsText(
-            text = title,
-            style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.SemiBold),
-            color = colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        GsText(
-            text = subtitle,
-            style = GsTheme.textStyles.footnote2,
-            color = colorScheme.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    val shape = CouiShape(shapes.cardInner)
+    GsControlSurface(modifier, shape) { backdrop ->
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .gsSpringPress(enabled = true, inScrollable = true)
+                .then(
+                    if (backdrop != null) Modifier.gsFrostedSurface(backdrop, shape)
+                    else Modifier.gsBackground(colorScheme.surfaceContainer, shapes.cardInner),
+                )
+                .gsClip(shapes.cardInner)
+                .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.45f), shapes.cardInner)
+                .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = symbol,
+                contentDescription = title,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.height(2.dp))
+            GsText(
+                text = title,
+                style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.SemiBold),
+                color = colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            GsText(
+                text = subtitle,
+                style = GsTheme.textStyles.footnote2,
+                color = colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

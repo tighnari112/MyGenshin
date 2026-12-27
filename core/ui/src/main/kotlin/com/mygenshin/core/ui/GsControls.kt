@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +63,7 @@ import com.itos.coui.dialog.CouiDialogActionStyle
 import com.itos.coui.dialog.CouiDialogDefaults
 import com.itos.coui.dialog.CouiDialogPlacement
 import com.itos.coui.dialog.Dialog as CouiDialog
+import com.itos.coui.effect.CouiFloatingRenderer
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.icon.Icon as CouiIcon
 import com.itos.coui.input.CouiHapticFeedback
@@ -74,6 +76,7 @@ import com.itos.coui.menu.couiMenuAnchor
 import com.itos.coui.menu.rememberCouiMenuAnchor
 import com.itos.coui.menu.rememberCouiWindowBackdrop
 import com.itos.coui.progressbar.ProgressBar as CouiProgressBar
+import com.itos.coui.shape.CouiCapsuleShape
 import com.itos.coui.sheet.BottomSheet as CouiBottomSheet
 import com.itos.coui.sheet.CouiSheetButton
 import com.itos.coui.sheet.CouiSheetDefaults
@@ -180,12 +183,18 @@ fun GsButton(
         else -> CouiButtonDefaults.secondaryColors(isDark)
     }
     val safeBackdrop = if (Build.VERSION.SDK_INT >= 34 && GsTheme.effects.blurEnabled) {
-        backdrop?.coui
+        // Button creates its own renderer and exposes no renderer parameter in 17.0.2.
+        backdrop?.coui?.takeIf { remember { runCatching { CouiFloatingRenderer.standalone() }.isSuccess } }
     } else {
         null
     }
+    // The light secondary material overlays 80% white. Retain the capsule
+    // boundary against white cards even when no spotlight is active.
+    val outline = if (safeBackdrop != null && !isDark && style == CouiButtonStyle.Secondary) {
+        Modifier.border(0.75.dp, colorScheme.primary.copy(alpha = if (enabled) 0.24f else 0.12f), CouiCapsuleShape)
+    } else Modifier
     CouiButton(
-        modifier = modifier,
+        modifier = modifier.then(outline),
         onClick = onClick,
         enabled = enabled,
         backdrop = safeBackdrop,

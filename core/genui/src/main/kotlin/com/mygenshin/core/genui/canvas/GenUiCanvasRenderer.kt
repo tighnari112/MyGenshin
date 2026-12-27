@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
@@ -86,6 +88,8 @@ data class CanvasRect(
     val top: Float,
     val right: Float,
     val bottom: Float,
+    val rx: Float = 0f,
+    val ry: Float = rx,
 ) {
     val width: Float get() = right - left
     val height: Float get() = bottom - top
@@ -236,6 +240,7 @@ data class CanvasTextPrimitive(
     val fontWeight: FontWeight,
     val alpha: Float,
     override val interaction: CanvasInteraction? = null,
+    val legendColor: String? = null,
 ) : CanvasPrimitive
 
 sealed interface CanvasNode
@@ -487,6 +492,7 @@ private class SceneBuilder(
             out += CanvasDrawNode(primitive)
             collectHitTarget(primitive, parentAffine)
         }
+        out.layoutChartRows()
         return out
     }
 
@@ -515,19 +521,7 @@ private class SceneBuilder(
                 val w = dynDouble(obj["width"], scope)?.toFloat()?.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
                 val h = dynDouble(obj["height"], scope)?.toFloat()?.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
                 if (w <= 0f || h <= 0f) return null
-                val rx = dynDouble(
-                    obj["rx"] ?: obj["radius"] ?: obj["cornerRadius"],
-                    scope,
-                )?.toFloat()?.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: 0f
-                val ryRaw = if (obj.containsKey("ry")) {
-                    dynDouble(obj["ry"], scope)?.toFloat()?.takeIf { it.isFinite() }?.coerceAtLeast(0f) ?: rx
-                } else {
-                    rx
-                }
-                val maxRx = w / 2f
-                val maxRy = h / 2f
-                val clampedRx = min(rx, maxRx)
-                val clampedRy = min(ryRaw, maxRy)
+                val (clampedRx, clampedRy) = cornerRadii(obj, scope, w, h)
                 val rounded = type == "roundrect" || clampedRx > 0f || clampedRy > 0f
                 val style = resolveStyle(obj, scope, defaultFill = "primary", defaultStroke = null)
                 CanvasRectPrimitive(x, y, w, h, clampedRx, clampedRy, rounded, style, interaction)
@@ -575,7 +569,7 @@ private class SceneBuilder(
                 val y = resolveY(obj, "dy", "y", scope, 0f)
                 val text = DynamicValueEvaluator.resolveString(obj["text"], dataModel, scope)
                 if (text.isEmpty()) return null
-                val sizeSp = dynDouble(obj["size"], scope)?.toFloat()?.takeIf { it.isFinite() }
+                val sizeSp = dynDouble(obj["size"] ?: obj["fontSize"], scope)?.toFloat()?.takeIf { it.isFinite() }
                     ?.coerceIn(4f, 96f) ?: 10.5f
                 val colorToken = resolveOptionalToken(obj["color"], scope) ?: "onSurface"
                 val align = when (
@@ -585,10 +579,13 @@ private class SceneBuilder(
                     "right" -> CanvasTextAlign.Right
                     else -> CanvasTextAlign.Left
                 }
-                val alpha = dynDouble(obj["alpha"], scope)?.toFloat()?.takeIf { it.isFinite() }
+                val alpha = dynDouble(obj["alpha"] ?: obj["opacity"], scope)?.toFloat()?.takeIf { it.isFinite() }
                     ?.coerceIn(0f, 1f) ?: 1f
                 val fontWeight = parseFontWeight(obj["fontWeight"], scope)
-                CanvasTextPrimitive(x, y, text, sizeSp, colorToken, align, fontWeight, alpha, interaction)
+                CanvasTextPrimitive(
+                    x, y, text, sizeSp, colorToken, align, fontWeight, alpha, interaction,
+                    legendColor = resolveOptionalToken(obj["legendColor"], scope),
+                )
             }
             else -> null
         }
@@ -606,7 +603,7 @@ private class SceneBuilder(
         val stroke = resolveOptionalToken(obj["stroke"], scope)
             ?: if (defaultFill == null && defaultStroke != null) colorAlias else null
         val gradient = resolveGradient(obj["gradient"], scope)
-        val alpha = dynDouble(obj["alpha"], scope)?.toFloat()?.takeIf { it.isFinite() }
+        val alpha = dynDouble(obj["alpha"] ?: obj["opacity"], scope)?.toFloat()?.takeIf { it.isFinite() }
             ?.coerceIn(0f, 1f) ?: 1f
         val strokeWidth = dynDouble(obj["strokeWidth"], scope)?.toFloat()?.takeIf { it.isFinite() }
             ?.coerceIn(0f, 64f) ?: 1.5f
@@ -732,14 +729,22 @@ private class SceneBuilder(
         )
     }
 
+    private fun cornerRadii(obj: JsonObject, scope: String, width: Float, height: Float): Pair<Float, Float> {
+        val rx = dynDouble(obj["rx"] ?: obj["radius"] ?: obj["cornerRadius"] ?: obj["ry"], scope) ?: 0.0
+        val ry = dynDouble(obj["ry"], scope) ?: rx
+        return rx.toFloat().coerceIn(0f, width / 2) to ry.toFloat().coerceIn(0f, height / 2)
+    }
+
     private fun parseClipRect(obj: JsonObject, scope: String): CanvasRect? {
-        val c = obj["clip"] as? JsonObject ?: return null
+        val clip = obj["clip"] as? JsonObject ?: return null
+        val c = (clip["roundRect"] ?: clip["rect"]) as? JsonObject ?: clip
         val x = dynDouble(c["x"], scope)?.toFloat()?.takeIf { it.isFinite() } ?: return null
         val y = dynDouble(c["y"], scope)?.toFloat()?.takeIf { it.isFinite() } ?: return null
         val w = dynDouble(c["width"], scope)?.toFloat()?.takeIf { it.isFinite() } ?: return null
         val h = dynDouble(c["height"], scope)?.toFloat()?.takeIf { it.isFinite() } ?: return null
         if (w <= 0f || h <= 0f) return null
-        return CanvasRect(x, y, x + w, y + h)
+        val (rx, ry) = cornerRadii(c, scope, w, h)
+        return CanvasRect(x, y, x + w, y + h, rx, ry)
     }
 
     private fun resolveX(
@@ -1029,20 +1034,18 @@ fun GenUiCanvasView(
                 .padding(horizontal = 6.dp, vertical = 6.dp)
                 .pointerInput(scene, viewport) {
                     detectTapGestures { tap ->
-                        val sx = size.width / viewport.width
-                        val sy = size.height / viewport.height
-                        if (sx <= 0f || sy <= 0f) return@detectTapGestures
+                        val fit = CanvasFit(viewport, size.width.toFloat(), size.height.toFloat())
+                        if (fit.scale <= 0f) return@detectTapGestures
                         val centerPx = Offset(size.width / 2f, size.height / 2f)
                         val curZoom = zoom.coerceAtLeast(0.01f)
                         val basePx = Offset(
                             centerPx.x + (tap.x - panOffset.x - centerPx.x) / curZoom,
                             centerPx.y + (tap.y - panOffset.y - centerPx.y) / curZoom,
                         )
-                        val vx = basePx.x / sx
-                        val vy = basePx.y / sy
-                        val avgScale = (sx + sy) / 2f
-                        val slopPerDp = density / avgScale.coerceAtLeast(0.01f)
-                        val hit = findHitTarget(scene.hitTargets, vx, vy, slopScale = slopPerDp)
+                        val point = fit.toViewport(basePx)
+                        val hit = findHitTarget(
+                            scene.hitTargets, point.x, point.y, slopScale = density / (fit.scale * curZoom),
+                        )
                         selectedHit = if (hit?.tooltip != null) hit else null
                         val actionName = hit?.actionName
                         if (!actionName.isNullOrBlank()) {
@@ -1063,22 +1066,15 @@ fun GenUiCanvasView(
                     }
                 },
         ) {
-            val sx = size.width / viewport.width
-            val sy = size.height / viewport.height
+            val fit = CanvasFit(viewport, size.width, size.height)
+            if (fit.scale <= 0f) return@Canvas
             withTransform({
                 if (panOffset != Offset.Zero) translate(panOffset.x, panOffset.y)
                 if (zoom != 1f) scale(zoom, zoom, pivot = Offset(size.width / 2f, size.height / 2f))
+                translate(fit.origin.x, fit.origin.y)
+                scale(fit.scale, fit.scale, pivot = Offset.Zero)
             }) {
-                withTransform({ scale(sx, sy, pivot = Offset.Zero) }) {
-                    drawCanvasNodes(
-                        nodes = scene.roots,
-                        palette = palette,
-                        textMeasurer = textMeasurer,
-                        viewport = viewport,
-                        scaleX = sx,
-                        scaleY = sy,
-                    )
-                }
+                drawCanvasNodes(scene.roots, palette, textMeasurer, viewport, fit.scale)
             }
         }
 
@@ -1137,8 +1133,7 @@ private fun DrawScope.drawCanvasNodes(
     palette: GenUiCanvasPalette,
     textMeasurer: TextMeasurer,
     viewport: CanvasViewport,
-    scaleX: Float,
-    scaleY: Float,
+    pixelsPerUnit: Float,
 ) {
     for (node in nodes) {
         when (node) {
@@ -1147,13 +1142,12 @@ private fun DrawScope.drawCanvasNodes(
                 palette = palette,
                 textMeasurer = textMeasurer,
                 viewport = viewport,
-                scaleX = scaleX,
-                scaleY = scaleY,
+                pixelsPerUnit = pixelsPerUnit,
             )
             is CanvasGroupNode -> {
                 val t = node.transform
                 if (t.isIdentity) {
-                    drawGroupContents(node, palette, textMeasurer, viewport, scaleX, scaleY)
+                    drawGroupContents(node, palette, textMeasurer, viewport, pixelsPerUnit)
                 } else {
                     withTransform({
                         if (t.translateX != 0f || t.translateY != 0f) {
@@ -1164,7 +1158,7 @@ private fun DrawScope.drawCanvasNodes(
                             scale(t.scaleX, t.scaleY, pivot = Offset.Zero)
                         }
                     }) {
-                        drawGroupContents(node, palette, textMeasurer, viewport, scaleX, scaleY)
+                        drawGroupContents(node, palette, textMeasurer, viewport, pixelsPerUnit)
                     }
                 }
             }
@@ -1177,16 +1171,22 @@ private fun DrawScope.drawGroupContents(
     palette: GenUiCanvasPalette,
     textMeasurer: TextMeasurer,
     viewport: CanvasViewport,
-    scaleX: Float,
-    scaleY: Float,
+    pixelsPerUnit: Float,
 ) {
     val clip = group.clip
-    if (clip != null) {
+    if (clip != null && clip.rx > 0f && clip.ry > 0f) {
+        val path = Path().apply {
+            addRoundRect(RoundRect(clip.left, clip.top, clip.right, clip.bottom, CornerRadius(clip.rx, clip.ry)))
+        }
+        clipPath(path) {
+            drawCanvasNodes(group.children, palette, textMeasurer, viewport, pixelsPerUnit)
+        }
+    } else if (clip != null) {
         clipRect(left = clip.left, top = clip.top, right = clip.right, bottom = clip.bottom) {
-            drawCanvasNodes(group.children, palette, textMeasurer, viewport, scaleX, scaleY)
+            drawCanvasNodes(group.children, palette, textMeasurer, viewport, pixelsPerUnit)
         }
     } else {
-        drawCanvasNodes(group.children, palette, textMeasurer, viewport, scaleX, scaleY)
+        drawCanvasNodes(group.children, palette, textMeasurer, viewport, pixelsPerUnit)
     }
 }
 
@@ -1195,8 +1195,7 @@ private fun DrawScope.drawCanvasPrimitive(
     palette: GenUiCanvasPalette,
     textMeasurer: TextMeasurer,
     viewport: CanvasViewport,
-    scaleX: Float,
-    scaleY: Float,
+    pixelsPerUnit: Float,
 ) {
     val viewportSize = Size(viewport.width, viewport.height)
     when (primitive) {
@@ -1330,10 +1329,8 @@ private fun DrawScope.drawCanvasPrimitive(
         is CanvasTextPrimitive -> {
             if (primitive.alpha <= 0f) return
             val color = palette.resolve(primitive.colorToken, primitive.alpha)
-            val safeSx = scaleX.coerceAtLeast(0.1f)
-            val safeSy = scaleY.coerceAtLeast(0.1f)
-            val uniformScale = min(safeSx, safeSy)
-            val targetPx = (primitive.sizeSp * uniformScale).coerceIn(4f, 512f)
+            val targetPx = (primitive.sizeSp * pixelsPerUnit).coerceIn(4f, 512f)
+            val markerWidth = if (primitive.legendColor != null) targetPx * 1.4f else 0f
             val layout = textMeasurer.measure(
                 text = AnnotatedString(primitive.text),
                 style = TextStyle(
@@ -1342,20 +1339,21 @@ private fun DrawScope.drawCanvasPrimitive(
                     fontWeight = primitive.fontWeight,
                 ),
             )
+            val width = layout.size.width + markerWidth
             val alignedX = when (primitive.align) {
                 CanvasTextAlign.Left -> 0f
-                CanvasTextAlign.Center -> -layout.size.width / 2f
-                CanvasTextAlign.Right -> -layout.size.width.toFloat()
+                CanvasTextAlign.Center -> -width / 2f
+                CanvasTextAlign.Right -> -width
             }
             val topY = -layout.size.height / 2f
             // Clamp text inside visible canvas bounds so right/bottom chart labels never clip
-            val canvasWidthPx = viewport.width * safeSx
-            val canvasHeightPx = viewport.height * safeSy
-            val anchorPxX = primitive.x * safeSx
-            val anchorPxY = primitive.y * safeSy
+            val canvasWidthPx = viewport.width * pixelsPerUnit
+            val canvasHeightPx = viewport.height * pixelsPerUnit
+            val anchorPxX = primitive.x * pixelsPerUnit
+            val anchorPxY = primitive.y * pixelsPerUnit
             val clampedX = alignedX.coerceIn(
                 minimumValue = -anchorPxX + 2f,
-                maximumValue = (canvasWidthPx - anchorPxX - layout.size.width - 2f).coerceAtLeast(-anchorPxX + 2f),
+                maximumValue = (canvasWidthPx - anchorPxX - width - 2f).coerceAtLeast(-anchorPxX + 2f),
             )
             val clampedY = topY.coerceIn(
                 minimumValue = -anchorPxY + 2f,
@@ -1363,11 +1361,18 @@ private fun DrawScope.drawCanvasPrimitive(
             )
             withTransform({
                 translate(primitive.x, primitive.y)
-                scale(1f / safeSx, 1f / safeSy, pivot = Offset.Zero)
+                scale(1f / pixelsPerUnit, 1f / pixelsPerUnit, pivot = Offset.Zero)
             }) {
+                primitive.legendColor?.let {
+                    drawCircle(
+                        color = palette.resolve(it, primitive.alpha),
+                        radius = targetPx * 0.4f,
+                        center = Offset(clampedX + targetPx * 0.4f, clampedY + layout.size.height / 2f),
+                    )
+                }
                 drawText(
                     textLayoutResult = layout,
-                    topLeft = Offset(clampedX, clampedY),
+                    topLeft = Offset(clampedX + markerWidth, clampedY),
                 )
             }
         }

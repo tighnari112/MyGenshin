@@ -119,3 +119,7 @@ fun Modifier.gsFrostedSurface(
         .then(fallbackBorder)
         .clip(shape)
 }
+
+/** Terminal stops of COUI 17.0.2's internal MessageInputBarSurface gradient. */
+@Composable
+fun gsMessageMaskEnd(): Color = if (GsTheme.isDark) Color(0xCC19191A) else Color(0xFFF0F1F2)

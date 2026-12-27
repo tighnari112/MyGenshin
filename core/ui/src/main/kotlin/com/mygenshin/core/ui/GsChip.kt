@@ -2,6 +2,7 @@ package com.mygenshin.core.ui
 
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,9 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -34,9 +33,6 @@ import com.itos.coui.shape.CouiCapsuleShape
 import com.mygenshin.core.designsystem.theme.GsTheme
 
 internal val LocalChipSurface = staticCompositionLocalOf { Color.Unspecified }
-
-@Composable
-private fun chipSurfaceColor() = LocalChipSurface.current.takeOrElse { GsTheme.colorScheme.background }
 
 /** ChipTab cancels a press during scroll. Button takes over drags, so wrap its fallback instead. */
 @Composable
@@ -74,17 +70,19 @@ fun GsChip(
     if (Build.VERSION.SDK_INT >= 34 && GsTheme.effects.blurEnabled) {
         val renderer = remember { runCatching { CouiFloatingRenderer.standalone() }.getOrNull() }
         if (renderer != null) {
-            val backdrop = rememberCouiBackdrop()
-            Box(modifier) {
-                Box(Modifier.matchParentSize().clip(CouiCapsuleShape).couiBackdrop(backdrop).background(chipSurfaceColor()))
+            GsControlSurface(modifier) { backdrop ->
+                // The native unchecked preset has zero edge width and elevation.
                 ChipTab(
+                    modifier = Modifier.border(
+                        0.75.dp, GsTheme.colorScheme.primary.copy(alpha = if (selected) 0.36f else 0.16f), CouiCapsuleShape,
+                    ),
                     selected = selected,
                     label = label,
                     onClick = onClick,
-                    backdrop = backdrop,
+                    backdrop = checkNotNull(backdrop?.coui),
                     renderer = renderer,
                     icon = icon,
-                    selectedColor = selectedColor,
+                    selectedColor = selectedColor.copy(alpha = 0.88f),
                     selectedContentColor = selectedContentColor,
                 )
             }
@@ -117,14 +115,14 @@ fun GsChipTabs(
         if (renderers != null) {
             val backdrop = rememberCouiBackdrop()
             Box(modifier.fillMaxWidth()) {
-                Box(Modifier.matchParentSize().couiBackdrop(backdrop).background(chipSurfaceColor()))
+                Box(Modifier.matchParentSize().couiBackdrop(backdrop).background(controlSurfaceColor()))
                 ChipTabRow(
                     items = labels.mapIndexed { index, label -> CouiChipTabItem(index, label) },
                     selectedKey = selectedIndex,
                     onSelectedKeyChange = { onSelect(it as Int) },
                     backdrop = backdrop,
                     renderers = renderers,
-                    selectedColor = GsTheme.colorScheme.primary,
+                    selectedColor = GsTheme.colorScheme.primary.copy(alpha = 0.88f),
                     selectedContentColor = GsTheme.colorScheme.onPrimary,
                 )
             }

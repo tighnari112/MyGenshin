@@ -235,6 +235,7 @@ fun WikiScreen(
                     .padding(bottom = GsTheme.spacing.cardGap),
             ) {
                 GsSegmentedTabs(
+                    glass = true,
                     tabs = WikiTab.entries.map { it.label },
                     selectedIndex = state.selectedTab.ordinal,
                     onSelect = { index ->
@@ -395,7 +396,7 @@ private fun WikiSearchBar(
             cancelText = "取消",
             clearDescription = "清空搜索",
             dark = GsTheme.isDark,
-            shadowProgress = maxOf(0.85f, collapseFraction),
+            shadowProgress = collapseFraction,
         )
     } else {
         Box(

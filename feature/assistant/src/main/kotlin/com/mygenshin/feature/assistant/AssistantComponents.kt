@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
@@ -42,6 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -73,6 +75,7 @@ import com.itos.coui.scroll.couiVerticalScroll
 import com.itos.coui.textfield.TextField
 import com.mygenshin.core.designsystem.effect.gsSpotlight
 import com.mygenshin.core.designsystem.effect.gsSpringPress
+import com.mygenshin.core.designsystem.effect.gsMessageMaskEnd
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
@@ -1341,7 +1344,17 @@ internal fun AssistantInputBar(
     // whichever is larger. MessageInputBar handles any remaining system navigation inset.
     val ime = if (LocalInspectionMode.current) WindowInsets(0, 0, 0, 0) else rememberCouiImeInsets()
     val tabs = WindowInsets(bottom = (contentPadding.calculateBottomPadding() - 16.dp).coerceAtLeast(0.dp))
-    Column(modifier = modifier.windowInsetsPadding(ime.union(tabs))) {
+    val bottom = ime.union(tabs)
+    val mask = if (Build.VERSION.SDK_INT >= 34 && GsTheme.effects.blurEnabled) gsMessageMaskEnd() else colorScheme.surface
+    // Continue the native surface's final color through the space reserved for the
+    // floating tabs. The IME already occupies its inset, including during animation.
+    Column(
+        modifier = modifier.drawBehind {
+            val inset = bottom.getBottom(this).toFloat()
+            val gap = inset - ime.getBottom(this)
+            if (gap > 0f) drawRect(mask, Offset(0f, size.height - inset), Size(size.width, gap))
+        }.windowInsetsPadding(bottom),
+    ) {
         if (state.editingMessageId != null) {
             Row(
                 modifier = Modifier

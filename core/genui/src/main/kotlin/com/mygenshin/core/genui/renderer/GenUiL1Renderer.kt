@@ -56,6 +56,7 @@ import com.mygenshin.core.ui.GsAvatar
 import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsCheckboxPreference
 import com.mygenshin.core.ui.GsChip
+import com.mygenshin.core.ui.GsControlSurface
 import com.mygenshin.core.ui.GsElementChip
 import com.mygenshin.core.ui.GsLinearProgressIndicator
 import com.mygenshin.core.ui.GsNetworkImage
@@ -368,6 +369,7 @@ private fun RenderTabs(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         GsSegmentedTabs(
+            glass = true,
             tabs = tabDefs.map { it.first },
             selectedIndex = boundIndex,
             onSelect = { next ->
@@ -873,20 +875,22 @@ private fun RenderButton(
     val completedKey = "$eventName:${(resolvedContext["title"] as? JsonPrimitive)?.contentOrNull.orEmpty()}"
     val isCompleted = eventName.isNotBlank() && completedKey in ctx.completedActionKeys
 
-    GsTextButton(
-        text = if (isCompleted) "已完成" else label,
-        enabled = !isCompleted && (eventName.isNotBlank() || fnCallName.isNotBlank()),
-        onClick = {
-            when {
-                eventName.isNotBlank() -> ctx.onGestureAction(node.id, eventName, resolvedContext)
-                fnCallName.isNotBlank() -> ctx.onLocalFunctionCall(fnCallName, resolvedFnArgs)
-            }
-        },
-        minHeight = 38.dp,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        primary = variant == "primary",
-        modifier = modifier,
-    )
+    GsControlSurface(modifier) { backdrop ->
+        GsTextButton(
+            text = if (isCompleted) "已完成" else label,
+            enabled = !isCompleted && (eventName.isNotBlank() || fnCallName.isNotBlank()),
+            onClick = {
+                when {
+                    eventName.isNotBlank() -> ctx.onGestureAction(node.id, eventName, resolvedContext)
+                    fnCallName.isNotBlank() -> ctx.onLocalFunctionCall(fnCallName, resolvedFnArgs)
+                }
+            },
+            minHeight = 38.dp,
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            primary = variant == "primary",
+            backdrop = backdrop,
+        )
+    }
 }
 
 @Composable
@@ -1110,26 +1114,32 @@ private fun RenderStepper(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GsTextButton(
-                text = "−",
-                enabled = current > minVal,
-                onClick = { ctx.onUserInput(resolvedPath, JsonPrimitive((current - step).coerceAtLeast(minVal))) },
-                minHeight = 32.dp,
-                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-            )
+            GsControlSurface { backdrop ->
+                GsTextButton(
+                    text = "−",
+                    enabled = current > minVal,
+                    onClick = { ctx.onUserInput(resolvedPath, JsonPrimitive((current - step).coerceAtLeast(minVal))) },
+                    backdrop = backdrop,
+                    minHeight = 32.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
             GsText(
                 text = "$current$unit",
                 style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.SemiBold)
                     .copy(fontFeatureSettings = "tnum"),
                 color = GsTheme.colorScheme.onSurface,
             )
-            GsTextButton(
-                text = "+",
-                enabled = current < maxVal,
-                onClick = { ctx.onUserInput(resolvedPath, JsonPrimitive((current + step).coerceAtMost(maxVal))) },
-                minHeight = 32.dp,
-                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-            )
+            GsControlSurface { backdrop ->
+                GsTextButton(
+                    text = "+",
+                    enabled = current < maxVal,
+                    onClick = { ctx.onUserInput(resolvedPath, JsonPrimitive((current + step).coerceAtMost(maxVal))) },
+                    backdrop = backdrop,
+                    minHeight = 32.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
         }
     }
 }

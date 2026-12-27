@@ -137,6 +137,8 @@ internal class PtcUiToolHandler(
             put("rules", buildJsonArray {
                 add(JsonPrimitive("viewport: {width, height} + 可选 coordinateMapping: {domainX:[min,max], domainY:[min,max]}"))
                 add(JsonPrimitive("支持 path(d)/line/rect/roundRect/circle/arc/polygon/text/group(transform/clip/forEach)"))
+                add(JsonPrimitive("text: x 按 align(left/center/right) 对齐，y 为行中心，size 为视口单位。横条两侧文字 y=条顶+条高/2，预留数字宽度。"))
+                add(JsonPrimitive("堆叠占比条用 group.clip={x,y,width,height,radius} 统一裁剪直角色段。组外每段配一行 text，legendColor 与色段 fill 一致，说明占比的分母。"))
                 add(JsonPrimitive("颜色仅使用语义主题 Token：primary/secondary/onSurface/onSurfaceVariant/outline/error/element.pyro..geo"))
                 add(JsonPrimitive("交互支持 hitId + tooltip（DynamicString）+ panZoom: {enabled: true}"))
             })

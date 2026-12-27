@@ -2,6 +2,7 @@ package com.mygenshin.core.ui
 
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -42,6 +44,7 @@ import com.itos.coui.scroll.rememberCouiOverscrollEffect
 import com.itos.coui.search.CouiSearchBarState
 import com.itos.coui.theme.LocalCouiTextStyle
 import com.itos.coui.topappbar.CollapsingTopAppBar
+import com.itos.coui.topappbar.CouiCollapsingAppBarDefaults
 import com.itos.coui.topappbar.CouiTopAppBarDefaults
 import com.itos.coui.topappbar.LargeTopAppBar
 import com.itos.coui.topappbar.TopAppBarButton
@@ -96,17 +99,30 @@ fun GsPage(
         topBar = {
             GsToolbarBackdrop {
                 if (searchState != null && searchBar != null) {
-                    CollapsingTopAppBar(
-                        title = title,
-                        state = behavior.state,
-                        searchState = searchState,
-                        backgroundColor = background,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) { searchBar(behavior.state.collapsedFraction) }
-                            if (!searchState.active) {
-                                TopAppBarButtonGroup(Modifier.padding(end = 16.dp), content = actions)
-                            }
+                    // 17.0.2 has no title actions slot. Keep actions out of the search
+                    // measurement and fade them with the space remaining above the field.
+                    Box {
+                        CollapsingTopAppBar(
+                            title = title,
+                            state = behavior.state,
+                            searchState = searchState,
+                            backgroundColor = background,
+                        ) { searchBar(behavior.state.collapsedFraction) }
+
+                        val remaining = CouiCollapsingAppBarDefaults.titleHeight * (1f - behavior.state.collapsedFraction)
+                        val opacity = ((remaining - CouiTopAppBarDefaults.height) /
+                            CouiTopAppBarDefaults.height).coerceIn(0f, 1f) * searchState.contentAlpha
+                        if (opacity > 0f) {
+                            Row(
+                                modifier = Modifier.align(Alignment.TopEnd)
+                                    .windowInsetsPadding(CouiTopAppBarDefaults.windowInsets)
+                                    .padding(end = 16.dp)
+                                    .height(CouiTopAppBarDefaults.height)
+                                    .graphicsLayer { alpha = opacity },
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                content = actions,
+                            )
                         }
                     }
                 } else {
