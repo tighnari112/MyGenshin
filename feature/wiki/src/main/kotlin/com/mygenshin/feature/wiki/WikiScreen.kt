@@ -66,7 +66,6 @@ import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.model.WikiArtifact
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiMaterial
-import com.mygenshin.core.model.WikiMechanicIndex
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.model.WikiSyncStatus
 import com.mygenshin.core.model.WikiWeapon
@@ -210,24 +209,6 @@ fun WikiScreen(
         },
     ) {
         val trimmedQuery = state.query.trim()
-        val showMechanicChips = state.selectedTab != WikiTab.MATERIAL &&
-            (trimmedQuery.isEmpty() || trimmedQuery in WikiMechanicIndex.suggestedMechanicTags)
-        if (showMechanicChips) {
-            item(key = "mechanic_quick_chips") {
-                GsChipStrip(Modifier.padding(bottom = 10.dp)) {
-                    WikiMechanicIndex.suggestedMechanicTags.forEach { tag ->
-                        val isSelected = trimmedQuery == tag
-                        WikiChip(
-                            label = tag,
-                            selected = isSelected,
-                            onClick = {
-                                onAction(WikiAction.UpdateQuery(if (isSelected) "" else tag))
-                            },
-                        )
-                    }
-                }
-            }
-        }
         val activeTabMechanicCount = when (state.selectedTab) {
             WikiTab.CHARACTER -> charMechanicIds.size
             WikiTab.WEAPON -> weaponMechanicIds.size

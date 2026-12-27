@@ -556,7 +556,9 @@ internal fun AssistantMessageCard(
                 GsTextButton(
                     text = compactUsage,
                     onClick = { showTokenDetail = !showTokenDetail },
-                    transparent = true,
+                    transparent = false,
+                    minHeight = 36.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 )
             }
         }
@@ -606,7 +608,12 @@ private fun MessageFooterIconAction(
     tint: Color,
     onClick: () -> Unit,
 ) {
-    GsIconButton(onClick = onClick) {
+    GsButton(
+        modifier = Modifier.size(38.dp),
+        onClick = onClick,
+        transparent = false,
+        contentPadding = PaddingValues(0.dp),
+    ) {
         Icon(
             imageVector = symbol,
             contentDescription = contentDescription,
