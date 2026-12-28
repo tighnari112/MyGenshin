@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -466,7 +467,7 @@ private fun RenderTabs(
     if (tabDefs.isEmpty()) return
 
     val selectedPath = (node.props["selectedPath"] as? JsonPrimitive)?.contentOrNull
-    var localIndex by remember(node.id, tabDefs.size) { mutableIntStateOf(0) }
+    var localIndex by rememberSaveable(ctx.surface.surfaceId, node.id, tabDefs.size) { mutableIntStateOf(0) }
     val boundIndex = if (!selectedPath.isNullOrBlank()) {
         val resolved = JsonPointer.resolvePath(selectedPath, scopePrefix)
         (JsonPointer.get(ctx.surface.dataModel, resolved) as? JsonPrimitive)?.intOrNull ?: localIndex

@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,6 +32,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +92,7 @@ import com.mygenshin.core.genui.validation.GenUiWikiIndex
 import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatSession
 import com.mygenshin.core.model.AiContentBlock
+import com.mygenshin.core.model.AiMessageRole
 import com.mygenshin.core.model.AiMessageSegment
 import com.mygenshin.core.model.AiTeamMemberSuggestion
 import com.mygenshin.core.model.AiTeamSuggestion
@@ -106,6 +109,7 @@ import com.mygenshin.core.ui.GsAvatarSize
 import com.mygenshin.core.ui.GsBottomSheet
 import com.mygenshin.core.ui.GsButton
 import com.mygenshin.core.ui.GsCard
+import com.mygenshin.core.ui.GsCardSlice
 import com.mygenshin.core.ui.GsChip
 import com.mygenshin.core.ui.GsChipStrip
 import com.mygenshin.core.ui.GsDialog
@@ -118,7 +122,10 @@ import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsTextField
 import com.mygenshin.core.ui.rememberGsCopyText
 import com.mygenshin.feature.assistant.rich.RichCodeBlockCard
+import com.mygenshin.feature.assistant.rich.RichBlock
 import com.mygenshin.feature.assistant.rich.RichMarkdownContent
+import com.mygenshin.feature.assistant.rich.WikiEntityLinks
+import com.mygenshin.feature.assistant.rich.parseCachedRichMarkdown
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -333,6 +340,411 @@ private fun UserActionChip(
     onClick: () -> Unit,
 ) {
     GsTextButton(text = label, onClick = onClick, danger = danger, insideMargin = PaddingValues(horizontal = 10.dp))
+}
+
+@Immutable
+internal sealed interface AssistantListRow {
+    val key: String
+    val contentType: String
+
+    @Immutable
+    data class UserMessage(
+        val message: AiChatMessage,
+    ) : AssistantListRow {
+        override val key: String get() = "u:${message.id}"
+        override val contentType: String get() = "user_msg"
+    }
+
+    @Immutable
+    data class AssistantHeader(
+        val messageId: String,
+        val reasoning: String,
+        val traces: List<AiToolCallTrace>,
+        val isFirst: Boolean,
+        val isLast: Boolean,
+    ) : AssistantListRow {
+        override val key: String get() = "a:$messageId:hdr"
+        override val contentType: String get() = "asst_hdr"
+    }
+
+    @Immutable
+    data class AssistantRichBlock(
+        val messageId: String,
+        val keySuffix: String,
+        val block: RichBlock,
+        val isFirst: Boolean,
+        val isLast: Boolean,
+    ) : AssistantListRow {
+        override val key: String get() = "a:$messageId:rb:$keySuffix"
+        override val contentType: String get() = when (block) {
+            is RichBlock.Table -> "asst_table"
+            is RichBlock.MathBlock -> "asst_math"
+            is RichBlock.CodeBlock -> "asst_code"
+            is RichBlock.MermaidBlock -> "asst_mermaid"
+            else -> "asst_md"
+        }
+    }
+
+    @Immutable
+    data class AssistantSurface(
+        val messageId: String,
+        val surface: GenUiSurfaceRecord,
+        val isFirst: Boolean,
+        val isLast: Boolean,
+    ) : AssistantListRow {
+        override val key: String get() = "a:$messageId:sfc:${surface.surfaceId}"
+        override val contentType: String get() = "asst_surface"
+    }
+
+    @Immutable
+    data class AssistantArtifact(
+        val messageId: String,
+        val keySuffix: String,
+        val title: String,
+        val isFirst: Boolean,
+        val isLast: Boolean,
+    ) : AssistantListRow {
+        override val key: String get() = "a:$messageId:art:$keySuffix"
+        override val contentType: String get() = "asst_artifact"
+    }
+
+    @Immutable
+    data class AssistantFooter(
+        val message: AiChatMessage,
+        val isFirst: Boolean,
+        val isLast: Boolean,
+    ) : AssistantListRow {
+        override val key: String get() = "a:${message.id}:ftr"
+        override val contentType: String get() = "asst_ftr"
+    }
+}
+
+/**
+ * Flattens multi-block assistant replies into independent virtualized `LazyColumn` rows so long
+ * reports with GenUI surfaces, tables, and KaTeX formulas only compose/measure/draw onscreen blocks.
+ */
+internal fun flattenAssistantMessages(
+    messages: List<AiChatMessage>,
+    surfacesById: Map<String, GenUiSurfaceRecord>,
+    wikiIndex: GenUiWikiIndex,
+): List<AssistantListRow> {
+    val rows = ArrayList<AssistantListRow>(messages.size * 4)
+    for (message in messages) {
+        when (message.role) {
+            AiMessageRole.USER -> rows += AssistantListRow.UserMessage(message)
+            AiMessageRole.SYSTEM -> Unit
+            AiMessageRole.ASSISTANT -> {
+                val (resolvedBlocks, resolvedSurfaces) = AiMessageBlockMigrator.resolveBlocksAndSurfaces(
+                    message = message,
+                    persistedSurfacesById = surfacesById,
+                    wikiIndex = wikiIndex,
+                )
+                val mergedReasoning = resolvedBlocks
+                    .filterIsInstance<AiContentBlock.Reasoning>()
+                    .map { it.text.trim() }
+                    .filter { it.isNotEmpty() }
+                    .joinToString("\n\n")
+                val interleavedBlocks = AssistantInlineBlockComposer.compose(
+                    blocks = resolvedBlocks,
+                    surfacesById = resolvedSurfaces,
+                    messageId = message.id,
+                    isStreaming = false,
+                )
+
+                val msgStartIdx = rows.size
+                if (mergedReasoning.isNotEmpty() || message.toolTraces.isNotEmpty()) {
+                    rows += AssistantListRow.AssistantHeader(
+                        messageId = message.id,
+                        reasoning = mergedReasoning,
+                        traces = message.toolTraces,
+                        isFirst = false,
+                        isLast = false,
+                    )
+                }
+                interleavedBlocks.forEachIndexed { blkIdx, block ->
+                    when (block) {
+                        is InterleavedAssistantBlock.Markdown -> {
+                            if (block.text.isNotBlank()) {
+                                val parsed = parseCachedRichMarkdown(block.text)
+                                parsed.forEachIndexed { richIdx, richBlock ->
+                                    rows += AssistantListRow.AssistantRichBlock(
+                                        messageId = message.id,
+                                        keySuffix = "${blkIdx}_$richIdx",
+                                        block = richBlock,
+                                        isFirst = false,
+                                        isLast = false,
+                                    )
+                                }
+                            }
+                        }
+                        is InterleavedAssistantBlock.Surface -> {
+                            rows += AssistantListRow.AssistantSurface(
+                                messageId = message.id,
+                                surface = block.surface,
+                                isFirst = false,
+                                isLast = false,
+                            )
+                        }
+                        is InterleavedAssistantBlock.Artifact -> {
+                            rows += AssistantListRow.AssistantArtifact(
+                                messageId = message.id,
+                                keySuffix = blkIdx.toString(),
+                                title = block.title,
+                                isFirst = false,
+                                isLast = false,
+                            )
+                        }
+                    }
+                }
+                rows += AssistantListRow.AssistantFooter(
+                    message = message,
+                    isFirst = false,
+                    isLast = false,
+                )
+
+                val msgEndIdx = rows.lastIndex
+                if (msgEndIdx >= msgStartIdx) {
+                    for (idx in msgStartIdx..msgEndIdx) {
+                        val isFirst = idx == msgStartIdx
+                        val isLast = idx == msgEndIdx
+                        rows[idx] = when (val r = rows[idx]) {
+                            is AssistantListRow.AssistantHeader -> r.copy(isFirst = isFirst, isLast = isLast)
+                            is AssistantListRow.AssistantRichBlock -> r.copy(isFirst = isFirst, isLast = isLast)
+                            is AssistantListRow.AssistantSurface -> r.copy(isFirst = isFirst, isLast = isLast)
+                            is AssistantListRow.AssistantArtifact -> r.copy(isFirst = isFirst, isLast = isLast)
+                            is AssistantListRow.AssistantFooter -> r.copy(isFirst = isFirst, isLast = isLast)
+                            is AssistantListRow.UserMessage -> r
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return rows
+}
+
+@Composable
+internal fun AssistantCardSlice(
+    isFirst: Boolean,
+    isLast: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    GsCardSlice(
+        isFirst = isFirst,
+        isLast = isLast,
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+internal fun AssistantSurfacePinButton(
+    surfaceRecord: GenUiSurfaceRecord,
+    isPinned: Boolean,
+    onPinSurface: (title: String, category: String, surface: GenUiSurfaceRecord) -> Unit,
+) {
+    val colorScheme = GsTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .gsSpringPress(enabled = !isPinned, inScrollable = true)
+            .gsClip(GsTheme.shapes.chip)
+            .gsBackground(
+                color = if (isPinned) {
+                    colorScheme.primaryContainer.copy(alpha = 0.90f)
+                } else {
+                    colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                },
+                cornerRadius = GsTheme.shapes.chip,
+            )
+            .gsClickable(
+                enabled = !isPinned,
+                spotlight = false,
+                onClick = {
+                    onPinSurface(
+                        inferDefaultToolTitle(surfaceRecord),
+                        inferDefaultToolCategory(surfaceRecord),
+                        surfaceRecord,
+                    )
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = if (isPinned) GsIcons.Favorite else GsIcons.Unfavorite,
+            contentDescription = if (isPinned) "已钉选" else "钉选到工具箱",
+            modifier = Modifier.size(18.dp),
+            tint = if (isPinned) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+        )
+    }
+}
+
+@Composable
+internal fun AssistantMessageHeaderSlice(
+    messageId: String,
+    reasoning: String,
+    traces: List<AiToolCallTrace>,
+    isFirst: Boolean,
+    isLast: Boolean,
+) {
+    val spacing = GsTheme.spacing
+    AssistantCardSlice(isFirst = isFirst, isLast = isLast) {
+        if (reasoning.isNotEmpty()) {
+            CollapsibleReasoningSection(
+                reasoning = reasoning,
+                isThinking = false,
+                stateKey = "${messageId}_reasoning",
+                defaultExpanded = false,
+            )
+            if (traces.isNotEmpty()) {
+                Spacer(Modifier.height(spacing.sm))
+            }
+        }
+        if (traces.isNotEmpty()) {
+            CollapsibleToolSteps(traces = traces, stateKey = messageId)
+        }
+    }
+}
+
+@Composable
+internal fun AssistantMessageFooterSlice(
+    message: AiChatMessage,
+    isFirst: Boolean,
+    isLast: Boolean,
+    onRegenerate: (() -> Unit)?,
+    followUpSuggestions: List<String>,
+    onSendFollowUp: (String) -> Unit,
+    showContinueButton: Boolean,
+    onContinueGeneration: () -> Unit,
+) {
+    val colorScheme = GsTheme.colorScheme
+    val spacing = GsTheme.spacing
+    val copyText = rememberGsCopyText("AssistantMessage")
+    var copied by remember(message.id) { mutableStateOf(false) }
+    var showTokenDetail by remember(message.id) { mutableStateOf(false) }
+
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_800L)
+            copied = false
+        }
+    }
+
+    val fallbackEstimatedCompletion = remember(message.content, message.totalTokens, message.completionTokens) {
+        if (message.totalTokens == null && message.completionTokens == null) {
+            AiTokenMeter.estimateTokens(message.content)
+        } else {
+            null
+        }
+    }
+    val effectiveTotal = message.totalTokens ?: fallbackEstimatedCompletion
+    val effectiveCompletion = message.completionTokens ?: fallbackEstimatedCompletion
+    val effectiveEstimated = if (message.totalTokens == null && message.completionTokens == null) {
+        true
+    } else {
+        message.isUsageEstimated
+    }
+    val compactUsage = remember(
+        effectiveTotal,
+        effectiveCompletion,
+        effectiveEstimated,
+        message.tokensPerSecond,
+    ) {
+        AiTokenMeter.formatCompactSummary(
+            totalTokens = effectiveTotal,
+            completionTokens = effectiveCompletion,
+            isEstimated = effectiveEstimated,
+            tokensPerSecond = message.tokensPerSecond,
+        )
+    }
+    val detailedUsage = remember(
+        message.promptTokens,
+        effectiveCompletion,
+        effectiveTotal,
+        effectiveEstimated,
+        message.tokensPerSecond,
+    ) {
+        AiTokenMeter.formatDetailedBreakdown(
+            promptTokens = message.promptTokens,
+            completionTokens = effectiveCompletion,
+            totalTokens = effectiveTotal,
+            isEstimated = effectiveEstimated,
+            tokensPerSecond = message.tokensPerSecond,
+        )
+    }
+
+    AssistantCardSlice(isFirst = isFirst, isLast = isLast) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MessageFooterIconAction(
+                symbol = if (copied) GsIcons.Check else GsIcons.Copy,
+                contentDescription = if (copied) "已复制" else "复制回复",
+                tint = if (copied) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
+                onClick = {
+                    copyText(message.content)
+                    copied = true
+                },
+            )
+            if (onRegenerate != null) {
+                MessageFooterIconAction(
+                    symbol = GsIcons.Refresh,
+                    contentDescription = "重新生成",
+                    tint = colorScheme.onSurfaceVariantSummary,
+                    onClick = onRegenerate,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (compactUsage.isNotEmpty()) {
+                GsTextButton(
+                    text = compactUsage,
+                    onClick = { showTokenDetail = !showTokenDetail },
+                    transparent = false,
+                    minHeight = 36.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        }
+        if (showTokenDetail && detailedUsage.isNotEmpty()) {
+            Spacer(Modifier.height(2.dp))
+            GsText(
+                text = detailedUsage,
+                modifier = Modifier.fillMaxWidth(),
+                style = GsTheme.textStyles.footnote2.copy(
+                    fontFeatureSettings = "tnum",
+                ),
+                color = colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.End,
+            )
+        }
+        if (showContinueButton || followUpSuggestions.isNotEmpty()) {
+            Spacer(Modifier.height(spacing.sm))
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (showContinueButton) {
+                    GsChip(
+                        label = "继续生成 ›",
+                        selected = true,
+                        onClick = onContinueGeneration,
+                    )
+                }
+                followUpSuggestions.forEach { prompt ->
+                    GsChip(
+                        label = prompt,
+                        selected = false,
+                        onClick = { onSendFollowUp(prompt) },
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -636,12 +1048,14 @@ internal fun StreamingMessageCard(
     wikiWeapons: List<WikiWeapon> = emptyList(),
     savedTeamKeys: Set<String>,
     genUiActionDispatcher: GenUiActionDispatcher? = null,
+    precomputedWikiIndex: GenUiWikiIndex? = null,
+    precomputedEntities: WikiEntityLinks? = null,
     onSaveTeam: (AiTeamSuggestion) -> Unit,
     onOpenCharacterDetail: (String) -> Unit,
 ) {
     val spacing = GsTheme.spacing
     val colorScheme = GsTheme.colorScheme
-    val wikiIndex = remember(wikiCharacters, wikiWeapons) {
+    val wikiIndex = precomputedWikiIndex ?: remember(wikiCharacters, wikiWeapons) {
         GenUiWikiIndex(characters = wikiCharacters, weapons = wikiWeapons)
     }
     val mdExtracted = remember(content, wikiIndex) {
@@ -712,7 +1126,11 @@ internal fun StreamingMessageCard(
                 interleaved.forEach { block ->
                     when (block) {
                         is InterleavedAssistantBlock.Markdown -> if (block.text.isNotBlank()) {
-                            RichMarkdownContent(markdown = block.text, isStreaming = true)
+                            RichMarkdownContent(
+                                markdown = block.text,
+                                isStreaming = true,
+                                precomputedEntities = precomputedEntities,
+                            )
                         }
                         is InterleavedAssistantBlock.Surface -> {
                             GenUiSurfaceHost(
@@ -745,7 +1163,7 @@ internal fun StreamingMessageCard(
     }
 }
 
-private class FallbackPreviewGenUiDispatcher(
+internal class FallbackPreviewGenUiDispatcher(
     private val onOpenCharacterDetail: (String) -> Unit,
 ) : GenUiActionDispatcher {
     override suspend fun dispatchVerified(
@@ -1310,7 +1728,17 @@ internal fun AssistantInputBar(
     val latestOnAction by rememberUpdatedState(onAction)
     LaunchedEffect(inputState) {
         snapshotFlow { inputState.text.toString() }.collect { current ->
-            if (current != latestInput) latestOnAction(AssistantAction.UpdateInput(current))
+            if (current == latestInput) return@collect
+            // Sync immediately on "@" trigger or empty-state transitions; otherwise let submit sync or debounce
+            if (current.endsWith("@") || current.isEmpty() || latestInput.isEmpty()) {
+                latestOnAction(AssistantAction.UpdateInput(current))
+            } else {
+                delay(180L)
+                val settled = inputState.text.toString()
+                if (settled != latestInput) {
+                    latestOnAction(AssistantAction.UpdateInput(settled))
+                }
+            }
         }
     }
     LaunchedEffect(state.input) {

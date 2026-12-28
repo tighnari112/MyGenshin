@@ -250,6 +250,14 @@ object AiModelMetadataCatalog {
                 supportsToolCalling = true,
                 supportsReasoning = true,
             )
+            id.startsWith("qwen3.8") || id.contains("qwen3.8") -> FamilyProfile(
+                contextLength = 262_144,
+                maxOutputTokens = 16_384,
+                recommendedTemperature = 0.7f,
+                supportsToolCalling = true,
+                supportsReasoning = true,
+                supportsVision = id.contains("vl") || id.contains("omni") || id.contains("vision"),
+            )
             id.startsWith("qwen") || id.startsWith("qwq") -> FamilyProfile(
                 contextLength = 128_000,
                 maxOutputTokens = 8_192,

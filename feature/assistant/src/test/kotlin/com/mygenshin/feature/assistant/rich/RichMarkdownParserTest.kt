@@ -197,6 +197,22 @@ class RichMarkdownParserTest {
     }
 
     @Test
+    fun `native inline LaTeX formatter handles 1D expressions natively and routes 2D expressions to KaTeX`() {
+        assertFalse(NativeInlineLatexFormatter.requiresKatexWebView("""0.75 \times 1.10 \approx 1.0024"""))
+        assertFalse(NativeInlineLatexFormatter.requiresKatexWebView("""1 + 0.898 \times 2.423 = 3.176"""))
+        assertFalse(NativeInlineLatexFormatter.requiresKatexWebView("""\Delta\text{DPS} = +15\%"""))
+        assertFalse(NativeInlineLatexFormatter.requiresKatexWebView("""C_r \cdot C_d + x^2"""))
+
+        assertEquals("0.75 × 1.10 ≈ 1.0024", NativeInlineLatexFormatter.formatPlain("""0.75 \times 1.10 \approx 1.0024"""))
+        assertEquals("1 + 0.898 × 2.423 = 3.176", NativeInlineLatexFormatter.formatPlain("""1 + 0.898 \times 2.423 = 3.176"""))
+        assertEquals("ΔDPS = +15%", NativeInlineLatexFormatter.formatPlain("""\Delta\text{DPS} = +15\%"""))
+
+        assertTrue(NativeInlineLatexFormatter.requiresKatexWebView("""1 + \frac{6 \times 302}{2302} = 1.787"""))
+        assertTrue(NativeInlineLatexFormatter.requiresKatexWebView("""\sqrt{a^2 + b^2}"""))
+        assertTrue(NativeInlineLatexFormatter.requiresKatexWebView("""\sum_{i=1}^{n} x_i"""))
+    }
+
+    @Test
     fun `offline rich main-frame allowlist permits inline data document and rejects external origins`() {
         assertTrue(
             isAllowedOfflineRichMainFrame(

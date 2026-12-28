@@ -44,6 +44,8 @@ import com.itos.coui.topappbar.TopAppBarButtonGroup
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.genui.action.GenUiActionDispatcher
+import com.mygenshin.core.genui.renderer.GenUiSurfaceHost
+import com.mygenshin.core.genui.validation.GenUiWikiIndex
 import com.mygenshin.core.model.AiChatGenerationOptions
 import com.mygenshin.core.model.AiChatMessage
 import com.mygenshin.core.model.AiChatRepository
@@ -66,6 +68,9 @@ import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsToolbarBackdrop
 import com.mygenshin.core.ui.GsToolbarTitle
+import com.mygenshin.feature.assistant.rich.RichBlockView
+import com.mygenshin.feature.assistant.rich.rememberWikiEntityLinks
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -177,6 +182,37 @@ fun AssistantScreen(
         )
     }
 
+    val sharedWikiIndex = remember(state.wikiCharacters, state.wikiWeapons) {
+        GenUiWikiIndex(characters = state.wikiCharacters, weapons = state.wikiWeapons)
+    }
+    val sharedWikiEntities = rememberWikiEntityLinks(
+        wikiCharacters = state.wikiCharacters,
+        wikiWeapons = state.wikiWeapons,
+        onOpenCharacterDetail = onOpenCharacterDetail,
+        onOpenWeaponDetail = onOpenWeaponDetail,
+    )
+    val pinnedSourceIds = remember(state.pinnedTools) {
+        state.pinnedTools.mapTo(HashSet()) { it.sourceMessageId }
+    }
+    val completedWriteKeys = remember(state.savedTeamKeys) {
+        state.savedTeamKeys.mapTo(HashSet()) { "write.save_team:$it" }
+    }
+    val effectiveDispatcher = remember(genUiActionDispatcher, onOpenCharacterDetail) {
+        genUiActionDispatcher ?: FallbackPreviewGenUiDispatcher(onOpenCharacterDetail)
+    }
+    val totalMessageCount = state.messages.size
+    val hiddenEarlierCount = (totalMessageCount - visibleMessageLimit).coerceAtLeast(0)
+    val displayedMessages = remember(state.messages, hiddenEarlierCount) {
+        if (hiddenEarlierCount > 0) state.messages.drop(hiddenEarlierCount) else state.messages
+    }
+    val flattenedRows = remember(displayedMessages, state.surfacesById, sharedWikiIndex) {
+        flattenAssistantMessages(
+            messages = displayedMessages,
+            surfacesById = state.surfacesById,
+            wikiIndex = sharedWikiIndex,
+        )
+    }
+
     // Keep screen awake while actively streaming to prevent aggressive OEM screen-off socket freezes
     DisposableEffect(hostView, state.isStreaming) {
         if (state.isStreaming) {
@@ -187,19 +223,27 @@ fun AssistantScreen(
         }
     }
 
-    LaunchedEffect(
-        state.currentSessionId,
-        state.messages.size,
-        state.isStreaming,
-        state.streamingText.length,
-        errorMessage,
-    ) {
+    LaunchedEffect(state.currentSessionId, state.messages.size, errorMessage) {
         if (state.messages.isEmpty() && !state.isStreaming) return@LaunchedEffect
         val total = listState.layoutInfo.totalItemsCount
         if (total == 0) return@LaunchedEffect
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-        if (lastVisible >= total - 2) {
-            listState.animateScrollToItem(total - 1)
+        if (lastVisible >= total - 4 || state.messages.size <= 2) {
+            listState.scrollToItem(total - 1, scrollOffset = Int.MAX_VALUE / 2)
+        }
+    }
+
+    LaunchedEffect(state.isStreaming) {
+        if (!state.isStreaming) return@LaunchedEffect
+        while (true) {
+            delay(140L)
+            val total = listState.layoutInfo.totalItemsCount
+            if (total > 0 && !listState.isScrollInProgress) {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                if (lastVisible >= total - 2) {
+                    listState.scrollToItem(total - 1, scrollOffset = Int.MAX_VALUE / 2)
+                }
+            }
         }
     }
 
@@ -241,15 +285,8 @@ fun AssistantScreen(
                     QuickScenarioGrid(onAction = onAction)
                 }
             }
-            val totalMessageCount = state.messages.size
-            val hiddenEarlierCount = (totalMessageCount - visibleMessageLimit).coerceAtLeast(0)
-            val displayedMessages = if (hiddenEarlierCount > 0) {
-                state.messages.drop(hiddenEarlierCount)
-            } else {
-                state.messages
-            }
             if (hiddenEarlierCount > 0) {
-                item(key = "load_earlier_messages") {
+                item(key = "load_earlier_messages", contentType = "load_earlier") {
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center,
@@ -262,17 +299,71 @@ fun AssistantScreen(
                 }
             }
             items(
-                items = displayedMessages,
-                key = { message -> message.id },
-            ) { message ->
-                when (message.role) {
-                    AiMessageRole.USER -> UserMessageBubble(
-                        message = message,
+                items = flattenedRows,
+                key = { row -> row.key },
+                contentType = { row -> row.contentType },
+            ) { row ->
+                when (row) {
+                    is AssistantListRow.UserMessage -> UserMessageBubble(
+                        message = row.message,
                         canMutate = !state.isStreaming,
-                        onEdit = { onAction(AssistantAction.BeginEditMessage(message)) },
-                        onDelete = { pendingDeleteMessage = message },
+                        onEdit = { onAction(AssistantAction.BeginEditMessage(row.message)) },
+                        onDelete = { pendingDeleteMessage = row.message },
                     )
-                    AiMessageRole.ASSISTANT -> {
+                    is AssistantListRow.AssistantHeader -> AssistantMessageHeaderSlice(
+                        messageId = row.messageId,
+                        reasoning = row.reasoning,
+                        traces = row.traces,
+                        isFirst = row.isFirst,
+                        isLast = row.isLast,
+                    )
+                    is AssistantListRow.AssistantRichBlock -> AssistantCardSlice(
+                        isFirst = row.isFirst,
+                        isLast = row.isLast,
+                    ) {
+                        RichBlockView(
+                            block = row.block,
+                            entities = sharedWikiEntities,
+                            isStreaming = false,
+                        )
+                    }
+                    is AssistantListRow.AssistantSurface -> AssistantCardSlice(
+                        isFirst = row.isFirst,
+                        isLast = row.isLast,
+                    ) {
+                        val surfaceRecord = row.surface
+                        val isPinned = surfaceRecord.surfaceId in pinnedSourceIds
+                        GenUiSurfaceHost(
+                            surface = surfaceRecord,
+                            wikiIndex = sharedWikiIndex,
+                            actionDispatcher = effectiveDispatcher,
+                            completedActionKeys = completedWriteKeys,
+                            onPersistUserState = { sid, model, rev, compRev ->
+                                onAction(AssistantAction.PersistSurfaceState(sid, model, rev, compRev))
+                            },
+                            headerAction = {
+                                AssistantSurfacePinButton(
+                                    surfaceRecord = surfaceRecord,
+                                    isPinned = isPinned,
+                                    onPinSurface = { title, category, surface ->
+                                        onAction(AssistantAction.PinSurface(title, category, surface))
+                                    },
+                                )
+                            },
+                        )
+                    }
+                    is AssistantListRow.AssistantArtifact -> AssistantCardSlice(
+                        isFirst = row.isFirst,
+                        isLast = row.isLast,
+                    ) {
+                        com.mygenshin.core.ui.GsText(
+                            text = "交互视图：${row.title}",
+                            style = GsTheme.textStyles.footnote1,
+                            color = colorScheme.primary,
+                        )
+                    }
+                    is AssistantListRow.AssistantFooter -> {
+                        val message = row.message
                         val isLatestReply = message.id == lastAssistantId
                         val showContinue = isLatestReply && state.lastFinishReason == "length"
                         val cardFollowUps = if (isLatestReply) {
@@ -284,41 +375,25 @@ fun AssistantScreen(
                         } else {
                             emptyList()
                         }
-                        AssistantMessageCard(
+                        AssistantMessageFooterSlice(
                             message = message,
-                            surfacesById = state.surfacesById,
-                            pinnedSourceIds = remember(state.pinnedTools) {
-                                state.pinnedTools.mapTo(HashSet()) { it.sourceMessageId }
-                            },
-                            wikiCharacters = state.wikiCharacters,
-                            wikiWeapons = state.wikiWeapons,
-                            savedTeamKeys = state.savedTeamKeys,
-                            genUiActionDispatcher = genUiActionDispatcher,
-                            onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
-                            onPinSurface = { title, category, surface ->
-                                onAction(AssistantAction.PinSurface(title, category, surface))
-                            },
-                            onPersistSurfaceState = { sid, model, rev, compRev ->
-                                onAction(AssistantAction.PersistSurfaceState(sid, model, rev, compRev))
-                            },
+                            isFirst = row.isFirst,
+                            isLast = row.isLast,
                             onRegenerate = if (message.id == regenerateId) {
                                 { onAction(AssistantAction.Regenerate(message.id)) }
                             } else {
                                 null
                             },
-                            onOpenCharacterDetail = onOpenCharacterDetail,
-                            onOpenWeaponDetail = onOpenWeaponDetail,
                             followUpSuggestions = cardFollowUps,
                             onSendFollowUp = { prompt -> onAction(AssistantAction.SendFollowUpPrompt(prompt)) },
                             showContinueButton = showContinue,
                             onContinueGeneration = { onAction(AssistantAction.ContinueLastResponse) },
                         )
                     }
-                    AiMessageRole.SYSTEM -> Unit
                 }
             }
             if (state.isStreaming) {
-                item(key = "streaming_message") {
+                item(key = "streaming_message", contentType = "streaming") {
                     StreamingMessageCard(
                         content = state.streamingText,
                         reasoning = state.streamingReasoning,
@@ -329,7 +404,9 @@ fun AssistantScreen(
                         wikiCharacters = state.wikiCharacters,
                         wikiWeapons = state.wikiWeapons,
                         savedTeamKeys = state.savedTeamKeys,
-                        genUiActionDispatcher = genUiActionDispatcher,
+                        genUiActionDispatcher = effectiveDispatcher,
+                        precomputedWikiIndex = sharedWikiIndex,
+                        precomputedEntities = sharedWikiEntities,
                         onSaveTeam = { suggestion -> onAction(AssistantAction.SaveTeamPlan(suggestion)) },
                         onOpenCharacterDetail = onOpenCharacterDetail,
                     )

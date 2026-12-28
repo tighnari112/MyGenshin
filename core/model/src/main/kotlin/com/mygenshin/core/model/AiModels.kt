@@ -91,6 +91,14 @@ enum class AiProviderPreset(
         freeTierHint = "NVIDIA 开发者免费推理池 · 支持 DeepSeek / Llama / Qwen 等开源大模型",
         apiKeyPortalUrl = "https://build.nvidia.com/explore/discover",
     ),
+    AMD_TOKEN_FACTORY(
+        displayName = "AMD Token Factory",
+        defaultBaseUrl = "https://developer.amd.com.cn/radeon/api/v1",
+        defaultModel = "DeepSeek-V4-Flash",
+        isFreeTier = true,
+        freeTierHint = "AMD 开发者免费推理池 · 免绑卡国内可直连，提供 DeepSeek-V4-Flash / Qwen3.8-Flash 等免费开源模型",
+        apiKeyPortalUrl = "https://developer.amd.com.cn/radeon",
+    ),
     CUSTOM(
         displayName = "OpenAI 兼容",
         defaultBaseUrl = "",

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -16,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.itos.coui.effect.SpotlightPreset
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.shape.CouiShape
@@ -59,6 +61,45 @@ fun GsCard(
             .background(cardColor, shape)
             .then(clickModifier)
             .padding(insideMargin),
+    ) {
+        CompositionLocalProvider(LocalChipSurface provides cardColor) { content() }
+    }
+}
+
+/**
+ * Virtualized vertical slice of a visual [GsCard] for splitting tall multi-block items across
+ * separate `LazyColumn` entries without breaking card styling or [LocalChipSurface].
+ */
+@Composable
+fun GsCardSlice(
+    isFirst: Boolean,
+    isLast: Boolean,
+    modifier: Modifier = Modifier,
+    horizontalInnerPadding: androidx.compose.ui.unit.Dp = 14.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val spacing = GsTheme.spacing
+    val cardRadius = GsTheme.shapes.card
+    val cardColor = CouiTheme.colorScheme.card
+    val shape = when {
+        isFirst && isLast -> CouiShape(cardRadius)
+        isFirst -> RoundedCornerShape(topStart = cardRadius, topEnd = cardRadius)
+        isLast -> RoundedCornerShape(bottomStart = cardRadius, bottomEnd = cardRadius)
+        else -> RoundedCornerShape(0.dp)
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.pageHorizontal)
+            .padding(bottom = if (isLast) spacing.cardGap else 0.dp)
+            .clip(shape)
+            .background(cardColor, shape)
+            .padding(
+                start = horizontalInnerPadding,
+                end = horizontalInnerPadding,
+                top = if (isFirst) 14.dp else 4.dp,
+                bottom = if (isLast) 14.dp else 4.dp,
+            ),
     ) {
         CompositionLocalProvider(LocalChipSurface provides cardColor) { content() }
     }

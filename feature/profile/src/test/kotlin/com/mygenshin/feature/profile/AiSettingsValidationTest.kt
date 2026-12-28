@@ -25,6 +25,7 @@ class AiSettingsValidationTest {
         assertTrue(freePresets.contains(AiProviderPreset.GROQ))
         assertTrue(freePresets.contains(AiProviderPreset.CEREBRAS))
         assertTrue(freePresets.contains(AiProviderPreset.NVIDIA_NIM))
+        assertTrue(freePresets.contains(AiProviderPreset.AMD_TOKEN_FACTORY))
         freePresets.forEach { preset ->
             assertTrue("${preset.name} must have https baseUrl", preset.defaultBaseUrl.startsWith("https://"))
             assertTrue("${preset.name} must have defaultModel", preset.defaultModel.isNotBlank())
@@ -58,6 +59,13 @@ class AiSettingsValidationTest {
         assertEquals("https://api.groq.com/openai/v1", groq.baseUrl)
         assertEquals("llama-3.3-70b-versatile", groq.model)
         assertTrue(groq.paramsAutoDetected)
+
+        val amd = base.applyPreset(AiProviderPreset.AMD_TOKEN_FACTORY)
+        assertEquals("https://developer.amd.com.cn/radeon/api/v1", amd.baseUrl)
+        assertEquals("DeepSeek-V4-Flash", amd.model)
+        assertEquals(256_000, amd.parsedContextLength)
+        assertTrue(amd.paramsAutoDetected)
+        assertTrue(amd.enableToolCalling)
     }
 
     @Test

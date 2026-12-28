@@ -2,6 +2,7 @@ package com.mygenshin.feature.assistant.rich
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.util.LruCache
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -180,6 +181,8 @@ private class RichHeightBridge(
     }
 }
 
+private val MeasuredRichWebHeightCache = LruCache<Int, Float>(128)
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun OfflineSandboxedWebView(
@@ -191,11 +194,17 @@ private fun OfflineSandboxedWebView(
     allowPinchZoom: Boolean = false,
     onRenderError: ((String) -> Unit)? = null,
 ) {
-    var contentHeightDp by remember(html) { mutableFloatStateOf(initialHeightDp) }
+    val htmlKey = remember(html) { html.hashCode() }
+    var contentHeightDp by remember(htmlKey) {
+        mutableFloatStateOf(
+            MeasuredRichWebHeightCache.get(htmlKey)?.coerceIn(minHeightDp, maxHeightDp) ?: initialHeightDp,
+        )
+    }
     var lastLoadedHtml by remember { mutableStateOf("") }
     val webViewHolder = remember { arrayOfNulls<WebView>(1) }
     val currentMinHeight by rememberUpdatedState(minHeightDp)
     val currentMaxHeight by rememberUpdatedState(maxHeightDp)
+    val currentHtmlKey by rememberUpdatedState(htmlKey)
     val currentOnRenderError by rememberUpdatedState(onRenderError)
 
     DisposableEffect(Unit) {
@@ -246,7 +255,11 @@ private fun OfflineSandboxedWebView(
                     RichHeightBridge(
                         onHeightDp = { h ->
                             post {
-                                contentHeightDp = h.coerceIn(currentMinHeight, currentMaxHeight)
+                                val next = h.coerceIn(currentMinHeight, currentMaxHeight)
+                                if (kotlin.math.abs(next - contentHeightDp) >= 1.5f) {
+                                    MeasuredRichWebHeightCache.put(currentHtmlKey, next)
+                                    contentHeightDp = next
+                                }
                             }
                         },
                         onRenderError = { err ->
@@ -1038,6 +1051,17 @@ private fun buildKatexTableHtml(
         append("</tbody>")
     }
 
+    val colStyles = buildString {
+        for (c in 0 until colCount) {
+            val idx = c + 1
+            if (c == 0) {
+                append("th:nth-child($idx), td:nth-child($idx) { min-width: 72px; max-width: 116px; white-space: nowrap; }\n")
+            } else {
+                append("th:nth-child($idx), td:nth-child($idx) { min-width: 118px; max-width: 224px; }\n")
+            }
+        }
+    }
+
     return """
         <!doctype html>
         <html>
@@ -1051,7 +1075,7 @@ private fun buildKatexTableHtml(
             html, body {
               margin: 0; padding: 0; background: transparent; color: $textColor;
               font-family: -apple-system, 'Noto Sans CJK SC', sans-serif;
-              font-size: 13px; line-height: 1.5;
+              font-size: 13px; line-height: 1.44;
               font-variant-numeric: tabular-nums;
               overflow-y: hidden;
             }
@@ -1061,7 +1085,8 @@ private fun buildKatexTableHtml(
               -webkit-overflow-scrolling: touch;
             }
             table {
-              width: 100%;
+              width: max-content;
+              min-width: 100%;
               border-collapse: collapse;
               table-layout: auto;
             }
@@ -1072,7 +1097,7 @@ private fun buildKatexTableHtml(
               background: $zebraBg;
             }
             th, td {
-              padding: 9px 10px;
+              padding: 7px 9px;
               vertical-align: middle;
               word-break: break-word;
             }
@@ -1092,9 +1117,7 @@ private fun buildKatexTableHtml(
             tbody tr:last-child td {
               border-bottom: none;
             }
-            td:first-child {
-              min-width: 74px;
-            }
+            $colStyles
             code {
               background: $codeBg;
               padding: 1px 4px;
@@ -1109,8 +1132,8 @@ private fun buildKatexTableHtml(
               border-radius: 3px;
             }
             .gs-link { color: $linkColor; text-decoration: underline; }
-            .katex { font-size: 1.03em; }
-            .katex-html { white-space: nowrap; }
+            .katex { font-size: 1.0em; }
+            .katex .mfrac { white-space: nowrap; }
             .err { color: $errorColor; font-family: monospace; font-size: 12px; }
           </style>
         </head>

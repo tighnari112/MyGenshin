@@ -1,5 +1,6 @@
 package com.mygenshin.feature.assistant.rich
 
+import android.util.LruCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -59,26 +60,26 @@ import com.mygenshin.core.ui.GsText
 import com.mygenshin.core.ui.rememberGsCopyText
 import kotlinx.coroutines.delay
 
+private val ParsedRichMarkdownCache = LruCache<Int, List<RichBlock>>(64)
+
+internal fun parseCachedRichMarkdown(markdown: String): List<RichBlock> {
+    if (markdown.isBlank()) return emptyList()
+    val key = markdown.hashCode() * 31 + markdown.length
+    ParsedRichMarkdownCache.get(key)?.let { return it }
+    val parsed = RichMarkdownParser.parse(markdown, isStreaming = false)
+    ParsedRichMarkdownCache.put(key, parsed)
+    return parsed
+}
+
 @Composable
-internal fun RichMarkdownContent(
-    markdown: String,
-    isStreaming: Boolean,
-    modifier: Modifier = Modifier,
-    wikiCharacters: List<WikiCharacter> = emptyList(),
-    wikiWeapons: List<WikiWeapon> = emptyList(),
-    onOpenCharacterDetail: ((String) -> Unit)? = null,
-    onOpenWeaponDetail: ((Int) -> Unit)? = null,
-) {
-    val blocks = if (isStreaming) {
-        rememberIncrementalStreamingBlocks(markdown)
-    } else {
-        remember(markdown) {
-            RichMarkdownParser.parse(markdown, isStreaming = false)
-        }
-    }
-    if (blocks.isEmpty()) return
+internal fun rememberWikiEntityLinks(
+    wikiCharacters: List<WikiCharacter>,
+    wikiWeapons: List<WikiWeapon>,
+    onOpenCharacterDetail: ((String) -> Unit)?,
+    onOpenWeaponDetail: ((Int) -> Unit)?,
+): WikiEntityLinks? {
     val primary = GsTheme.colorScheme.primary
-    val entities = remember(wikiCharacters, wikiWeapons, onOpenCharacterDetail, onOpenWeaponDetail, primary) {
+    return remember(wikiCharacters, wikiWeapons, onOpenCharacterDetail, onOpenWeaponDetail, primary) {
         val styles = TextLinkStyles(
             style = SpanStyle(color = primary.copy(alpha = 0.88f), textDecoration = TextDecoration.Underline),
         )
@@ -98,13 +99,38 @@ internal fun RichMarkdownContent(
         }
         if (links.isEmpty()) null else WikiEntityLinks(links)
     }
+}
+
+@Composable
+internal fun RichMarkdownContent(
+    markdown: String,
+    isStreaming: Boolean,
+    modifier: Modifier = Modifier,
+    wikiCharacters: List<WikiCharacter> = emptyList(),
+    wikiWeapons: List<WikiWeapon> = emptyList(),
+    onOpenCharacterDetail: ((String) -> Unit)? = null,
+    onOpenWeaponDetail: ((Int) -> Unit)? = null,
+    precomputedEntities: WikiEntityLinks? = null,
+) {
+    val blocks = if (isStreaming) {
+        rememberIncrementalStreamingBlocks(markdown)
+    } else {
+        remember(markdown) { parseCachedRichMarkdown(markdown) }
+    }
+    if (blocks.isEmpty()) return
+    val entities = precomputedEntities ?: rememberWikiEntityLinks(
+        wikiCharacters = wikiCharacters,
+        wikiWeapons = wikiWeapons,
+        onOpenCharacterDetail = onOpenCharacterDetail,
+        onOpenWeaponDetail = onOpenWeaponDetail,
+    )
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         blocks.forEach { block ->
-            RichBlockView(block = block, entities = entities)
+            RichBlockView(block = block, entities = entities, isStreaming = isStreaming)
         }
     }
 }
@@ -188,7 +214,11 @@ internal class StreamingMarkdownPrefixCache {
 }
 
 @Composable
-private fun RichBlockView(block: RichBlock, entities: WikiEntityLinks?) {
+internal fun RichBlockView(
+    block: RichBlock,
+    entities: WikiEntityLinks?,
+    isStreaming: Boolean = false,
+) {
     val colorScheme = GsTheme.colorScheme
     val syntax = GsTheme.colors.syntax
     val bodyStyle = GsTheme.textStyles.body2.copy(
@@ -214,6 +244,7 @@ private fun RichBlockView(block: RichBlock, entities: WikiEntityLinks?) {
                 textColor = colorScheme.onSurface,
                 linkColor = colorScheme.primary,
                 syntax = syntax,
+                isStreaming = isStreaming,
             )
         }
 
@@ -225,6 +256,7 @@ private fun RichBlockView(block: RichBlock, entities: WikiEntityLinks?) {
                 textColor = colorScheme.onSurface,
                 linkColor = colorScheme.primary,
                 syntax = syntax,
+                isStreaming = isStreaming,
             )
         }
 
@@ -292,6 +324,7 @@ private fun RichBlockView(block: RichBlock, entities: WikiEntityLinks?) {
                                 textColor = colorScheme.onSurface,
                                 linkColor = colorScheme.primary,
                                 syntax = syntax,
+                                isStreaming = isStreaming,
                             )
                         }
                     }
@@ -300,7 +333,7 @@ private fun RichBlockView(block: RichBlock, entities: WikiEntityLinks?) {
         }
 
         is RichBlock.Table -> {
-            RichGfmTableCard(table = block, bodyStyle = bodyStyle)
+            RichGfmTableCard(table = block, bodyStyle = bodyStyle, isStreaming = isStreaming)
         }
 
         is RichBlock.CodeBlock -> {
@@ -345,9 +378,10 @@ private fun RichInlineTextOrMath(
     linkColor: Color,
     syntax: GsSyntaxColors,
     entities: WikiEntityLinks? = null,
+    isStreaming: Boolean = false,
 ) {
-    val containsMath = remember(inlines) { hasInlineMath(inlines) }
-    if (containsMath) {
+    val needsKatex = remember(inlines, isStreaming) { !isStreaming && hasComplexInlineMath(inlines) }
+    if (needsKatex) {
         RichInlineMathParagraph(inlines = inlines)
     } else {
         val fontPack = GsTheme.fontPack
@@ -374,6 +408,7 @@ private fun RichInlineTextOrMath(
 private fun RichGfmTableCard(
     table: RichBlock.Table,
     bodyStyle: TextStyle,
+    isStreaming: Boolean = false,
 ) {
     val colorScheme = GsTheme.colorScheme
     val syntax = GsTheme.colors.syntax
@@ -392,7 +427,9 @@ private fun RichGfmTableCard(
         table.rows.maxOfOrNull { it.size } ?: 0,
     ).coerceAtLeast(1)
 
-    val containsMath = remember(table) { tableHasInlineMath(table) }
+    val containsComplexMath = remember(table, isStreaming) {
+        !isStreaming && tableHasComplexInlineMath(table)
+    }
     val idealColWidthsDp = remember(table, colCount) {
         List(colCount) { col ->
             val headerW = estimateInlineDisplayWidthDp(table.headers.getOrNull(col).orEmpty())
@@ -443,7 +480,7 @@ private fun RichGfmTableCard(
         }
         Divider(startIndent = 0.dp, endIndent = 0.dp, color = colorScheme.dividerLine)
 
-        if (containsMath) {
+        if (containsComplexMath) {
             RichKatexTableBody(
                 table = table,
                 colCount = colCount,
@@ -617,7 +654,7 @@ private fun plainTextOfInlines(inlines: List<RichInline>): String = buildString 
             is RichInline.Superscript -> append(node.text)
             is RichInline.Subscript -> append(node.text)
             is RichInline.InlineCode -> append(node.code)
-            is RichInline.InlineMath -> append(node.latex)
+            is RichInline.InlineMath -> append(NativeInlineLatexFormatter.formatPlain(node.latex))
             is RichInline.Link -> append(node.label)
             RichInline.LineBreak -> append(' ')
         }
@@ -685,23 +722,23 @@ private fun RichDetailsDisclosure(block: RichBlock.DetailsBlock, entities: WikiE
     }
 }
 
-private fun tableHasInlineMath(table: RichBlock.Table): Boolean =
-    table.headers.any(::hasInlineMath) || table.rows.any { row -> row.any(::hasInlineMath) }
+private fun tableHasComplexInlineMath(table: RichBlock.Table): Boolean =
+    table.headers.any(::hasComplexInlineMath) || table.rows.any { row -> row.any(::hasComplexInlineMath) }
 
-private fun hasInlineMath(inlines: List<RichInline>): Boolean = inlines.any { node ->
+private fun hasComplexInlineMath(inlines: List<RichInline>): Boolean = inlines.any { node ->
     when (node) {
-        is RichInline.InlineMath -> true
-        is RichInline.Bold -> hasInlineMath(node.children)
-        is RichInline.Italic -> hasInlineMath(node.children)
-        is RichInline.Strikethrough -> hasInlineMath(node.children)
-        is RichInline.Underline -> hasInlineMath(node.children)
-        is RichInline.Mark -> hasInlineMath(node.children)
+        is RichInline.InlineMath -> NativeInlineLatexFormatter.requiresKatexWebView(node.latex)
+        is RichInline.Bold -> hasComplexInlineMath(node.children)
+        is RichInline.Italic -> hasComplexInlineMath(node.children)
+        is RichInline.Strikethrough -> hasComplexInlineMath(node.children)
+        is RichInline.Underline -> hasComplexInlineMath(node.children)
+        is RichInline.Mark -> hasComplexInlineMath(node.children)
         else -> false
     }
 }
 
 // Index by initial character so each position only checks names with a matching prefix.
-private class WikiEntityLinks(links: Map<String, LinkAnnotation.Clickable>) {
+internal class WikiEntityLinks(links: Map<String, LinkAnnotation.Clickable>) {
     private val byInitial = links.entries.sortedByDescending { it.key.length }.groupBy { it.key.first() }
 
     fun appendTo(builder: AnnotatedString.Builder, text: String) {
@@ -781,11 +818,7 @@ private fun buildRichAnnotatedString(
             ) {
                 append(" ${node.code} ")
             }
-            is RichInline.InlineMath -> withStyle(
-                SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp),
-            ) {
-                append(node.latex)
-            }
+            is RichInline.InlineMath -> NativeInlineLatexFormatter.appendTo(this, node.latex)
             is RichInline.Link -> {
                 withLink(
                     LinkAnnotation.Url(

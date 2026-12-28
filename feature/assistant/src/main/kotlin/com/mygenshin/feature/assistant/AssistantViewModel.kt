@@ -1050,7 +1050,7 @@ class AssistantViewModel(
     }
 
     companion object {
-        private const val STREAM_UI_FLUSH_INTERVAL_MS = 48L
+        private const val STREAM_UI_FLUSH_INTERVAL_MS = 64L
 
         fun factory(
             aiConfigRepository: AiConfigRepository,
