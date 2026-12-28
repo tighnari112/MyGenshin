@@ -1,7 +1,6 @@
 package com.mygenshin.feature.profile
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +33,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mygenshin.core.designsystem.effect.gsClickable
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.designsystem.theme.gsClip
@@ -147,7 +147,7 @@ internal fun GachaMonthlyTrendCard(months: List<GachaMonthlyBucket>) {
                         modifier = Modifier
                             .width(slotWidth)
                             .gsClip(GsTheme.shapes.tag)
-                            .clickable {
+                            .gsClickable(spotlight = false) {
                                 selectedMonth = if (selectedMonth == bucket.month) null else bucket.month
                             }
                             .padding(vertical = 2.dp),

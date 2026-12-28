@@ -1,7 +1,6 @@
 package com.mygenshin.feature.profile
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,6 +27,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mygenshin.core.designsystem.effect.gsClickable
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
 import com.mygenshin.core.designsystem.theme.gsClip
@@ -179,7 +179,7 @@ internal fun GachaPityCanvasCard(
                         modifier = Modifier
                             .weight(1f)
                             .gsClip(GsTheme.shapes.tag)
-                            .clickable { selectedIndex = idx }
+                            .gsClickable(spotlight = false) { selectedIndex = idx }
                             .padding(vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {

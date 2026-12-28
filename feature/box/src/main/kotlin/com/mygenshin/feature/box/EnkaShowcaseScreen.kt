@@ -44,7 +44,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.itos.coui.icon.Icon
 import com.itos.coui.layout.Item
 import com.itos.coui.scroll.couiVerticalScroll
-import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsClickable
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
@@ -454,8 +454,7 @@ private fun EnkaCharacterSelector(
                             },
                         )
                         .gsSpringPress()
-                        .gsSpotlight()
-                        .clickable { onSelect(character.avatarId) }
+                        .gsClickable { onSelect(character.avatarId) }
                         .padding(vertical = 8.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

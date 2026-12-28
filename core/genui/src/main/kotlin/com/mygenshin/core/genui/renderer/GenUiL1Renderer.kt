@@ -1,6 +1,5 @@
 package com.mygenshin.core.genui.renderer
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +36,7 @@ import com.itos.coui.dialog.SingleChoiceDialog
 import com.itos.coui.layout.Divider
 import com.itos.coui.layout.Item
 import com.itos.coui.menu.rememberCouiWindowBackdrop
-import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsClickable
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
@@ -504,63 +503,83 @@ private fun RenderMetricGrid(
     ctx: GenUiRenderContext,
     modifier: Modifier,
 ) {
-    val columns = (node.props["columns"] as? JsonPrimitive)?.intOrNull?.coerceIn(2, 4) ?: 3
+    val requestedColumns = (node.props["columns"] as? JsonPrimitive)?.intOrNull?.coerceIn(2, 4) ?: 2
     val resolvedItems = DynamicValueEvaluator.resolveElement(node.props["items"], ctx.surface.dataModel, scopePrefix) as? JsonArray
         ?: return
     val colorScheme = GsTheme.colorScheme
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        resolvedItems.chunked(columns).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                rowItems.forEach { el ->
-                    val obj = el as? JsonObject
-                    val label = DynamicValueEvaluator.resolveString(obj?.get("label"), ctx.surface.dataModel, scopePrefix)
-                    val value = DynamicValueEvaluator.resolveString(obj?.get("value"), ctx.surface.dataModel, scopePrefix)
-                    val unit = DynamicValueEvaluator.resolveString(obj?.get("unit"), ctx.surface.dataModel, scopePrefix)
-                    val tone = (obj?.get("tone") as? JsonPrimitive)?.contentOrNull.orEmpty()
-                    val valColor = when (tone) {
-                        "primary" -> colorScheme.primary
-                        "error" -> colorScheme.error
-                        else -> colorScheme.onSurface
+    val entries = resolvedItems.map { el ->
+        val obj = el as? JsonObject
+        val label = DynamicValueEvaluator.resolveString(obj?.get("label"), ctx.surface.dataModel, scopePrefix)
+        val value = DynamicValueEvaluator.resolveString(obj?.get("value"), ctx.surface.dataModel, scopePrefix)
+        val unit = DynamicValueEvaluator.resolveString(obj?.get("unit"), ctx.surface.dataModel, scopePrefix)
+        val tone = (obj?.get("tone") as? JsonPrimitive)?.contentOrNull.orEmpty()
+        MetricTileData(label, if (unit.isNotBlank()) "$value$unit" else value, tone)
+    }
+    if (entries.isEmpty()) return
+
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val compactPhone = maxWidth < 420.dp
+        val hasLongText = entries.any { it.label.length > 5 || it.valueText.length > 7 }
+        val columns = when {
+            entries.size == 1 -> 1
+            compactPhone && (requestedColumns >= 4 || (requestedColumns == 3 && hasLongText)) -> 2
+            else -> requestedColumns.coerceAtMost(entries.size)
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            entries.chunked(columns).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowItems.forEach { item ->
+                        val valColor = when (item.tone) {
+                            "primary" -> colorScheme.primary
+                            "error" -> colorScheme.error
+                            else -> colorScheme.onSurface
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .gsBackground(colorScheme.surfaceContainerHigh.copy(alpha = 0.65f), GsTheme.shapes.cardInner)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            GsText(
+                                text = item.label,
+                                style = GsTheme.textStyles.footnote2,
+                                color = colorScheme.onSurfaceVariantSummary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            GsText(
+                                text = item.valueText,
+                                style = GsTheme.emphasized(
+                                    if (columns >= 3) GsTheme.textStyles.subtitle else GsTheme.textStyles.headline2,
+                                    FontWeight.SemiBold,
+                                ).copy(fontFeatureSettings = "tnum"),
+                                color = valColor,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        GsText(
-                            text = label,
-                            style = GsTheme.textStyles.footnote2,
-                            color = colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        GsText(
-                            text = if (unit.isNotBlank()) "$value$unit" else value,
-                            style = GsTheme.emphasized(
-                                if (columns >= 3) GsTheme.textStyles.subtitle else GsTheme.textStyles.headline2,
-                                FontWeight.SemiBold,
-                            ).copy(fontFeatureSettings = "tnum"),
-                            color = valColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    repeat(columns - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
-                }
-                repeat(columns - rowItems.size) {
-                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
     }
 }
+
+private data class MetricTileData(
+    val label: String,
+    val valueText: String,
+    val tone: String,
+)
 
 @Composable
 private fun RenderProgressBar(
@@ -738,25 +757,25 @@ private fun RenderDataTable(
             List(colCount) { c ->
                 val hLen = estimateGenUiCellWidthDp(headers.getOrNull(c).orEmpty())
                 val rLen = rows.maxOfOrNull { estimateGenUiCellWidthDp(it.getOrNull(c).orEmpty()) } ?: 0f
-                maxOf(hLen, rLen).coerceIn(44f, if (colCount <= 3) 144f else 120f)
+                maxOf(hLen, rLen).coerceIn(56f, if (colCount <= 3) 168f else 144f)
             }
         }
         val totalIdeal = idealWidths.sum() + totalGaps
         val colWidths = remember(idealWidths, innerMaxWidthDp, colCount) {
-            val available = (innerMaxWidthDp - totalGaps).coerceAtLeast(44f * colCount)
+            val available = (innerMaxWidthDp - totalGaps).coerceAtLeast(52f * colCount)
             when {
-                // Always fit 1..3 column tables cleanly within card width (no right-edge clipping)
-                colCount <= 3 || totalIdeal <= innerMaxWidthDp * 1.15f -> {
+                totalIdeal <= innerMaxWidthDp -> {
                     val scale = available / idealWidths.sum().coerceAtLeast(1f)
-                    val scaled = idealWidths.map { (it * scale).coerceAtLeast(44f) }
-                    val sumScaled = scaled.sum().coerceAtLeast(1f)
-                    val norm = if (sumScaled > available) available / sumScaled else 1f
-                    scaled.map { (it * norm).dp }
+                    idealWidths.map { (it * scale).dp }
+                }
+                colCount <= 3 && totalIdeal <= innerMaxWidthDp * 1.18f -> {
+                    val scale = available / idealWidths.sum().coerceAtLeast(1f)
+                    idealWidths.map { (it * scale).coerceAtLeast(56f).dp }
                 }
                 else -> idealWidths.map { it.dp }
             }
         }
-        val needsScroll = colCount > 3 &&
+        val needsScroll =
             (colWidths.sumOf { it.value.toDouble() }.toFloat() + totalGaps > innerMaxWidthDp + 1f)
 
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1170,7 +1189,7 @@ private fun RenderGsCharacterBadge(
             .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .let { base ->
                 if (matched != null) {
-                    base.clickable {
+                    base.gsClickable {
                         ctx.onGestureAction(
                             node.id,
                             "nav.character",
@@ -1275,7 +1294,7 @@ private fun RenderGsCharacterCard(
                 id = "${node.id}_metrics",
                 component = "MetricGrid",
                 props = buildJsonObject {
-                    put("columns", 3)
+                    put("columns", 2)
                     put("items", metrics)
                 },
             )
@@ -1307,7 +1326,7 @@ private fun RenderGsWeaponBadge(
             .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
             .let { base ->
                 if (matched != null) {
-                    base.clickable {
+                    base.gsClickable {
                         ctx.onGestureAction(
                             node.id,
                             "nav.weapon",
@@ -1509,11 +1528,12 @@ private fun RenderGsTeamRoster(
                 Column(
                     modifier = Modifier
                         .weight(1f)
+                        .gsSpringPress(enabled = matched != null, inScrollable = true)
                         .gsClip(GsTheme.shapes.cardInner)
                         .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.cardInner)
                         .let { base ->
                             if (matched != null) {
-                                base.gsSpringPress().gsSpotlight().clickable {
+                                base.gsClickable {
                                     ctx.onGestureAction(
                                         node.id,
                                         "nav.character",

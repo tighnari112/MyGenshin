@@ -31,7 +31,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.itos.coui.icon.Icon
-import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsClickable
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsSyntaxColors
@@ -349,10 +349,9 @@ private fun JsonTreeNodeView(
             Row(
                 modifier = Modifier
                     .padding(start = indent)
-                    .gsClip(6.dp)
                     .gsSpringPress()
-                    .gsSpotlight()
-                    .clickable { expandedMap[path] = !isExpanded }
+                    .gsClip(6.dp)
+                    .gsClickable(spotlight = false) { expandedMap[path] = !isExpanded }
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -404,10 +403,9 @@ private fun JsonTreeNodeView(
             Row(
                 modifier = Modifier
                     .padding(start = indent)
-                    .gsClip(6.dp)
                     .gsSpringPress()
-                    .gsSpotlight()
-                    .clickable { expandedMap[path] = !isExpanded }
+                    .gsClip(6.dp)
+                    .gsClickable(spotlight = false) { expandedMap[path] = !isExpanded }
                     .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -498,10 +496,9 @@ private fun JsonLeafRow(
     Row(
         modifier = Modifier
             .padding(start = indent + 14.dp)
-            .gsClip(6.dp)
             .gsSpringPress()
-            .gsSpotlight()
-            .clickable(onClick = onCopy)
+            .gsClip(6.dp)
+            .gsClickable(spotlight = false, onClick = onCopy)
             .padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -291,7 +291,7 @@ class AiChatRepositoryImpl(
                     "输出篇幅策略【简洁结论模式】：请依然在内部完成完整推理与必要的本地工具查询，但最终给用户的可见正文必须极度精炼：\n" +
                         "1. 开头 1–2 句直接给出明确结论/推荐；\n" +
                         "2. 用紧凑要点或极简表格列出核心数字、配装与行动建议，正文原则上控制在 220–380 字以内；\n" +
-                        "3. 不铺陈冗长推导、不复述已知前提与客套话；若已通过 gs.ui.emit() 输出交互卡片，正文只需 2–3 句总结重点即可。",
+                        "3. 不铺陈冗长推导与客套话；若使用了 gs.ui.emit()，请在正文合适段落中用 [[ui:surfaceId]] 自然穿插组件，避免开头/结尾堆砌公式化大看板。",
                 )
             }
             append("\n\n")
@@ -1129,13 +1129,11 @@ class AiChatRepositoryImpl(
                 - gs.calc.reactionTable(level?)（查询指定等级系数与全反应基础倍率表）
                 - gs.chronicle.getOverview() / gs.chronicle.getAbyss('current'|'previous')
                 - gs.plan.list() / gs.gacha.getStats(uid?) / gs.team.listSaved()
-                - 【生成式 UI (A2UI v0.9 · L1~L4)】
-                  - gs.ui.catalog.list(tier?)：按需列出可用原生组件（L1/L2/L3/L4）与白名单动作
-                  - gs.ui.catalog.describe(componentName)：按需查看单个组件属性与示例
-                  - gs.ui.catalog.guide(topic?)：按需获取 A2UI v0.9 协议与 L2 响应式脚本 / L3 Canvas / L4 Artifact 最佳实践（topic: 'overview'|'reactive_l2'|'canvas_l3'|'artifact_l4'|'actions'）
+                - 【Intelligence UI (A2UI v0.9 · L1~L4)】
+                  - gs.ui.catalog.list(tier?) / gs.ui.catalog.describe(componentName) / gs.ui.catalog.guide(topic?)：按需查组件与自由绘图规范
                   - gs.ui.validate(envelopes, extension?)：预校验结构、预算与图鉴实体
-                  - gs.ui.emit(envelopes, extension?)：向客户端实时推送原生交互界面（不占用回复 Token）
-                  注意：动态伤害计算器、词条收益模拟器等交互工具必须用通用控件（Slider/Switch/ChoicePicker/Stepper/MetricGrid/CanvasView）+ L2 extension.logic.script 组合生成，严禁假设存在专用硬编码计算器组件。
+                  - gs.ui.emit(envelopes, extension?)：向客户端发射原生交互组件/矢量图表/HTML画布（不占用回复 Token）
+                  使用原则：收放自如、切忌模板化。按内容需要自由决定是否出图、出几个聚焦小组件，并在正文任意段落处写 `[[ui:<surfaceId>]]` 实现图文与交互组件无缝穿插；手机端 MetricGrid 推荐 2 列避免截断；需要自由创意图表/沙盒时优先使用 L3 CanvasView 或 L4 HTML/SVG Artifact。
                   CanvasView 绘图前查 gs.ui.catalog.guide("canvas_l3")。横条标签与条心对齐，堆叠条统一圆角裁剪并逐段标注同色图例。
                 - 【仅在用户明确要求写入时允许】gs.plan.addCharacterPlan({query, from_level, to_level, from_normal?, to_normal?, from_skill?, to_skill?, from_burst?, to_burst?}) / gs.plan.addWeaponPlan({query, from_level, to_level}) / gs.team.save({title, subtitle?, members:[{name, role?, weapon?, artifact?}], rotation?, substitutes?, tags?})
             """.trimIndent(),
@@ -1186,7 +1184,7 @@ class AiChatRepositoryImpl(
             1. 优先通过单次 `run_script` 编写简短 JS 脚本，在本地沙盒中组合调用 `gs.*` 完成多步查询、筛选、排序与精确数值计算（伤害期望、双暴分、材料聚合、抽卡统计），只 `return` 精炼后的结果，避免多轮来回与心算错误。涉及角色面板、圣遗物体检、伤害试算或词条收益分析时，优先调用 `gs.box.getEnkaShowcase()` / `gs.box.getEnkaCharacter(name)`（或读取 `gs.box.getCharacter(name)` 附带的 `enka_panel`、`skills` 与 `data_completeness`）获取游戏内真实面板、命座与天赋等级，并调用 `gs.wiki.getCharacter(name)` / `gs.wiki.getCharacterMultipliers(name)` 读取真实技能倍率与词条机制。
             2. **主动求证原则（先穷尽检索，再下缺口结论）**：遇到任何实体表未完整说明的元素反应、伤害公式、反应系数、精通曲线、元素附着/内置 CD、触发判定、实战手法排轴或特殊游戏术语时，严禁套用旧版本经验臆测，也不要在仅查单源后就过早断言“数据缺失”。应主动调用 `gs.wiki.searchGlossary(query)` 与 `gs.community.searchAll(query)` 并发检索 **BWIKI（含 `角色名/攻略` 与机制考究页）+ 米游社观测枢 Wiki + 米游社社区高赞实测帖**，并调用 `getEncyclopediaPage` / `getObcEntry` / `getPost` 阅读正文交叉求证；在最终回答中清晰区分「官方/图鉴已核验数据」「社区实测结论（注明出处）」与「仍需玩家实机确认的假设」。
             3. 结论先行、结构清晰，善用 GFM 表格、LaTeX 公式（${'$'}...${'$'} / ${'$'}${'$'}...${'$'}${'$'}）、Mermaid 流程图或代码块直观呈现分析，不编造不存在的角色、武器或机制。
-            4. 当用户请求**配队对比、养成材料入库、角色/圣遗物体检、动态伤害计算器、词条收益模拟器**或其他交互式可视化/试算工具时，优先在 `run_script` 中按需调用 `gs.ui.catalog.list()` / `gs.ui.catalog.describe(name)` / `gs.ui.catalog.guide(topic)` 获取组件规范，通过 `gs.ui.emit(envelopes, extension?)` 推送原生交互界面（L1 声明式树 + L2 纯 JS 响应式逻辑 + L3 原生 Canvas 图表 + 必要时 L4 Artifact），再配简明文字解读；不要把完整 JSON 粘贴到回复正文。
+            4. **Intelligence UI 创作原则（收放自如，拒绝公式化模板）**：当可视化图表、数据对比或实时互动试算明显比纯文字更直观时，自由决定形式并通过 `gs.ui.emit(envelopes, extension?)` 发射一个或多个精简聚焦的组件（L1 自由组合 / L2 本地实时交互 / L3 矢量 Canvas 图表 / L4 自由 HTML+SVG 交互画布），然后在正文中恰当的段落位置写入 `[[ui:<surfaceId>]]` 将组件自然穿插在叙述中间（而不是死板地在开头或结尾堆一个大而全的固定模板看板）；若纯文字或简表本身已足够清晰，则无需强行生成 UI。手机端布局保持清爽（MetricGrid 建议 2 列、避免长标题挤压），不要把原始 JSON 粘贴到回复正文。
             5. 写入操作（收藏配队、加入养成计划）默认通过交互卡片的受控按钮由用户弹窗确认；仅在用户明确要求直接写入时才在脚本中调用写入 API。
             6. 若无工具可用且需输出 4 人配队方案，可退回使用 `gs-team` 代码块（成员使用官方简体中文名，最多 4 名）。
         """.trimIndent()

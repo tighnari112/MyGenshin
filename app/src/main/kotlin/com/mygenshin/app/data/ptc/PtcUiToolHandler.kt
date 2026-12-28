@@ -107,6 +107,10 @@ internal class PtcUiToolHandler(
                     put("ok", true)
                     put("emitted_surfaces", buildJsonArray { emittedIds.forEach { add(JsonPrimitive(it)) } })
                     put("provenance", provenance.displayLabel)
+                    put(
+                        "inline_embed_hint",
+                        "在正文任意想要插入可视化组件的位置写 [[ui:<surfaceId>]]（例如 ${emittedIds.firstOrNull()?.let { "[[ui:$it]]" } ?: "[[ui:chart]]"}），即可像图文混排一样自然穿插；也可分别发射多个聚焦小组件嵌入不同段落。未在正文中引用的组件将自动展示。",
+                    )
                     if (warnings.isNotEmpty()) {
                         put(
                             "warnings",
@@ -123,12 +127,12 @@ internal class PtcUiToolHandler(
     private fun buildUiSkillGuide(topic: String): JsonObject = when (topic.lowercase()) {
         "reactive_l2", "l2" -> buildJsonObject {
             put("topic", "reactive_l2")
-            put("summary", "使用通用控件(Slider/Switch/ChoicePicker/Stepper/MetricGrid/CanvasView) + 独立 extension.logic 实现本地零延迟响应式计算")
-            put("minimalTemplate", """gs.ui.emit([{version:'v0.9',createSurface:{surfaceId:'calc',catalogId:'mygenshin://catalog/v1'}},{version:'v0.9',updateComponents:{surfaceId:'calc',components:[{id:'root',component:'Card',title:'动态试算',children:['s1','m1']},{id:'s1',component:'Slider',label:'暴击率',valuePath:'/inputs/cr',min:5,max:100,step:1,unit:'%'},{id:'m1',component:'MetricGrid',columns:2,items:[{label:'期望',value:{path:'/computed/expText'}}]}]}},{version:'v0.9',updateDataModel:{surfaceId:'calc',path:'',value:{inputs:{cr:70},computed:{expText:'--'}}}}],{surfaceId:'calc',tier:'L2',logic:{entry:'compute',script:'function compute(s){var cr=Math.min(100,s.inputs.cr)/100;return {expText:String(Math.round(10000*(1+cr*1.5)))};}'}})""")
+            put("summary", "自由组合原生控件(Slider/Switch/ChoicePicker/Stepper/MetricGrid/CanvasView/DataTable) + 独立 extension.logic 实现本地零延迟响应式计算，按需嵌入正文 [[ui:<surfaceId>]]")
             put("rules", buildJsonArray {
                 add(JsonPrimitive("所有输入控件使用 valuePath（如 '/inputs/critRate'）双向绑定 Data Model"))
                 add(JsonPrimitive("extension 独立作为 gs.ui.emit 第二参数传入，绝不混入 createSurface 内部"))
                 add(JsonPrimitive("UI Runtime 无特权 API（禁止调用 gs.*），单次执行 < 60ms，返回扁平对象会自动写入 /computed/*"))
+                add(JsonPrimitive("手机屏宽有限：MetricGrid 优先 2 列，卡片聚焦单一主题，不必把所有分析硬塞进一个巨型多标签看板"))
             })
         }
         "canvas_l3", "l3" -> buildJsonObject {
@@ -156,14 +160,16 @@ internal class PtcUiToolHandler(
             put("allowedActions", buildJsonArray {
                 GenUiCatalogRegistry.ALLOWED_ACTION_NAMES.sorted().forEach { add(JsonPrimitive(it)) }
             })
-            put("note", "所有 write.* 动作由客户端弹出 Miuix 确认对话框经用户点击确认后才写库；本地状态重置请用 action.functionCall")
+            put("note", "所有 write.* 动作由客户端弹出 COUI 确认对话框经用户点击确认后才写库；本地状态重置请用 action.functionCall")
         }
         else -> buildJsonObject {
             put("topic", "overview")
+            put("philosophy", "Intelligence UI 风格：收放自如、拒绝公式化模板。只在可视化或交互明显优于纯文字时使用 UI，优先把精简聚焦的小组件通过 [[ui:<surfaceId>]] 自然穿插在正文对应段落中；需要完全自由的视觉表现时可直接用 CanvasView(L3) 或 HTML/SVG Artifact(L4)。")
             put("envelopeFormat", "严格 A2UI v0.9 信封数组：[ {version:'v0.9', createSurface:{surfaceId, catalogId:'mygenshin://catalog/v1'}}, {version:'v0.9', updateComponents:{surfaceId, components:[{id:'root',...}]}}, {version:'v0.9', updateDataModel:{surfaceId, path:'', value:{...}}} ]")
             put("tips", buildJsonArray {
-                add(JsonPrimitive("先用 gs.ui.catalog.list() 与 gs.ui.catalog.describe(name) 按需查询组件"))
-                add(JsonPrimitive("先用 gs.ui.validate(envelopes, extension) 自检无误后再调用 gs.ui.emit(envelopes, extension)"))
+                add(JsonPrimitive("在正文中用 [[ui:<surfaceId>]] 精准控制每个组件出现的位置，实现段落→图表→分析→交互试算器的自然穿插"))
+                add(JsonPrimitive("手机竖屏 MetricGrid 建议 2 列，单卡片信息保持清爽不拥挤，切忌机械套用大而全的四标签看板"))
+                add(JsonPrimitive("先用 gs.ui.catalog.list() / describe(name) 按需查能力，先 gs.ui.validate 再 gs.ui.emit"))
                 add(JsonPrimitive("更多主题：gs.ui.catalog.guide('reactive_l2' | 'canvas_l3' | 'artifact_l4' | 'actions')"))
             })
         }

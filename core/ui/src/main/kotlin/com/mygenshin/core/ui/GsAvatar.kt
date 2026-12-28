@@ -2,7 +2,6 @@ package com.mygenshin.core.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsClickable
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsClip
@@ -57,7 +56,7 @@ fun GsAvatar(
                 .matchParentSize()
                 .gsClip(cornerRadius = radius)
                 .background(colors.rarity(rarity).brush())
-                .then(if (onClick != null) Modifier.gsSpotlight().clickable(onClick = onClick) else Modifier),
+                .then(if (onClick != null) Modifier.gsClickable(onClick = onClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             if (image != null) {

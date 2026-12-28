@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mygenshin.core.designsystem.effect.gsClickable
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsColors
 import com.mygenshin.core.designsystem.theme.GsTheme
@@ -237,7 +238,7 @@ internal fun TravelerDiaryDonutChartCard(summary: TravelerDiarySummary) {
                     color = colorScheme.primary,
                     modifier = Modifier
                         .gsClip(GsTheme.shapes.tag)
-                        .clickable { selectedIdx = null }
+                        .gsClickable(spotlight = false) { selectedIdx = null }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
@@ -410,13 +411,13 @@ internal fun TravelerDiaryDonutChartCard(summary: TravelerDiarySummary) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .gsSpringPress(enabled = true, inScrollable = true)
                         .gsClip(GsTheme.shapes.cardInner)
                         .gsBackground(
                             color = if (isFocused) sliceColor.copy(alpha = 0.12f) else colorScheme.surfaceContainerHigh.copy(alpha = 0.55f),
                             cornerRadius = GsTheme.shapes.cardInner,
                         )
-                        .gsSpringPress(enabled = true, inScrollable = true)
-                        .clickable { selectedIdx = if (isFocused) null else idx }
+                        .gsClickable { selectedIdx = if (isFocused) null else idx }
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {

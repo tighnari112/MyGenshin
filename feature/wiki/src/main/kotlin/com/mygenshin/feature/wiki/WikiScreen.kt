@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,7 +54,7 @@ import com.itos.coui.scroll.couiVerticalScroll
 import com.itos.coui.search.SearchBar as CouiSearchBar
 import com.itos.coui.search.rememberCouiSearchBarState
 import com.mygenshin.core.designsystem.effect.GsBackdrop
-import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsCombinedClickable
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.icon.GsIcons
 import com.mygenshin.core.designsystem.theme.GsTheme
@@ -679,8 +678,7 @@ private fun CharacterGridCard(
                 color = if (selected) colorScheme.primary else colorScheme.outline,
                 cornerRadius = shapes.card,
             )
-            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .gsCombinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -788,8 +786,7 @@ private fun WeaponGridCard(
                 color = if (selected) colorScheme.primary else colorScheme.outline,
                 cornerRadius = shapes.card,
             )
-            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .gsCombinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

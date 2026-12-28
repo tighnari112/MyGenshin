@@ -36,7 +36,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.itos.coui.layout.Scaffold
-import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsClickable
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
@@ -354,14 +354,13 @@ private fun QrLoginCard(
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
+                                    .gsSpringPress()
                                     .gsClip(GsTheme.shapes.cardInner)
                                     .gsBackground(
                                         color = GsTheme.colorScheme.surface.copy(alpha = 0.86f),
                                         cornerRadius = GsTheme.shapes.cardInner,
                                     )
-                                    .gsSpringPress()
-                                    .gsSpotlight()
-                                    .clickable { onAction(AccountLoginAction.RefreshQr) },
+                                    .gsClickable { onAction(AccountLoginAction.RefreshQr) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 GsText(

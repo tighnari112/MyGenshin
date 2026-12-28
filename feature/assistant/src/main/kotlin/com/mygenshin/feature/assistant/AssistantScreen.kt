@@ -1,6 +1,5 @@
 package com.mygenshin.feature.assistant
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -37,8 +36,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
-import com.itos.coui.effect.CouiFloatingRenderer
-import com.itos.coui.floatingactionbutton.Fab
 import com.itos.coui.icon.Icon
 import com.itos.coui.scroll.rememberCouiOverscrollEffect
 import com.itos.coui.topappbar.CouiTopAppBarDefaults
@@ -63,6 +60,8 @@ import com.mygenshin.core.model.WeaponType
 import com.mygenshin.core.model.WikiCharacter
 import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.ui.GsActionIcon
+import com.mygenshin.core.ui.GsButton
+import com.mygenshin.core.ui.GsControlSurface
 import com.mygenshin.core.ui.GsPreviewSurface
 import com.mygenshin.core.ui.GsTextButton
 import com.mygenshin.core.ui.GsToolbarBackdrop
@@ -371,31 +370,27 @@ fun AssistantScreen(
         }
         if (showScrollToBottom) {
             val position = Modifier.align(Alignment.BottomEnd)
-                .padding(end = spacing.pageHorizontal, bottom = bottomListPadding + 4.dp)
+                .padding(end = spacing.pageHorizontal, bottom = bottomListPadding + 8.dp)
             val scrollToBottom: () -> Unit = {
                 coroutineScope.launch {
                     listState.animateScrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
                 }
             }
-            val renderer = if (Build.VERSION.SDK_INT >= 34 && GsTheme.effects.blurEnabled) {
-                remember { runCatching { CouiFloatingRenderer.standalone() }.getOrNull() }
-            } else null
-            if (Build.VERSION.SDK_INT >= 34 && renderer != null) {
-                Fab(
-                    modifier = position,
-                    backdrop = backdrop,
-                    renderer = renderer,
-                    foregroundComposition = true,
+            GsControlSurface(position) { btnBackdrop ->
+                GsButton(
                     onClick = scrollToBottom,
+                    modifier = Modifier.size(40.dp),
+                    primary = false,
+                    backdrop = btnBackdrop,
+                    contentPadding = PaddingValues(0.dp),
                 ) {
                     Icon(
-                        modifier = Modifier.size(24.dp).rotate(90f),
+                        modifier = Modifier.size(18.dp).rotate(90f),
                         imageVector = GsIcons.Forward,
                         contentDescription = "回到底部",
+                        tint = GsTheme.colorScheme.onSurface,
                     )
                 }
-            } else {
-                GsTextButton("回到底部", scrollToBottom, position, primary = true)
             }
         }
         AssistantInputBar(

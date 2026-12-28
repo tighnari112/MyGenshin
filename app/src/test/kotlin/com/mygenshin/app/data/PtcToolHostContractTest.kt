@@ -188,7 +188,7 @@ class PtcToolHostContractTest {
         first.call("account.getActive")
         first.call("calc.characterStats", error = true)
         first.call("ui.validate", payload).fields("valid", "envelope_count", "issues")
-        first.call("ui.emit", payload).fields("ok", "emitted_surfaces", "provenance")
+        first.call("ui.emit", payload).fields("ok", "emitted_surfaces", "provenance", "inline_embed_hint")
         assertEquals(List(2) { setOf(GenUiProvenanceSource.ACCOUNT_MEASURED) }, sources)
         sources.clear()
         bridge().call("ui.emit", payload)

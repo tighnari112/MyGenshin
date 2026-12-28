@@ -80,11 +80,10 @@ import com.itos.coui.sheet.CouiSheetButton
 import com.itos.coui.sheet.CouiSheetDefaults
 import com.itos.coui.slider.Slider as CouiSlider
 import com.itos.coui.switch.Switch as CouiSwitch
-import com.itos.coui.text.CouiTextKind
-import com.itos.coui.text.Text as CouiText
 import com.itos.coui.theme.CouiTheme
 import com.mygenshin.core.designsystem.effect.GsBackdrop
 import com.mygenshin.core.designsystem.icon.GsIcons
+import com.mygenshin.core.designsystem.theme.GsFontManager
 import com.mygenshin.core.designsystem.theme.GsTheme
 
 @Composable
@@ -101,11 +100,22 @@ fun GsText(
     style: TextStyle = GsTheme.textStyles.main,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
+    val pack = GsTheme.fontPack
     val resolvedColor = if (color.isSpecified) color else CouiTheme.contentColor
+    val effectiveWeight = when {
+        fontWeight != null -> GsFontManager.shiftedWeight(fontWeight, pack.baseWeight)
+        else -> style.fontWeight
+    }
+    val effectiveFamily = when {
+        fontFamily != null -> fontFamily
+        fontWeight != null -> pack.forWeight(fontWeight)
+        style.fontFamily != null -> style.fontFamily
+        else -> pack.forWeight(style.fontWeight)
+    }
     val merged = style.copy(
         color = resolvedColor,
-        fontWeight = fontWeight ?: style.fontWeight,
-        fontFamily = fontFamily ?: style.fontFamily,
+        fontWeight = effectiveWeight,
+        fontFamily = effectiveFamily,
         textAlign = textAlign ?: style.textAlign,
     )
     BasicText(
@@ -133,11 +143,22 @@ fun GsText(
     style: TextStyle = GsTheme.textStyles.main,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
+    val pack = GsTheme.fontPack
     val resolvedColor = if (color.isSpecified) color else CouiTheme.contentColor
+    val effectiveWeight = when {
+        fontWeight != null -> GsFontManager.shiftedWeight(fontWeight, pack.baseWeight)
+        else -> style.fontWeight
+    }
+    val effectiveFamily = when {
+        fontFamily != null -> fontFamily
+        fontWeight != null -> pack.forWeight(fontWeight)
+        style.fontFamily != null -> style.fontFamily
+        else -> pack.forWeight(style.fontWeight)
+    }
     val merged = style.copy(
         color = resolvedColor,
-        fontWeight = fontWeight ?: style.fontWeight,
-        fontFamily = fontFamily ?: style.fontFamily,
+        fontWeight = effectiveWeight,
+        fontFamily = effectiveFamily,
         textAlign = textAlign ?: style.textAlign,
     )
     BasicText(
@@ -223,9 +244,9 @@ fun GsTextButton(
         backdrop = backdrop,
         contentPadding = insideMargin,
     ) {
-        CouiText(
+        GsText(
             text = text,
-            kind = CouiTextKind.Button,
+            style = GsTheme.textStyles.button,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -392,9 +413,9 @@ fun GsCheckboxPreference(
             .toggleable(checked, source, null, role = Role.Checkbox, onValueChange = onCheckedChange),
         icon = icon,
         iconSize = iconSize,
-        title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
+        title = { GsText(text = title, style = GsTheme.textStyles.main) },
         summary = summary?.takeIf { it.isNotBlank() }?.let { text ->
-            { CouiText(text = text, kind = CouiTextKind.ItemSummary, color = GsTheme.colorScheme.onSurfaceVariantSummary) }
+            { GsText(text = text, style = GsTheme.textStyles.body2, color = GsTheme.colorScheme.onSurfaceVariantSummary) }
         },
         trailing = { Checkbox(checked = checked) },
     )
@@ -444,7 +465,7 @@ fun GsArrowPreference(
         },
         summary = summary?.takeIf { it.isNotBlank() }?.let { text ->
             {
-                CouiText(text = text, kind = CouiTextKind.ItemSummary, color = summaryColor)
+                GsText(text = text, style = GsTheme.textStyles.body2, color = summaryColor)
             }
         },
         trailing = {
@@ -473,7 +494,7 @@ fun GsArrowPreference(
         enabled = enabled,
         dark = GsTheme.isDark,
         title = {
-            CouiText(text = title, kind = CouiTextKind.ItemTitle, color = titleColor)
+            GsText(text = title, style = GsTheme.textStyles.main, color = titleColor)
         },
     )
 }
@@ -520,7 +541,7 @@ fun GsSwitchPreference(
             },
         summary = summary?.takeIf { it.isNotBlank() }?.let { text ->
             {
-                CouiText(text = text, kind = CouiTextKind.ItemSummary, color = summaryColor)
+                GsText(text = text, style = GsTheme.textStyles.body2, color = summaryColor)
             }
         },
         trailing = {
@@ -537,7 +558,7 @@ fun GsSwitchPreference(
         enabled = interactive,
         dark = GsTheme.isDark,
         title = {
-            CouiText(text = title, kind = CouiTextKind.ItemTitle, color = titleColor)
+            GsText(text = title, style = GsTheme.textStyles.main, color = titleColor)
         },
     )
 }
@@ -580,7 +601,7 @@ fun GsDropdownPreference(
                 },
             summary = summary?.takeIf { it.isNotBlank() }?.let { text ->
                 {
-                    CouiText(text = text, kind = CouiTextKind.ItemSummary, color = summaryColor)
+                    GsText(text = text, style = GsTheme.textStyles.body2, color = summaryColor)
                 }
             },
             trailing = {
@@ -608,7 +629,7 @@ fun GsDropdownPreference(
             enabled = enabled,
             dark = GsTheme.isDark,
             title = {
-                CouiText(text = title, kind = CouiTextKind.ItemTitle, color = titleColor)
+                GsText(text = title, style = GsTheme.textStyles.main, color = titleColor)
             },
         )
         CouiMenu(
@@ -663,9 +684,10 @@ fun GsBottomSheet(
         scrollableContent = scrollableContent,
         showDragHandle = true,
         titleContent = {
-            CouiText(
+            GsText(
                 text = title,
-                kind = CouiTextKind.SheetTitle,
+                style = GsTheme.emphasized(GsTheme.textStyles.headline1, FontWeight.SemiBold),
+                color = GsTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

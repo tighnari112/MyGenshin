@@ -73,7 +73,7 @@ import com.itos.coui.messageinput.MessageInputBar
 import com.itos.coui.radiobutton.RadioButton
 import com.itos.coui.scroll.couiVerticalScroll
 import com.itos.coui.textfield.TextField
-import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsClickable
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.effect.gsMessageMaskEnd
 import com.mygenshin.core.designsystem.icon.GsIcons
@@ -204,8 +204,7 @@ private fun ScenarioCard(
             .gsSpringPress(enabled = true, inScrollable = true)
             .gsClip(GsTheme.shapes.card)
             .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.card)
-            .gsSpotlight(enabled = true, inScrollable = true, preset = SpotlightPreset.OpaqueMedium2)
-            .clickable(onClick = onClick)
+            .gsClickable(onClick = onClick)
             .padding(GsTheme.spacing.cardInner),
     ) {
         GsText(
@@ -277,11 +276,10 @@ internal fun UserMessageBubble(
             }
             Box(
                 modifier = Modifier
+                    .gsSpringPress()
                     .gsClip(shapes.cardInner)
                     .gsBackground(colorScheme.primaryContainer, shapes.cardInner)
-                    .gsSpringPress()
-                    .gsSpotlight()
-                    .clickable { showActions = !showActions }
+                    .gsClickable { showActions = !showActions }
                     .padding(horizontal = spacing.md, vertical = spacing.sm),
             ) {
                 GsText(
@@ -389,12 +387,13 @@ internal fun AssistantMessageCard(
             .filter { it.isNotEmpty() }
             .joinToString("\n\n")
     }
-    val visibleBlocks = remember(resolvedBlocks) {
-        resolvedBlocks.filterNot {
-            it is AiContentBlock.ToolCall ||
-                it is AiContentBlock.ToolResult ||
-                it is AiContentBlock.Reasoning
-        }
+    val interleavedBlocks = remember(resolvedBlocks, resolvedSurfaces, message.id) {
+        AssistantInlineBlockComposer.compose(
+            blocks = resolvedBlocks,
+            surfacesById = resolvedSurfaces,
+            messageId = message.id,
+            isStreaming = false,
+        )
     }
 
     val fallbackEstimatedCompletion = remember(message.content, message.totalTokens, message.completionTokens) {
@@ -454,14 +453,14 @@ internal fun AssistantMessageCard(
             CollapsibleToolSteps(traces = message.toolTraces, stateKey = message.id)
             Spacer(Modifier.height(spacing.sm))
         }
-        if (visibleBlocks.isNotEmpty()) {
+        if (interleavedBlocks.isNotEmpty()) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
-                visibleBlocks.forEach { block ->
+                interleavedBlocks.forEach { block ->
                     when (block) {
-                        is AiContentBlock.Markdown -> {
+                        is InterleavedAssistantBlock.Markdown -> {
                             if (block.text.isNotBlank()) {
                                 RichMarkdownContent(
                                     markdown = block.text,
@@ -473,34 +472,35 @@ internal fun AssistantMessageCard(
                                 )
                             }
                         }
-                        is AiContentBlock.Reasoning -> {
-                            if (block.text.isNotBlank()) {
-                                GsText(
-                                    text = block.text,
-                                    style = GsTheme.textStyles.footnote1,
-                                    color = colorScheme.onSurfaceVariantSummary,
+                        is InterleavedAssistantBlock.Surface -> {
+                            val surfaceRecord = block.surface
+                            val isPinned = surfaceRecord.surfaceId in pinnedSourceIds
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                GenUiSurfaceHost(
+                                    surface = surfaceRecord,
+                                    wikiIndex = wikiIndex,
+                                    actionDispatcher = effectiveDispatcher,
+                                    completedActionKeys = completedWriteKeys,
+                                    onPersistUserState = onPersistSurfaceState,
                                 )
-                            }
-                        }
-                        is AiContentBlock.ToolCall,
-                        is AiContentBlock.ToolResult -> Unit
-                        is AiContentBlock.SurfaceRef -> {
-                            val surfaceRecord = resolvedSurfaces[block.surfaceId]
-                            if (surfaceRecord != null) {
-                                val isPinned = surfaceRecord.surfaceId in pinnedSourceIds
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        GsTextButton(
-                                            text = if (isPinned) "已钉选" else "☆ 钉选",
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 6.dp, end = 6.dp)
+                                        .size(30.dp)
+                                        .gsSpringPress(enabled = !isPinned)
+                                        .gsClip(GsTheme.shapes.chip)
+                                        .gsBackground(
+                                            color = if (isPinned) {
+                                                colorScheme.primaryContainer.copy(alpha = 0.88f)
+                                            } else {
+                                                colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
+                                            },
+                                            cornerRadius = GsTheme.shapes.chip,
+                                        )
+                                        .gsClickable(
                                             enabled = !isPinned,
-                                            transparent = true,
+                                            spotlight = false,
                                             onClick = {
                                                 onPinSurface(
                                                     inferDefaultToolTitle(surfaceRecord),
@@ -508,19 +508,19 @@ internal fun AssistantMessageCard(
                                                     surfaceRecord,
                                                 )
                                             },
-                                        )
-                                    }
-                                    GenUiSurfaceHost(
-                                        surface = surfaceRecord,
-                                        wikiIndex = wikiIndex,
-                                        actionDispatcher = effectiveDispatcher,
-                                        completedActionKeys = completedWriteKeys,
-                                        onPersistUserState = onPersistSurfaceState,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPinned) GsIcons.Favorite else GsIcons.Unfavorite,
+                                        contentDescription = if (isPinned) "已钉选" else "钉选到工具箱",
+                                        modifier = Modifier.size(15.dp),
+                                        tint = if (isPinned) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
                                     )
                                 }
                             }
                         }
-                        is AiContentBlock.ArtifactRef -> {
+                        is InterleavedAssistantBlock.Artifact -> {
                             GsText(
                                 text = "交互视图：${block.title}",
                                 style = GsTheme.textStyles.footnote1,
@@ -688,21 +688,6 @@ internal fun StreamingMessageCard(
                 Spacer(Modifier.height(spacing.sm))
             }
         }
-        if (streamingSurfaces.isNotEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(spacing.sm),
-            ) {
-                streamingSurfaces.forEach { surfaceRecord ->
-                    GenUiSurfaceHost(
-                        surface = surfaceRecord,
-                        wikiIndex = wikiIndex,
-                        actionDispatcher = effectiveDispatcher,
-                    )
-                }
-            }
-            Spacer(Modifier.height(spacing.sm))
-        }
         if (!hasAnswerContent) {
             if (!hasReasoning) {
                 ThinkingStatusBanner(
@@ -713,25 +698,32 @@ internal fun StreamingMessageCard(
             val mdSurfacesById = remember(mdExtracted.surfaces) {
                 mdExtracted.surfaces.associateBy { it.surfaceId }
             }
+            val interleaved = remember(mdExtracted.blocks, mdSurfacesById, streamingSurfaces) {
+                AssistantInlineBlockComposer.compose(
+                    blocks = mdExtracted.blocks,
+                    surfacesById = mdSurfacesById,
+                    messageId = null,
+                    isStreaming = true,
+                    extraSurfaces = streamingSurfaces,
+                )
+            }
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
             ) {
-                mdExtracted.blocks.forEach { block ->
+                interleaved.forEach { block ->
                     when (block) {
-                        is AiContentBlock.Markdown -> if (block.text.isNotBlank()) {
+                        is InterleavedAssistantBlock.Markdown -> if (block.text.isNotBlank()) {
                             RichMarkdownContent(markdown = block.text, isStreaming = true)
                         }
-                        is AiContentBlock.SurfaceRef -> {
-                            mdSurfacesById[block.surfaceId]?.let { surfaceRecord ->
-                                GenUiSurfaceHost(
-                                    surface = surfaceRecord,
-                                    wikiIndex = wikiIndex,
-                                    actionDispatcher = effectiveDispatcher,
-                                )
-                            }
+                        is InterleavedAssistantBlock.Surface -> {
+                            GenUiSurfaceHost(
+                                surface = block.surface,
+                                wikiIndex = wikiIndex,
+                                actionDispatcher = effectiveDispatcher,
+                            )
                         }
-                        else -> Unit
+                        is InterleavedAssistantBlock.Artifact -> Unit
                     }
                 }
                 if (mdExtracted.hasPendingStreamingSurface) {

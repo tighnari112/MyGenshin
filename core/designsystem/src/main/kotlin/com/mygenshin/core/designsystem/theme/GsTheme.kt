@@ -25,6 +25,7 @@ import com.itos.coui.theme.CouiColorScheme
 import com.itos.coui.theme.CouiPresets
 import com.itos.coui.theme.CouiTheme
 import com.itos.coui.theme.CouiTypography
+import com.itos.coui.theme.LocalCouiTextStyle
 import com.mygenshin.core.designsystem.effect.GsEffects
 import com.mygenshin.core.model.ElementType
 
@@ -388,6 +389,7 @@ fun GsTheme(
         materialTint = materialTint,
     ) {
         CompositionLocalProvider(
+            LocalCouiTextStyle provides couiTypography.body,
             LocalCouiContourGlowEnabled provides effects.contourGlowEnabled,
             LocalGsColors provides gsColors,
             LocalGsColorScheme provides gsColorScheme,

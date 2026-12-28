@@ -45,6 +45,7 @@ class AppViewModel(
 
     init {
         viewModelScope.launch {
+            GsFontManager.cleanupRemovedPresets(appContext)
             themeConfig.collect { cfg ->
                 if (cfg.fontPreset != GsFontPreset.SystemDefault &&
                     !GsFontManager.isPresetDownloaded(appContext, cfg.fontPreset)

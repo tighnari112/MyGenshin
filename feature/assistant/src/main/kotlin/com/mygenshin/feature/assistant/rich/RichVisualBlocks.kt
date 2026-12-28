@@ -41,7 +41,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.svg.SvgDecoder
-import com.mygenshin.core.designsystem.effect.gsSpotlight
+import com.mygenshin.core.designsystem.effect.gsClickable
 import com.mygenshin.core.designsystem.effect.gsSpringPress
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
@@ -636,10 +636,9 @@ internal fun RichSvgBlockCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 100.dp, max = 320.dp)
-                        .gsClip(GsTheme.shapes.cardInner)
                         .gsSpringPress()
-                        .gsSpotlight()
-                        .clickable { showZoomDialog = true }
+                        .gsClip(GsTheme.shapes.cardInner)
+                        .gsClickable { showZoomDialog = true }
                         .padding(12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -701,11 +700,10 @@ internal fun RichImageBlockCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 90.dp, max = 280.dp)
+                .gsSpringPress()
                 .gsClip(GsTheme.shapes.cardInner)
                 .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
-                .gsSpringPress()
-                .gsSpotlight()
-                .clickable { showLightbox = true },
+                .gsClickable { showLightbox = true },
             contentAlignment = Alignment.Center,
         ) {
             AsyncImage(

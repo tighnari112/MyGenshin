@@ -31,16 +31,12 @@ enum class GsFontPreset(
         summary = "跟随设备系统字体",
     ),
     GoogleSansFlex(
-        displayName = "Google Sans Flex + Noto Sans CJK",
-        summary = "现代几何无衬线 + 思源黑体可变字重",
+        displayName = "Google Sans Flex + Noto Sans CJK SC",
+        summary = "Google Sans Flex 显示英数 · Noto Sans CJK SC 显示中文",
     ),
     MiSans(
         displayName = "MiSans",
         summary = "小米无衬线中英文一体化可变字体",
-    ),
-    FiraCodeSarasa(
-        displayName = "FiraCode + Sarasa Mono CJK",
-        summary = "编程等宽字体 + 更纱等距黑体",
     ),
 }
 
@@ -65,7 +61,15 @@ data class GsFontPack(
     val semiBold: FontFamily,
     val bold: FontFamily,
     val baseWeight: Int,
-)
+) {
+    fun forWeight(weight: FontWeight?): FontFamily = when {
+        weight == null -> regular
+        weight.weight >= FontWeight.Bold.weight -> bold
+        weight.weight >= FontWeight.SemiBold.weight -> semiBold
+        weight.weight >= FontWeight.Medium.weight -> medium
+        else -> regular
+    }
+}
 
 private data class FontFileSpec(
     val fileName: String,
@@ -103,13 +107,16 @@ object GsFontManager {
     private fun specsFor(preset: GsFontPreset): List<FontFileSpec> = when (preset) {
         GsFontPreset.SystemDefault -> emptyList()
         GsFontPreset.GoogleSansFlex -> listOf(
+            // Primary family: Google Sans Flex covers Latin letters, digits, and punctuation.
             FontFileSpec(
                 fileName = "google_sans_flex_vf.ttf",
                 urls = listOf(
                     "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/googlesansflex/GoogleSansFlex%5BROND%2Copsz%2Cslnt%2Cwdth%2Cwght%5D.ttf",
+                    "https://raw.githubusercontent.com/google/fonts/main/ofl/googlesansflex/GoogleSansFlex%5BROND%2Copsz%2Cslnt%2Cwdth%2Cwght%5D.ttf",
                 ),
                 supportsWghtAxis = true,
             ),
+            // Fallback family: Noto Sans CJK SC covers Simplified Chinese glyphs seamlessly.
             FontFileSpec(
                 fileName = "noto_sans_sc_vf.ttf",
                 urls = listOf(
@@ -130,27 +137,20 @@ object GsFontManager {
                 supportsWghtAxis = true,
             ),
         )
-
-        GsFontPreset.FiraCodeSarasa -> listOf(
-            FontFileSpec(
-                fileName = "firacode_vf.ttf",
-                urls = listOf(
-                    "https://cdn.jsdelivr.net/gh/google/fonts@main/ofl/firacode/FiraCode%5Bwght%5D.ttf",
-                ),
-                supportsWghtAxis = true,
-            ),
-            FontFileSpec(
-                fileName = "sarasa_mono_sc.ttf",
-                urls = listOf(
-                    "https://raw.githubusercontent.com/XuanXiaoming/Sarasa-Mono-SC-Nerd/master/Sarasa-Mono-SC-Nerd.ttf",
-                ),
-                supportsWghtAxis = false,
-            ),
-        )
     }
 
     private fun presetDir(context: Context, preset: GsFontPreset): File =
         File(File(context.filesDir, "fonts"), preset.name.lowercase())
+
+    fun cleanupRemovedPresets(context: Context) {
+        val legacyDir = File(File(context.filesDir, "fonts"), "firacodesarasa")
+        if (legacyDir.exists()) {
+            try {
+                legacyDir.deleteRecursively()
+            } catch (_: SecurityException) {
+            }
+        }
+    }
 
     fun isPresetDownloaded(context: Context, preset: GsFontPreset): Boolean {
         val specs = specsFor(preset)

@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.itos.coui.layout.Divider
 import com.itos.coui.layout.Item
+import com.mygenshin.core.designsystem.theme.GsFontManager
+import com.mygenshin.core.designsystem.theme.GsFontPack
 import com.mygenshin.core.designsystem.theme.GsSyntaxColors
 import com.mygenshin.core.designsystem.theme.GsTheme
 import com.mygenshin.core.designsystem.theme.gsBackground
@@ -348,12 +350,14 @@ private fun RichInlineTextOrMath(
     if (containsMath) {
         RichInlineMathParagraph(inlines = inlines)
     } else {
-        val annotated = remember(inlines, textColor, linkColor, syntax, entities) {
+        val fontPack = GsTheme.fontPack
+        val annotated = remember(inlines, textColor, linkColor, syntax, entities, fontPack) {
             buildRichAnnotatedString(
                 inlines = inlines,
                 entities = entities,
                 linkColor = linkColor,
                 syntax = syntax,
+                fontPack = fontPack,
             )
         }
         SelectionContainer {
@@ -564,8 +568,9 @@ private fun TableCellView(
         TableAlignment.Center -> TextAlign.Center
         TableAlignment.Right -> TextAlign.End
     }
-    val annotated = remember(inlines, linkColor, syntax) {
-        buildRichAnnotatedString(inlines, linkColor, syntax)
+    val fontPack = GsTheme.fontPack
+    val annotated = remember(inlines, linkColor, syntax, fontPack) {
+        buildRichAnnotatedString(inlines, linkColor, syntax, fontPack = fontPack)
     }
     Box(
         modifier = Modifier
@@ -720,11 +725,15 @@ private fun buildRichAnnotatedString(
     linkColor: Color,
     syntax: GsSyntaxColors,
     entities: WikiEntityLinks? = null,
+    fontPack: GsFontPack? = null,
 ): AnnotatedString = buildAnnotatedString {
+    val boldWeight = fontPack?.let { GsFontManager.shiftedWeight(FontWeight.SemiBold, it.baseWeight) }
+        ?: FontWeight.SemiBold
+    val boldFamily = fontPack?.semiBold
     fun appendNode(node: RichInline) {
         when (node) {
             is RichInline.Text -> if (entities == null) append(node.text) else entities.appendTo(this, node.text)
-            is RichInline.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+            is RichInline.Bold -> withStyle(SpanStyle(fontWeight = boldWeight, fontFamily = boldFamily)) {
                 node.children.forEach(::appendNode)
             }
             is RichInline.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {

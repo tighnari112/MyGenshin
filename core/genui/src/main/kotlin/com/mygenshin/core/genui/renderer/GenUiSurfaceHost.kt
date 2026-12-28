@@ -256,15 +256,16 @@ fun GenUiSurfaceHost(
                         it.code == "DATA_MODEL_TOO_LARGE")
             }
 
-            // Host-recorded provenance & diagnostics strip
-            GenUiProvenanceHeader(
-                provenanceLabel = liveState.provenance.displayLabel,
-                tierLabel = liveState.tier.name,
-                unverifiedCount = liveState.provenance.unverifiedEntities.size,
-                issueCount = liveState.validationIssues.size,
-                expanded = showDiagnostics,
-                onToggle = { showDiagnostics = !showDiagnostics },
-            )
+            // Only surface compact diagnostics when there are actual unverified entities or validation issues;
+            // keep clean surfaces completely free of noisy tier/provenance eyebrow labels.
+            if (liveState.provenance.unverifiedEntities.isNotEmpty() || liveState.validationIssues.isNotEmpty()) {
+                GenUiProvenanceHeader(
+                    unverifiedCount = liveState.provenance.unverifiedEntities.size,
+                    issueCount = liveState.validationIssues.size,
+                    expanded = showDiagnostics,
+                    onToggle = { showDiagnostics = !showDiagnostics },
+                )
+            }
 
             if (showDiagnostics && liveState.validationIssues.isNotEmpty()) {
                 Column(
@@ -439,8 +440,6 @@ fun GenUiSurfaceLoadingSkeleton(modifier: Modifier = Modifier) {
 
 @Composable
 private fun GenUiProvenanceHeader(
-    provenanceLabel: String,
-    tierLabel: String,
     unverifiedCount: Int,
     issueCount: Int,
     expanded: Boolean,
@@ -454,28 +453,17 @@ private fun GenUiProvenanceHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (unverifiedCount > 0) {
             GsText(
-                text = "$tierLabel · $provenanceLabel",
+                text = "$unverifiedCount 项未核验",
                 style = GsTheme.textStyles.footnote2,
-                color = colorScheme.onSurfaceVariantSummary,
+                color = colorScheme.error,
                 modifier = Modifier
-                    .gsBackground(colorScheme.surfaceContainer, GsTheme.shapes.chip)
+                    .gsBackground(colorScheme.errorContainer, GsTheme.shapes.chip)
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             )
-            if (unverifiedCount > 0) {
-                GsText(
-                    text = "$unverifiedCount 项未核验",
-                    style = GsTheme.textStyles.footnote2,
-                    color = colorScheme.error,
-                    modifier = Modifier
-                        .gsBackground(colorScheme.errorContainer, GsTheme.shapes.chip)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                )
-            }
+        } else {
+            Spacer(Modifier.height(1.dp))
         }
         if (issueCount > 0) {
             GsTextButton(
