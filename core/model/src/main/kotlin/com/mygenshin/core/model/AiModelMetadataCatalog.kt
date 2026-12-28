@@ -259,6 +259,51 @@ object AiModelMetadataCatalog {
                 supportsVision = id.contains("vl") || id.contains("omni"),
             )
 
+            // Google Gemini (AI Studio / OpenAI-compatible endpoint)
+            id.startsWith("gemini-") -> FamilyProfile(
+                contextLength = 1_048_576,
+                maxOutputTokens = 65_536,
+                recommendedTemperature = 0.7f,
+                supportsToolCalling = true,
+                supportsReasoning = id.contains("2.5") || id.contains("3") || id.contains("4") || id.contains("thinking"),
+                supportsVision = true,
+            )
+
+            // OpenRouter auto free router
+            id == "free" || modelId.trim().equals("openrouter/free", ignoreCase = true) -> FamilyProfile(
+                contextLength = 128_000,
+                maxOutputTokens = 8_192,
+                recommendedTemperature = 0.7f,
+                supportsToolCalling = true,
+            )
+
+            // Open-weight GPT-OSS (Cerebras / Groq / OpenRouter)
+            id.startsWith("gpt-oss") -> FamilyProfile(
+                contextLength = 128_000,
+                maxOutputTokens = 16_384,
+                recommendedTemperature = 0.7f,
+                supportsToolCalling = true,
+                supportsReasoning = true,
+            )
+
+            // Meta Llama 3.x / 4.x (Groq / Cerebras / OpenRouter / NVIDIA NIM)
+            id.startsWith("llama-4") || id.startsWith("llama-3") || id.contains("llama3") -> FamilyProfile(
+                contextLength = 128_000,
+                maxOutputTokens = 8_192,
+                recommendedTemperature = 0.7f,
+                supportsToolCalling = true,
+                supportsVision = id.contains("vision") || id.contains("scout") || id.contains("maverick"),
+            )
+
+            // NVIDIA Nemotron
+            id.contains("nemotron") -> FamilyProfile(
+                contextLength = 128_000,
+                maxOutputTokens = 16_384,
+                recommendedTemperature = 0.7f,
+                supportsToolCalling = true,
+                supportsReasoning = id.contains("ultra") || id.contains("super") || id.contains("think"),
+            )
+
             // Claude / Gemini via OpenAI-compatible gateways
             id.contains("claude") -> FamilyProfile(
                 contextLength = 200_000,

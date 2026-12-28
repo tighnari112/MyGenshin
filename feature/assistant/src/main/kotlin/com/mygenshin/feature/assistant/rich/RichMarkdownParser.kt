@@ -109,9 +109,136 @@ object RichMarkdownParser {
     fun parse(rawInput: String, isStreaming: Boolean = false): List<RichBlock> {
         if (rawInput.isBlank()) return emptyList()
         val sanitized = DANGEROUS_HTML.replace(rawInput.replace("\r\n", "\n"), "")
-        val lines = sanitized.split('\n')
+        val lines = normalizeGluedHeadings(sanitized.split('\n'))
         return parseLines(lines, isStreaming)
     }
+
+    /**
+     * Recovers Markdown headings accidentally glued onto the end of a preceding sentence
+     * (e.g. `真实面板做分析。## 一、先说结论` from multi-round tool-call outputs) while leaving
+     * code fences, math blocks, inline code, inline math, and URL anchors untouched.
+     */
+    private fun normalizeGluedHeadings(rawLines: List<String>): List<String> {
+        val out = ArrayList<String>(rawLines.size)
+        var inFenceChar: Char? = null
+        var inFenceLen = 0
+        var inMathBlock = false
+        var inSvgBlock = false
+
+        for (line in rawLines) {
+            val trimmed = line.trim()
+            if (inFenceChar != null) {
+                out += line
+                if (trimmed.length >= inFenceLen && trimmed.all { it == inFenceChar }) {
+                    inFenceChar = null
+                    inFenceLen = 0
+                }
+                continue
+            }
+            if (inMathBlock) {
+                out += line
+                if (trimmed == "$$" || trimmed.endsWith("$$") || trimmed == "\\]" || trimmed.endsWith("\\]")) {
+                    inMathBlock = false
+                }
+                continue
+            }
+            if (inSvgBlock) {
+                out += line
+                if (line.contains("</svg>", ignoreCase = true)) {
+                    inSvgBlock = false
+                }
+                continue
+            }
+
+            val fenceMatch = FENCE_START.matchEntire(line)
+            if (fenceMatch != null) {
+                inFenceChar = fenceMatch.groupValues[1].first()
+                inFenceLen = fenceMatch.groupValues[1].length
+                out += line
+                continue
+            }
+            if ((trimmed.startsWith("$$") && !(trimmed.length > 4 && trimmed.endsWith("$$"))) ||
+                (trimmed.startsWith("\\[") && !(trimmed.length > 4 && trimmed.endsWith("\\]")))
+            ) {
+                inMathBlock = true
+                out += line
+                continue
+            }
+            if (trimmed.startsWith("<svg", ignoreCase = true) && !line.contains("</svg>", ignoreCase = true)) {
+                inSvgBlock = true
+                out += line
+                continue
+            }
+
+            if (line.contains('#') && !trimmed.startsWith("#") && !trimmed.startsWith("|")) {
+                splitInlineGluedHeadings(line, out)
+            } else {
+                out += line
+            }
+        }
+        return out
+    }
+
+    private fun splitInlineGluedHeadings(line: String, out: MutableList<String>) {
+        var segStart = 0
+        var i = 0
+        var inBacktick = false
+        var inDollar = false
+        val n = line.length
+
+        while (i < n) {
+            val ch = line[i]
+            if (ch == '\\' && i + 1 < n) {
+                i += 2
+                continue
+            }
+            if (ch == '`') {
+                inBacktick = !inBacktick
+                i++
+                continue
+            }
+            if (!inBacktick && ch == '$') {
+                inDollar = !inDollar
+                i++
+                continue
+            }
+            if (!inBacktick && !inDollar && ch == '#' && i > segStart) {
+                // Count heading hashes (#..######) followed by whitespace and visible title text
+                var hashEnd = i
+                while (hashEnd < n && line[hashEnd] == '#' && hashEnd - i < 6) {
+                    hashEnd++
+                }
+                val hashCount = hashEnd - i
+                val hasFollowingSpace = hashEnd < n && (line[hashEnd] == ' ' || line[hashEnd] == '\t')
+                val hasTitleAfter = hasFollowingSpace && line.substring(hashEnd).isNotBlank()
+                if (hashCount in 1..6 && hasTitleAfter) {
+                    // Look back past optional horizontal spaces for sentence-ending punctuation
+                    var prev = i - 1
+                    while (prev >= segStart && (line[prev] == ' ' || line[prev] == '\t')) {
+                        prev--
+                    }
+                    if (prev >= segStart && line[prev] in GLUED_HEADING_PRECEDING_CHARS) {
+                        val prefix = line.substring(segStart, prev + 1).trimEnd()
+                        if (prefix.isNotEmpty()) {
+                            out += prefix
+                        }
+                        segStart = i
+                        i = hashEnd
+                        continue
+                    }
+                }
+            }
+            i++
+        }
+        val tail = line.substring(segStart)
+        if (tail.isNotEmpty() || segStart == 0) {
+            out += tail
+        }
+    }
+
+    private val GLUED_HEADING_PRECEDING_CHARS = setOf(
+        '。', '！', '？', '；', '：', '）', '】', '」', '』', '.', '!', '?',
+    )
 
     private fun parseLines(lines: List<String>, isStreaming: Boolean): List<RichBlock> {
         val blocks = mutableListOf<RichBlock>()
@@ -446,25 +573,69 @@ object RichMarkdownParser {
     private fun splitTableRow(line: String): List<String> {
         var s = line.trim()
         if (s.startsWith("|")) s = s.substring(1)
-        if (s.endsWith("|")) s = s.substring(0, s.length - 1)
+        if (s.endsWith("|") && !isEscapedPipeAtEnd(s)) s = s.substring(0, s.length - 1)
         val cells = mutableListOf<String>()
         val cur = StringBuilder()
-        var escaped = false
-        for (ch in s) {
-            if (escaped) {
+        var i = 0
+        val n = s.length
+        var inBacktick = false
+        var inDollarMath = false
+        while (i < n) {
+            val ch = s[i]
+            if (ch == '`') {
+                inBacktick = !inBacktick
                 cur.append(ch)
-                escaped = false
-            } else if (ch == '\\') {
-                escaped = true
-            } else if (ch == '|') {
+                i++
+                continue
+            }
+            if (!inBacktick && ch == '\\' && i + 1 < n) {
+                val next = s[i + 1]
+                // Only unescape `\|` as a literal pipe inside a table cell.
+                // Preserve all other backslashes so LaTeX commands (`\times`, `\frac`, `\approx`, `\(`, `\)`) stay intact!
+                if (next == '|') {
+                    cur.append('|')
+                    i += 2
+                    continue
+                }
+                cur.append(ch).append(next)
+                i += 2
+                continue
+            }
+            if (!inBacktick && ch == '$') {
+                // Toggle inline math state (supports both `$` and `$$`)
+                if (i + 1 < n && s[i + 1] == '$') {
+                    inDollarMath = !inDollarMath
+                    cur.append("$$")
+                    i += 2
+                } else {
+                    inDollarMath = !inDollarMath
+                    cur.append(ch)
+                    i++
+                }
+                continue
+            }
+            if (!inBacktick && !inDollarMath && ch == '|') {
                 cells += cur.toString().trim()
                 cur.setLength(0)
-            } else {
-                cur.append(ch)
+                i++
+                continue
             }
+            cur.append(ch)
+            i++
         }
         cells += cur.toString().trim()
         return cells
+    }
+
+    private fun isEscapedPipeAtEnd(s: String): Boolean {
+        if (s.length < 2 || !s.endsWith("|")) return false
+        var backslashes = 0
+        var idx = s.length - 2
+        while (idx >= 0 && s[idx] == '\\') {
+            backslashes++
+            idx--
+        }
+        return backslashes % 2 == 1
     }
 
     private fun parseHtmlTable(rawHtml: String): RichBlock.Table? {
@@ -510,9 +681,10 @@ object RichMarkdownParser {
             // Backslash escape for markdown chars
             if (text[i] == '\\' && i + 1 < n) {
                 val next = text[i + 1]
-                // Inline LaTeX \( ... \)
-                if (next == '(') {
-                    val close = text.indexOf("\\)", i + 2)
+                // Inline LaTeX \( ... \) or inline \[ ... \] (e.g. inside table cells)
+                if (next == '(' || next == '[') {
+                    val closing = if (next == '(') "\\)" else "\\]"
+                    val close = text.indexOf(closing, i + 2)
                     if (close > i + 2) {
                         flushBuf()
                         result += RichInline.InlineMath(text.substring(i + 2, close).trim())
@@ -535,6 +707,20 @@ object RichMarkdownParser {
                     result += RichInline.InlineCode(text.substring(i + 1, close))
                     i = close + 1
                     continue
+                }
+            }
+
+            // Inline $$...$$ (e.g. inside table cells or list items)
+            if (text.startsWith("$$", i) && i + 2 < n) {
+                val close = text.indexOf("$$", i + 2)
+                if (close > i + 2) {
+                    val expr = text.substring(i + 2, close).trim()
+                    if (expr.isNotEmpty()) {
+                        flushBuf()
+                        result += RichInline.InlineMath(expr)
+                        i = close + 2
+                        continue
+                    }
                 }
             }
 

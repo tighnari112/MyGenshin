@@ -409,6 +409,16 @@ class OpenAiStreamClient(
             return host == "opencode.ai" || host.endsWith(".opencode.ai")
         }
 
+        fun isOpenRouterEndpoint(baseUrl: String): Boolean {
+            val host = baseUrl.trim()
+                .lowercase()
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .substringBefore('/')
+                .substringBefore(':')
+            return host == "openrouter.ai" || host.endsWith(".openrouter.ai")
+        }
+
         fun buildRequestHeaders(
             baseUrl: String,
             apiKey: String,
@@ -420,6 +430,9 @@ class OpenAiStreamClient(
             }
             if (isOpenCodeEndpoint(baseUrl)) {
                 put("x-opencode-session", sessionId?.trim()?.takeIf { it.isNotEmpty() } ?: FALLBACK_SESSION_ID)
+            }
+            if (isOpenRouterEndpoint(baseUrl)) {
+                put("X-Title", "MyGenshin")
             }
         }
 

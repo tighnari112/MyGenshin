@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -250,6 +251,9 @@ private fun AiProviderConfigCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (config.preset.isFreeTier) {
+                AiConfigStatusTag(text = "免费额度")
+            }
             config.contextLength?.let { ctx ->
                 AiConfigStatusTag(text = "上下文 ${AiModelMetadataCatalog.formatTokenCount(ctx)}")
             }
@@ -383,6 +387,7 @@ private fun AiProviderEditorSheet(
 ) {
     val spacing = GsTheme.spacing
     val colorScheme = GsTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
     val form = state.form
     val editing = state.isEditing
     val strictReasoning = form.supportsReasoning &&
@@ -401,16 +406,57 @@ private fun AiProviderEditorSheet(
                 .couiVerticalScroll(rememberScrollState()),
         ) {
             GsText(
-                text = "服务商预设",
+                text = "服务商预设（含免费额度平台）",
                 style = GsTheme.emphasized(GsTheme.textStyles.footnote1, FontWeight.Medium),
                 color = colorScheme.onSurface,
             )
             Spacer(Modifier.height(spacing.sm))
             GsChipTabs(
-                labels = AiProviderPreset.entries.map { it.displayName },
+                labels = AiProviderPreset.entries.map { preset ->
+                    if (preset.isFreeTier) "${preset.displayName} · 免费" else preset.displayName
+                },
                 selectedIndex = form.preset.ordinal,
                 onSelect = { onAction(AiSettingsAction.ApplyPreset(AiProviderPreset.entries[it])) },
             )
+            if (form.preset.isFreeTier && form.preset.freeTierHint.isNotBlank()) {
+                Spacer(Modifier.height(spacing.sm))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .gsBackground(
+                            color = colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            cornerRadius = GsTheme.shapes.cardInner,
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    GsText(
+                        text = form.preset.freeTierHint,
+                        style = GsTheme.textStyles.footnote2,
+                        color = colorScheme.onSurface,
+                    )
+                    if (form.preset.apiKeyPortalUrl.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            GsTextButton(
+                                text = "前往获取免费 Key",
+                                onClick = {
+                                    try {
+                                        uriHandler.openUri(form.preset.apiKeyPortalUrl)
+                                    } catch (_: Throwable) {
+                                        // Ignore if no browser handler is installed
+                                    }
+                                },
+                                minHeight = 32.dp,
+                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                primary = true,
+                            )
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(spacing.lg))
 
             UnderlinedTextField(

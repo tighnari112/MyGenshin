@@ -491,6 +491,7 @@ class AiChatRepositoryImpl(
                 lastRoundHadToolCalls = false
                 lastRoundStartNanos = System.nanoTime()
                 var roundSawReasoning = false
+                var roundSawText = false
                 val roundTextStartLen = finalTextBuilder.length
                 val onReasoning: suspend (String) -> Unit = { delta ->
                     val nowNanos = System.nanoTime()
@@ -529,6 +530,25 @@ class AiChatRepositoryImpl(
                         firstTextTokenNanos = nowNanos
                     }
                     lastTextTokenNanos = nowNanos
+                    if (!roundSawText && finalTextBuilder.isNotEmpty()) {
+                        val existingTrailingNewlines = when {
+                            finalTextBuilder.endsWith("\n\n") -> 2
+                            finalTextBuilder.endsWith("\n") -> 1
+                            else -> 0
+                        }
+                        val incomingLeadingNewlines = when {
+                            delta.startsWith("\n\n") -> 2
+                            delta.startsWith("\n") -> 1
+                            else -> 0
+                        }
+                        val needed = (2 - existingTrailingNewlines - incomingLeadingNewlines).coerceAtLeast(0)
+                        if (needed > 0) {
+                            val sep = "\n".repeat(needed)
+                            finalTextBuilder.append(sep)
+                            send(AiStreamEvent.TextDelta(sep))
+                        }
+                    }
+                    roundSawText = true
                     finalTextBuilder.append(delta)
                     send(AiStreamEvent.TextDelta(delta))
                     if (nowNanos - lastMetricsEmitNanos >= 180_000_000L) {

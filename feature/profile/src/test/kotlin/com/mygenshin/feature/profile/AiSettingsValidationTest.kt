@@ -12,9 +12,52 @@ import org.junit.Test
 class AiSettingsValidationTest {
 
     @Test
-    fun `presets contain only DeepSeek OpenAI OpenCode Go and OpenAI compatible`() {
+    fun `presets include core providers, free-tier providers, and OpenAI compatible`() {
         val names = AiProviderPreset.entries.map { it.displayName }
-        assertEquals(listOf("DeepSeek", "OpenAI", "OpenCode Go", "OpenAI 兼容"), names)
+        assertTrue(names.containsAll(listOf("DeepSeek", "OpenAI", "OpenCode Go", "OpenAI 兼容")))
+        val freePresets = AiProviderPreset.entries.filter { it.isFreeTier }
+        assertTrue(freePresets.isNotEmpty())
+        assertTrue(freePresets.contains(AiProviderPreset.SILICONFLOW))
+        assertTrue(freePresets.contains(AiProviderPreset.ZHIPU_BIGMODEL))
+        assertTrue(freePresets.contains(AiProviderPreset.MODELSCOPE))
+        assertTrue(freePresets.contains(AiProviderPreset.GEMINI))
+        assertTrue(freePresets.contains(AiProviderPreset.OPENROUTER))
+        assertTrue(freePresets.contains(AiProviderPreset.GROQ))
+        assertTrue(freePresets.contains(AiProviderPreset.CEREBRAS))
+        assertTrue(freePresets.contains(AiProviderPreset.NVIDIA_NIM))
+        freePresets.forEach { preset ->
+            assertTrue("${preset.name} must have https baseUrl", preset.defaultBaseUrl.startsWith("https://"))
+            assertTrue("${preset.name} must have defaultModel", preset.defaultModel.isNotBlank())
+            assertTrue("${preset.name} must have freeTierHint", preset.freeTierHint.isNotBlank())
+            assertTrue("${preset.name} must have apiKeyPortalUrl", preset.apiKeyPortalUrl.startsWith("https://"))
+        }
+    }
+
+    @Test
+    fun `applyPreset populates free-tier presets with auto-detected model parameters`() {
+        val base = AiProviderForm()
+
+        val siliconFlow = base.applyPreset(AiProviderPreset.SILICONFLOW)
+        assertEquals("https://api.siliconflow.cn/v1", siliconFlow.baseUrl)
+        assertEquals("Qwen/Qwen3-8B", siliconFlow.model)
+        assertTrue(siliconFlow.paramsAutoDetected)
+        assertTrue(siliconFlow.enableToolCalling)
+
+        val gemini = base.applyPreset(AiProviderPreset.GEMINI)
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/openai", gemini.baseUrl)
+        assertEquals("gemini-2.5-flash", gemini.model)
+        assertEquals(1_048_576, gemini.parsedContextLength)
+        assertTrue(gemini.supportsReasoning)
+
+        val openRouter = base.applyPreset(AiProviderPreset.OPENROUTER)
+        assertEquals("https://openrouter.ai/api/v1", openRouter.baseUrl)
+        assertEquals("openrouter/free", openRouter.model)
+        assertTrue(openRouter.paramsAutoDetected)
+
+        val groq = base.applyPreset(AiProviderPreset.GROQ)
+        assertEquals("https://api.groq.com/openai/v1", groq.baseUrl)
+        assertEquals("llama-3.3-70b-versatile", groq.model)
+        assertTrue(groq.paramsAutoDetected)
     }
 
     @Test

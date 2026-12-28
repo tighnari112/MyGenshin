@@ -143,6 +143,60 @@ class RichMarkdownParserTest {
     }
 
     @Test
+    fun `preserves LaTeX backslashes and parses inline math inside Markdown tables`() {
+        val md = """
+            | 乘区 | 取值 | 来源 |
+            | --- | --- | --- |
+            | 有效系数 | ${'$'}0.75 \times 1.10 \times 1.14 \approx 1.0024${'$'} | 安娜 +10% |
+            | EM 区 | ${'$'}1 + \frac{6 \times 302}{2302} = 1.787${'$'} | 精通 277 |
+            | 绝对值 | ${'$'}|x| = 1${'$'} \| 说明 | 测试 |
+            | 括号公式 | \(\alpha + \beta\) & ${'$'}${'$'}a^2 + b^2${'$'}${'$'} | 混合 |
+        """.trimIndent()
+
+        val blocks = RichMarkdownParser.parse(md)
+        val table = blocks.single() as RichBlock.Table
+        assertEquals(4, table.rows.size)
+
+        val row0Math = table.rows[0][1].filterIsInstance<RichInline.InlineMath>().single()
+        assertEquals("""0.75 \times 1.10 \times 1.14 \approx 1.0024""", row0Math.latex)
+
+        val row1Math = table.rows[1][1].filterIsInstance<RichInline.InlineMath>().single()
+        assertEquals("""1 + \frac{6 \times 302}{2302} = 1.787""", row1Math.latex)
+
+        // Pipe inside $...$ does not split columns, and \| unescapes to a literal pipe
+        assertEquals(3, table.rows[2].size)
+        val row2Math = table.rows[2][1].filterIsInstance<RichInline.InlineMath>().single()
+        assertEquals("|x| = 1", row2Math.latex)
+        assertTrue(table.rows[2][1].filterIsInstance<RichInline.Text>().any { it.text.contains("| 说明") })
+
+        // Both \(...\) and $$...$$ inside table cells parse as InlineMath
+        val row3Maths = table.rows[3][1].filterIsInstance<RichInline.InlineMath>()
+        assertEquals(listOf("""\alpha + \beta""", "a^2 + b^2"), row3Maths.map { it.latex })
+    }
+
+    @Test
+    fun `recovers glued Markdown heading after sentence punctuation while leaving code untouched`() {
+        val md = """
+            我先确认一下「薇沃旅冰」这四位分别是谁，再拉取你的真实面板做分析。## 一、先说结论
+            正文内容继续。
+
+            ```kotlin
+            val comment = "做分析。## 不是标题"
+            ```
+        """.trimIndent()
+
+        val blocks = RichMarkdownParser.parse(md)
+        assertEquals(4, blocks.size)
+        assertTrue(blocks[0] is RichBlock.Paragraph)
+        val heading = blocks[1] as RichBlock.Heading
+        assertEquals(2, heading.level)
+        assertEquals("一、先说结论", (heading.inlines.single() as RichInline.Text).text)
+        assertTrue(blocks[2] is RichBlock.Paragraph)
+        val code = blocks[3] as RichBlock.CodeBlock
+        assertTrue(code.code.contains("做分析。## 不是标题"))
+    }
+
+    @Test
     fun `offline rich main-frame allowlist permits inline data document and rejects external origins`() {
         assertTrue(
             isAllowedOfflineRichMainFrame(

@@ -65,6 +65,15 @@ private fun Color.toCssHex(): String {
     return String.format(Locale.US, "#%06X", rgb)
 }
 
+private fun Color.toCssRgba(): String {
+    val argb = toArgb()
+    val r = (argb ushr 16) and 0xFF
+    val g = (argb ushr 8) and 0xFF
+    val b = argb and 0xFF
+    val a = ((argb ushr 24) and 0xFF) / 255f
+    return String.format(Locale.US, "rgba(%d,%d,%d,%.3f)", r, g, b, a)
+}
+
 internal fun isAllowedOfflineRichMainFrame(
     isForMainFrame: Boolean,
     scheme: String?,
@@ -382,6 +391,64 @@ internal fun RichInlineMathParagraph(
         initialHeightDp = 34f,
         minHeightDp = 24f,
         maxHeightDp = 520f,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Renders a GFM Markdown table containing inline LaTeX (`$...$`, `\(...\)`, `$$...$$`) inside a
+ * single offline KaTeX WebView styled to match the native COUI table card.
+ */
+@Composable
+internal fun RichKatexTableBody(
+    table: RichBlock.Table,
+    colCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = GsTheme.colorScheme
+    val syntax = GsTheme.colors.syntax
+    val textHex = colorScheme.onSurface.toCssHex()
+    val linkHex = colorScheme.primary.toCssHex()
+    val headerBgRgba = colorScheme.surfaceContainer.copy(alpha = 0.85f).toCssRgba()
+    val zebraBgRgba = colorScheme.surfaceContainer.copy(alpha = 0.45f).toCssRgba()
+    val dividerRgba = colorScheme.dividerLine.toCssRgba()
+    val subtleDividerRgba = colorScheme.dividerLine.copy(alpha = 0.65f).toCssRgba()
+    val codeBgRgba = syntax.inlineCodeBackground.toCssRgba()
+    val markBgRgba = syntax.markBackground.toCssRgba()
+    val errHex = colorScheme.error.toCssHex()
+    val html = remember(
+        table,
+        colCount,
+        textHex,
+        linkHex,
+        headerBgRgba,
+        zebraBgRgba,
+        dividerRgba,
+        subtleDividerRgba,
+        codeBgRgba,
+        markBgRgba,
+        errHex,
+    ) {
+        buildKatexTableHtml(
+            table = table,
+            colCount = colCount,
+            textColor = textHex,
+            linkColor = linkHex,
+            headerBg = headerBgRgba,
+            zebraBg = zebraBgRgba,
+            dividerColor = dividerRgba,
+            subtleDividerColor = subtleDividerRgba,
+            codeBg = codeBgRgba,
+            markBg = markBgRgba,
+            errorColor = errHex,
+        )
+    }
+    val estimatedHeight = (44f + table.rows.size * 44f).coerceIn(72f, 520f)
+    OfflineSandboxedWebView(
+        html = html,
+        initialHeightDp = estimatedHeight,
+        minHeightDp = 56f,
+        maxHeightDp = 1400f,
         modifier = modifier,
     )
 }
@@ -835,6 +902,38 @@ private fun buildKatexDisplayHtml(
     """.trimIndent()
 }
 
+private fun renderRichInlinesToHtml(inlines: List<RichInline>): String = buildString {
+    fun renderNode(node: RichInline) {
+        when (node) {
+            is RichInline.Text -> append(escapeHtml(node.text).replace("\n", "<br/>"))
+            is RichInline.Bold -> {
+                append("<strong>"); node.children.forEach(::renderNode); append("</strong>")
+            }
+            is RichInline.Italic -> {
+                append("<em>"); node.children.forEach(::renderNode); append("</em>")
+            }
+            is RichInline.Strikethrough -> {
+                append("<del>"); node.children.forEach(::renderNode); append("</del>")
+            }
+            is RichInline.Underline -> {
+                append("<u>"); node.children.forEach(::renderNode); append("</u>")
+            }
+            is RichInline.Mark -> {
+                append("<mark>"); node.children.forEach(::renderNode); append("</mark>")
+            }
+            is RichInline.Superscript -> append("<sup>${escapeHtml(node.text)}</sup>")
+            is RichInline.Subscript -> append("<sub>${escapeHtml(node.text)}</sub>")
+            is RichInline.InlineCode -> append("<code>${escapeHtml(node.code)}</code>")
+            is RichInline.InlineMath -> {
+                append("""<span class="gs-math" data-tex="${escapeHtmlAttr(node.latex)}"></span>""")
+            }
+            is RichInline.Link -> append("""<span class="gs-link">${escapeHtml(node.label)}</span>""")
+            RichInline.LineBreak -> append("<br/>")
+        }
+    }
+    inlines.forEach(::renderNode)
+}
+
 private fun buildKatexInlineParagraphHtml(
     inlines: List<RichInline>,
     textColor: String,
@@ -842,37 +941,7 @@ private fun buildKatexInlineParagraphHtml(
     codeBgColor: String,
     errorColor: String,
 ): String {
-    val bodyHtml = buildString {
-        fun renderNode(node: RichInline) {
-            when (node) {
-                is RichInline.Text -> append(escapeHtml(node.text).replace("\n", "<br/>"))
-                is RichInline.Bold -> {
-                    append("<strong>"); node.children.forEach(::renderNode); append("</strong>")
-                }
-                is RichInline.Italic -> {
-                    append("<em>"); node.children.forEach(::renderNode); append("</em>")
-                }
-                is RichInline.Strikethrough -> {
-                    append("<del>"); node.children.forEach(::renderNode); append("</del>")
-                }
-                is RichInline.Underline -> {
-                    append("<u>"); node.children.forEach(::renderNode); append("</u>")
-                }
-                is RichInline.Mark -> {
-                    append("<mark>"); node.children.forEach(::renderNode); append("</mark>")
-                }
-                is RichInline.Superscript -> append("<sup>${escapeHtml(node.text)}</sup>")
-                is RichInline.Subscript -> append("<sub>${escapeHtml(node.text)}</sub>")
-                is RichInline.InlineCode -> append("<code>${escapeHtml(node.code)}</code>")
-                is RichInline.InlineMath -> {
-                    append("""<span class="gs-math" data-tex="${escapeHtmlAttr(node.latex)}"></span>""")
-                }
-                is RichInline.Link -> append("""<span class="gs-link">${escapeHtml(node.label)}</span>""")
-                RichInline.LineBreak -> append("<br/>")
-            }
-        }
-        inlines.forEach(::renderNode)
-    }
+    val bodyHtml = renderRichInlinesToHtml(inlines)
 
     return """
         <!doctype html>
@@ -920,6 +989,164 @@ private fun buildKatexInlineParagraphHtml(
                 document.fonts.ready.then(report);
               }
               setTimeout(report, 120);
+            })();
+          </script>
+        </body>
+        </html>
+    """.trimIndent()
+}
+
+private fun buildKatexTableHtml(
+    table: RichBlock.Table,
+    colCount: Int,
+    textColor: String,
+    linkColor: String,
+    headerBg: String,
+    zebraBg: String,
+    dividerColor: String,
+    subtleDividerColor: String,
+    codeBg: String,
+    markBg: String,
+    errorColor: String,
+): String {
+    fun alignCss(col: Int): String = when (table.alignments.getOrNull(col) ?: TableAlignment.Left) {
+        TableAlignment.Left -> "left"
+        TableAlignment.Center -> "center"
+        TableAlignment.Right -> "right"
+    }
+
+    val headerHtml = buildString {
+        append("<thead><tr>")
+        for (c in 0 until colCount) {
+            val cellHtml = renderRichInlinesToHtml(table.headers.getOrNull(c).orEmpty())
+            append("""<th style="text-align:${alignCss(c)}">$cellHtml</th>""")
+        }
+        append("</tr></thead>")
+    }
+
+    val bodyHtml = buildString {
+        append("<tbody>")
+        table.rows.forEachIndexed { rowIdx, row ->
+            val cls = if (rowIdx % 2 == 1) """ class="zebra"""" else ""
+            append("<tr$cls>")
+            for (c in 0 until colCount) {
+                val cellHtml = renderRichInlinesToHtml(row.getOrNull(c).orEmpty())
+                append("""<td style="text-align:${alignCss(c)}">$cellHtml</td>""")
+            }
+            append("</tr>")
+        }
+        append("</tbody>")
+    }
+
+    return """
+        <!doctype html>
+        <html>
+        <head>
+          <meta charset="utf-8"/>
+          <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
+          <link rel="stylesheet" href="katex/katex.min.css"/>
+          <script src="katex/katex.min.js"></script>
+          <style>
+            * { box-sizing: border-box; }
+            html, body {
+              margin: 0; padding: 0; background: transparent; color: $textColor;
+              font-family: -apple-system, 'Noto Sans CJK SC', sans-serif;
+              font-size: 13px; line-height: 1.5;
+              font-variant-numeric: tabular-nums;
+              overflow-y: hidden;
+            }
+            #wrap {
+              width: 100%;
+              overflow-x: auto;
+              -webkit-overflow-scrolling: touch;
+            }
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              table-layout: auto;
+            }
+            thead tr {
+              background: $headerBg;
+            }
+            tbody tr.zebra {
+              background: $zebraBg;
+            }
+            th, td {
+              padding: 9px 10px;
+              vertical-align: middle;
+              word-break: break-word;
+            }
+            th {
+              font-weight: 600;
+              border-bottom: 1px solid $dividerColor;
+              border-right: 0.5px solid $dividerColor;
+              white-space: nowrap;
+            }
+            td {
+              border-bottom: 0.5px solid $subtleDividerColor;
+              border-right: 0.5px solid $subtleDividerColor;
+            }
+            th:last-child, td:last-child {
+              border-right: none;
+            }
+            tbody tr:last-child td {
+              border-bottom: none;
+            }
+            td:first-child {
+              min-width: 74px;
+            }
+            code {
+              background: $codeBg;
+              padding: 1px 4px;
+              border-radius: 4px;
+              font-family: monospace;
+              font-size: 12px;
+            }
+            mark {
+              background: $markBg;
+              color: inherit;
+              padding: 0 2px;
+              border-radius: 3px;
+            }
+            .gs-link { color: $linkColor; text-decoration: underline; }
+            .katex { font-size: 1.03em; }
+            .katex-html { white-space: nowrap; }
+            .err { color: $errorColor; font-family: monospace; font-size: 12px; }
+          </style>
+        </head>
+        <body>
+          <div id="wrap">
+            <table>$headerHtml$bodyHtml</table>
+          </div>
+          <script>
+            (function() {
+              const nodes = document.querySelectorAll('.gs-math');
+              nodes.forEach(function(el) {
+                const tex = el.getAttribute('data-tex') || '';
+                try {
+                  katex.render(tex, el, { displayMode: false, throwOnError: false, strict: false });
+                } catch (e) {
+                  el.className = 'err';
+                  el.textContent = tex;
+                }
+              });
+              const wrap = document.getElementById('wrap');
+              function report() {
+                const tableEl = wrap.querySelector('table');
+                const th = tableEl ? tableEl.getBoundingClientRect().height : 0;
+                const wh = wrap.getBoundingClientRect().height || 0;
+                const h = Math.ceil(Math.max(th, wh));
+                if (window.GsRichBridge && h > 0) window.GsRichBridge.postHeight(h + 2);
+              }
+              report();
+              if (typeof ResizeObserver !== 'undefined') {
+                new ResizeObserver(report).observe(wrap);
+              }
+              if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(report);
+              }
+              setTimeout(report, 120);
+              setTimeout(report, 360);
             })();
           </script>
         </body>

@@ -392,13 +392,15 @@ private fun RichGfmTableCard(
         table.rows.maxOfOrNull { it.size } ?: 0,
     ).coerceAtLeast(1)
 
+    val containsMath = remember(table) { tableHasInlineMath(table) }
     val idealColWidthsDp = remember(table, colCount) {
         List(colCount) { col ->
             val headerW = estimateInlineDisplayWidthDp(table.headers.getOrNull(col).orEmpty())
             val maxRowW = table.rows.maxOfOrNull { row ->
                 estimateInlineDisplayWidthDp(row.getOrNull(col).orEmpty())
             } ?: 0f
-            maxOf(headerW, maxRowW).coerceIn(60f, 184f)
+            val minW = if (col == 0) 74f else 62f
+            maxOf(headerW, maxRowW).coerceIn(minW, 184f)
         }
     }
 
@@ -440,6 +442,15 @@ private fun RichGfmTableCard(
             )
         }
         Divider(startIndent = 0.dp, endIndent = 0.dp, color = colorScheme.dividerLine)
+
+        if (containsMath) {
+            RichKatexTableBody(
+                table = table,
+                colCount = colCount,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            return@Column
+        }
 
         // Adaptive table layout: stretches to fill width when narrow, cleanly fits 2-3 col tables
         // without right-edge clipping, and enables smooth horizontal scrolling only for wide tables.
@@ -673,6 +684,9 @@ private fun RichDetailsDisclosure(block: RichBlock.DetailsBlock, entities: WikiE
         }
     }
 }
+
+private fun tableHasInlineMath(table: RichBlock.Table): Boolean =
+    table.headers.any(::hasInlineMath) || table.rows.any { row -> row.any(::hasInlineMath) }
 
 private fun hasInlineMath(inlines: List<RichInline>): Boolean = inlines.any { node ->
     when (node) {
