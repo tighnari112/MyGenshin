@@ -76,6 +76,7 @@ fun GenUiSurfaceHost(
     completedActionKeys: Set<String> = emptySet(),
     budget: GenUiBudgetConfig = GenUiBudgetConfig.DEFAULT,
     scriptExecutor: GenUiScriptExecutor? = LocalGenUiScriptExecutor.current,
+    headerAction: (@Composable () -> Unit)? = null,
     onPersistUserState: (surfaceId: String, userDataModel: JsonObject, stateRevision: Long, computedRevision: Long) -> Unit = { _, _, _, _ -> },
 ) {
     val store = remember(surface.surfaceId) {
@@ -322,6 +323,7 @@ fun GenUiSurfaceHost(
                     onUserInput = ::handleUserInput,
                     onGestureAction = ::dispatchFromGesture,
                     onLocalFunctionCall = ::handleLocalFunctionCall,
+                    rootHeaderAction = headerAction,
                 )
                 val nodeCounter = remember(liveState.surfaceId, liveState.stateRevision, liveState.componentsById.size) {
                     IntArray(1)

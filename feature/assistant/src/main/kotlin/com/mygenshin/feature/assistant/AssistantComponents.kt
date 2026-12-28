@@ -475,50 +475,48 @@ internal fun AssistantMessageCard(
                         is InterleavedAssistantBlock.Surface -> {
                             val surfaceRecord = block.surface
                             val isPinned = surfaceRecord.surfaceId in pinnedSourceIds
-                            Box(modifier = Modifier.fillMaxWidth()) {
-                                GenUiSurfaceHost(
-                                    surface = surfaceRecord,
-                                    wikiIndex = wikiIndex,
-                                    actionDispatcher = effectiveDispatcher,
-                                    completedActionKeys = completedWriteKeys,
-                                    onPersistUserState = onPersistSurfaceState,
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 6.dp, end = 6.dp)
-                                        .size(30.dp)
-                                        .gsSpringPress(enabled = !isPinned)
-                                        .gsClip(GsTheme.shapes.chip)
-                                        .gsBackground(
-                                            color = if (isPinned) {
-                                                colorScheme.primaryContainer.copy(alpha = 0.88f)
-                                            } else {
-                                                colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
-                                            },
-                                            cornerRadius = GsTheme.shapes.chip,
+                            GenUiSurfaceHost(
+                                surface = surfaceRecord,
+                                wikiIndex = wikiIndex,
+                                actionDispatcher = effectiveDispatcher,
+                                completedActionKeys = completedWriteKeys,
+                                onPersistUserState = onPersistSurfaceState,
+                                headerAction = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .gsSpringPress(enabled = !isPinned, inScrollable = true)
+                                            .gsClip(GsTheme.shapes.chip)
+                                            .gsBackground(
+                                                color = if (isPinned) {
+                                                    colorScheme.primaryContainer.copy(alpha = 0.90f)
+                                                } else {
+                                                    colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+                                                },
+                                                cornerRadius = GsTheme.shapes.chip,
+                                            )
+                                            .gsClickable(
+                                                enabled = !isPinned,
+                                                spotlight = false,
+                                                onClick = {
+                                                    onPinSurface(
+                                                        inferDefaultToolTitle(surfaceRecord),
+                                                        inferDefaultToolCategory(surfaceRecord),
+                                                        surfaceRecord,
+                                                    )
+                                                },
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPinned) GsIcons.Favorite else GsIcons.Unfavorite,
+                                            contentDescription = if (isPinned) "已钉选" else "钉选到工具箱",
+                                            modifier = Modifier.size(18.dp),
+                                            tint = if (isPinned) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
                                         )
-                                        .gsClickable(
-                                            enabled = !isPinned,
-                                            spotlight = false,
-                                            onClick = {
-                                                onPinSurface(
-                                                    inferDefaultToolTitle(surfaceRecord),
-                                                    inferDefaultToolCategory(surfaceRecord),
-                                                    surfaceRecord,
-                                                )
-                                            },
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = if (isPinned) GsIcons.Favorite else GsIcons.Unfavorite,
-                                        contentDescription = if (isPinned) "已钉选" else "钉选到工具箱",
-                                        modifier = Modifier.size(15.dp),
-                                        tint = if (isPinned) colorScheme.primary else colorScheme.onSurfaceVariantSummary,
-                                    )
-                                }
-                            }
+                                    }
+                                },
+                            )
                         }
                         is InterleavedAssistantBlock.Artifact -> {
                             GsText(

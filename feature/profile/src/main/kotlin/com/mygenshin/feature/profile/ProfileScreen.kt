@@ -377,20 +377,10 @@ fun ProfileScreen(
             val isPreview = LocalInspectionMode.current
             val context = if (isPreview) null else LocalContext.current
             val downloadState by GsFontManager.downloadState.collectAsState()
-            val fontRevision by GsFontManager.loadedRevision.collectAsState()
             val currentPreset = state.themeConfig.fontPreset
             val currentWeight = gsClampFontWeight(state.themeConfig.fontWeight)
-            val fontReady = remember(context, currentPreset, fontRevision) {
-                currentPreset == GsFontPreset.SystemDefault ||
-                    (context != null && GsFontManager.isPresetDownloaded(context, currentPreset))
-            }
             val activeDownload = (downloadState as? GsFontDownloadState.Downloading)?.takeIf { it.preset == currentPreset }
             val downloadError = (downloadState as? GsFontDownloadState.Error)?.takeIf { it.preset == currentPreset }
-            val fontSummary = if (fontReady || activeDownload != null || downloadError != null) {
-                currentPreset.summary
-            } else {
-                "首次切换自动下载并离线缓存"
-            }
             Group(title = "外观") {
                 GsDropdownPreference(
                     edge = GsGroupEdge.First,
@@ -406,7 +396,7 @@ fun ProfileScreen(
                     items = FontPresetOptions,
                     selectedIndex = currentPreset.ordinal,
                     title = "字体",
-                    summary = fontSummary,
+                    summary = null,
                     onSelectedIndexChange = { index ->
                         onAction(ProfileAction.SetFontPreset(GsFontPreset.entries[index]))
                     },

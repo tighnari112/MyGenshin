@@ -31,8 +31,8 @@ enum class GsFontPreset(
         summary = "跟随设备系统字体",
     ),
     GoogleSansFlex(
-        displayName = "Google Sans Flex + Noto Sans CJK SC",
-        summary = "Google Sans Flex 显示英数 · Noto Sans CJK SC 显示中文",
+        displayName = "Google Sans Flex",
+        summary = "",
     ),
     MiSans(
         displayName = "MiSans",

@@ -14,6 +14,7 @@ class GsFontSystemTest {
             listOf(GsFontPreset.SystemDefault, GsFontPreset.GoogleSansFlex, GsFontPreset.MiSans),
             GsFontPreset.entries,
         )
+        assertEquals("Google Sans Flex", GsFontPreset.GoogleSansFlex.displayName)
     }
 
     @Test

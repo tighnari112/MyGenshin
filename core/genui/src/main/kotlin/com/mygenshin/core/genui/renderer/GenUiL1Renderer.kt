@@ -85,7 +85,37 @@ internal data class GenUiRenderContext(
     val onUserInput: (path: String, value: JsonElement) -> Unit,
     val onGestureAction: (sourceComponentId: String, actionName: String, context: JsonObject) -> Unit,
     val onLocalFunctionCall: (fnName: String, payload: JsonObject) -> Unit = { _, _ -> },
+    val rootHeaderAction: (@Composable () -> Unit)? = null,
 )
+
+private val HEAVY_FULL_WIDTH_COMPONENTS = setOf(
+    "GsCharacterCard",
+    "Card",
+    "DataTable",
+    "GsArtifactStrip",
+    "GsTeamRoster",
+    "CanvasView",
+)
+
+private fun containsHeavyComponent(
+    nodeId: String,
+    componentsById: Map<String, GenUiComponentNode>,
+    includeMetricGrid: Boolean,
+    depth: Int = 0,
+): Boolean {
+    if (depth > 3) return false
+    val node = componentsById[nodeId] ?: return false
+    if (node.component in HEAVY_FULL_WIDTH_COMPONENTS) return true
+    if (includeMetricGrid && node.component == "MetricGrid") return true
+    if (node.component != "Column" && node.component != "Row" && node.component != "List") return false
+    val childIds = buildList {
+        (node.props["child"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let(::add)
+        (node.props["children"] as? JsonArray)?.forEach { el ->
+            (el as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let(::add)
+        }
+    }
+    return childIds.any { containsHeavyComponent(it, componentsById, includeMetricGrid, depth + 1) }
+}
 
 @Composable
 internal fun GenUiRenderNode(
@@ -99,6 +129,23 @@ internal fun GenUiRenderNode(
     if (depth > ctx.budget.maxTreeDepth) return
     if (expandedCounter[0] >= ctx.budget.maxExpandedNodes) return
     val node = ctx.surface.componentsById[nodeId] ?: return
+    if (depth == 1 && ctx.rootHeaderAction != null &&
+        node.component != "Column" && node.component != "Card" && node.component != "GsTeamRoster"
+    ) {
+        val action = ctx.rootHeaderAction
+        Box(modifier = modifier.fillMaxWidth()) {
+            GenUiRenderNode(
+                nodeId = nodeId,
+                scopePrefix = scopePrefix,
+                depth = depth,
+                expandedCounter = expandedCounter,
+                ctx = ctx.copy(rootHeaderAction = null),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Box(modifier = Modifier.align(Alignment.TopEnd)) { action() }
+        }
+        return
+    }
     expandedCounter[0]++
 
     when (node.component) {
@@ -138,7 +185,7 @@ internal fun GenUiRenderNode(
         "GsCharacterCard" -> RenderGsCharacterCard(node, scopePrefix, ctx, modifier)
         "GsWeaponBadge" -> RenderGsWeaponBadge(node, scopePrefix, ctx, modifier)
         "GsArtifactStrip" -> RenderGsArtifactStrip(node, scopePrefix, ctx, modifier)
-        "GsTeamRoster" -> RenderGsTeamRoster(node, scopePrefix, ctx, modifier)
+        "GsTeamRoster" -> RenderGsTeamRoster(node, scopePrefix, depth, ctx, modifier)
         "GsMaterialList" -> RenderGsMaterialList(node, scopePrefix, ctx, modifier)
         // ---------------- L3 / L4 Renderers ----------------
         "CanvasView" -> GenUiCanvasView(
@@ -200,12 +247,35 @@ private fun RenderColumn(
 ) {
     val gap = (node.props["gap"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 24) ?: 8
     val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix)
+    val rootAction = if (depth == 1) ctx.rootHeaderAction else null
+    val childCtx = if (rootAction != null) ctx.copy(rootHeaderAction = null) else ctx
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(gap.dp),
     ) {
-        children.forEach { (cid, childScope) ->
-            GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
+        children.forEachIndexed { idx, (cid, childScope) ->
+            if (idx == 0 && rootAction != null) {
+                val firstNode = ctx.surface.componentsById[cid]
+                if (firstNode?.component == "Heading") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, childCtx)
+                        }
+                        rootAction()
+                    }
+                } else {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, childCtx)
+                        Box(modifier = Modifier.align(Alignment.TopEnd)) { rootAction() }
+                    }
+                }
+            } else {
+                GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, childCtx)
+            }
         }
     }
 }
@@ -234,14 +304,30 @@ private fun RenderRow(
             }
         }
     } else {
-        Row(
-            modifier = modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(gap.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            children.forEach { (cid, childScope) ->
-                Box(modifier = Modifier.weight(1f)) {
-                    GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx, Modifier.fillMaxWidth())
+        val hasHeavyCard = children.size >= 2 && children.any { (cid, _) ->
+            containsHeavyComponent(cid, ctx.surface.componentsById, includeMetricGrid = false)
+        }
+        BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+            if (hasHeavyCard && maxWidth < 460.dp) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(gap.dp),
+                ) {
+                    children.forEach { (cid, childScope) ->
+                        GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx, Modifier.fillMaxWidth())
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(gap.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    children.forEach { (cid, childScope) ->
+                        Box(modifier = Modifier.weight(1f)) {
+                            GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx, Modifier.fillMaxWidth())
+                        }
+                    }
                 }
             }
         }
@@ -257,26 +343,40 @@ private fun RenderGrid(
     ctx: GenUiRenderContext,
     modifier: Modifier,
 ) {
-    val columns = (node.props["columns"] as? JsonPrimitive)?.intOrNull?.coerceIn(2, 4) ?: 2
+    val requestedColumns = (node.props["columns"] as? JsonPrimitive)?.intOrNull?.coerceIn(1, 4) ?: 2
     val gap = (node.props["gap"] as? JsonPrimitive)?.intOrNull?.coerceIn(4, 20) ?: 8
     val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix)
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(gap.dp),
-    ) {
-        children.chunked(columns).forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(gap.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                rowItems.forEach { (cid, childScope) ->
-                    Box(modifier = Modifier.weight(1f)) {
-                        GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
+    val hasHeavyChild = children.any { (cid, _) ->
+        containsHeavyComponent(cid, ctx.surface.componentsById, includeMetricGrid = true)
+    }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val columns = when {
+            hasHeavyChild && maxWidth < 460.dp -> 1
+            else -> minOf(requestedColumns, (maxWidth / 156.dp).toInt().coerceAtLeast(1))
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(gap.dp),
+        ) {
+            children.chunked(columns).forEach { rowItems ->
+                if (columns == 1) {
+                    val (cid, childScope) = rowItems.first()
+                    GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx, Modifier.fillMaxWidth())
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(gap.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        rowItems.forEach { (cid, childScope) ->
+                            Box(modifier = Modifier.weight(1f)) {
+                                GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
+                            }
+                        }
+                        repeat(columns - rowItems.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
-                }
-                repeat(columns - rowItems.size) {
-                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -314,25 +414,36 @@ private fun RenderCard(
     val title = DynamicValueEvaluator.resolveString(node.props["title"], ctx.surface.dataModel, scopePrefix)
     val subtitle = DynamicValueEvaluator.resolveString(node.props["subtitle"], ctx.surface.dataModel, scopePrefix)
     val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix)
+    val rootAction = if (depth == 1) ctx.rootHeaderAction else null
+    val childCtx = if (rootAction != null) ctx.copy(rootHeaderAction = null) else ctx
     GenUiNestedCard(modifier = modifier) {
-        if (title.isNotBlank()) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                GsText(
-                    text = title,
-                    style = GsTheme.emphasized(GsTheme.textStyles.headline2, FontWeight.SemiBold),
-                    color = GsTheme.colorScheme.onSurface,
-                )
-                if (subtitle.isNotBlank()) {
-                    GsText(
-                        text = subtitle,
-                        style = GsTheme.textStyles.footnote1,
-                        color = GsTheme.colorScheme.onSurfaceVariantSummary,
-                    )
+        if (title.isNotBlank() || rootAction != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (title.isNotBlank()) {
+                        GsText(
+                            text = title,
+                            style = GsTheme.emphasized(GsTheme.textStyles.headline2, FontWeight.SemiBold),
+                            color = GsTheme.colorScheme.onSurface,
+                        )
+                    }
+                    if (subtitle.isNotBlank()) {
+                        GsText(
+                            text = subtitle,
+                            style = GsTheme.textStyles.footnote1,
+                            color = GsTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                 }
+                rootAction?.invoke()
             }
         }
         children.forEach { (cid, childScope) ->
-            GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
+            GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, childCtx)
         }
     }
 }
@@ -519,11 +630,17 @@ private fun RenderMetricGrid(
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val compactPhone = maxWidth < 420.dp
+        val veryNarrow = maxWidth < 210.dp
         val hasLongText = entries.any { it.label.length > 5 || it.valueText.length > 7 }
         val columns = when {
-            entries.size == 1 -> 1
+            entries.size == 1 || veryNarrow -> 1
             compactPhone && (requestedColumns >= 4 || (requestedColumns == 3 && hasLongText)) -> 2
             else -> requestedColumns.coerceAtMost(entries.size)
+        }
+        val maxValueLen = entries.maxOfOrNull { it.valueText.length } ?: 0
+        val valueBaseStyle = when {
+            columns >= 3 || maxValueLen >= 8 -> GsTheme.textStyles.subtitle
+            else -> GsTheme.textStyles.headline2
         }
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -556,10 +673,8 @@ private fun RenderMetricGrid(
                             )
                             GsText(
                                 text = item.valueText,
-                                style = GsTheme.emphasized(
-                                    if (columns >= 3) GsTheme.textStyles.subtitle else GsTheme.textStyles.headline2,
-                                    FontWeight.SemiBold,
-                                ).copy(fontFeatureSettings = "tnum"),
+                                style = GsTheme.emphasized(valueBaseStyle, FontWeight.SemiBold)
+                                    .copy(fontFeatureSettings = "tnum"),
                                 color = valColor,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -1238,6 +1353,8 @@ private fun RenderGsCharacterBadge(
                     text = displayName,
                     style = GsTheme.emphasized(GsTheme.textStyles.body2, FontWeight.SemiBold),
                     color = colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (matched == null) {
                     GsText(
@@ -1461,6 +1578,7 @@ private fun RenderGsArtifactStrip(
 private fun RenderGsTeamRoster(
     node: GenUiComponentNode,
     scopePrefix: String,
+    depth: Int,
     ctx: GenUiRenderContext,
     modifier: Modifier,
 ) {
@@ -1473,21 +1591,32 @@ private fun RenderGsTeamRoster(
     val tagsArr = DynamicValueEvaluator.resolveElement(node.props["tags"], ctx.surface.dataModel, scopePrefix) as? JsonArray
     val colorScheme = GsTheme.colorScheme
 
+    val rootAction = if (depth == 1) ctx.rootHeaderAction else null
+
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (title.isNotBlank()) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                GsText(
-                    text = title,
-                    style = GsTheme.emphasized(GsTheme.textStyles.headline2, FontWeight.SemiBold),
-                    color = colorScheme.onSurface,
-                )
-                if (subtitle.isNotBlank()) {
-                    GsText(
-                        text = subtitle,
-                        style = GsTheme.textStyles.footnote1,
-                        color = colorScheme.onSurfaceVariantSummary,
-                    )
+        if (title.isNotBlank() || rootAction != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (title.isNotBlank()) {
+                        GsText(
+                            text = title,
+                            style = GsTheme.emphasized(GsTheme.textStyles.headline2, FontWeight.SemiBold),
+                            color = colorScheme.onSurface,
+                        )
+                    }
+                    if (subtitle.isNotBlank()) {
+                        GsText(
+                            text = subtitle,
+                            style = GsTheme.textStyles.footnote1,
+                            color = colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
                 }
+                rootAction?.invoke()
             }
         }
         if (tagsArr != null && tagsArr.isNotEmpty()) {
