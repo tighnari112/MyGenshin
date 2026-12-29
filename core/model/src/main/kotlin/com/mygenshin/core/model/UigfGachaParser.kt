@@ -62,7 +62,7 @@ object UigfGachaParser {
     fun exportUigfV4(
         uid: String,
         records: List<GachaRecord>,
-        appVersion: String = "0.1.0-alpha01",
+        appVersion: String = "1.0.0",
         timestampSeconds: Long = System.currentTimeMillis() / 1000L,
     ): String {
         val sorted = records.sortedWith(compareBy<GachaRecord> { it.time }.thenBy { it.id })

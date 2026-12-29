@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -195,6 +196,7 @@ fun ProfileScreen(
     var isRestoring by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<Pair<AppBackupEnvelope, AppBackupSummary>?>(null) }
     val copyDiagnosticsText = rememberGsCopyText("MyGenshinDiagnostics")
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val isPreview = LocalInspectionMode.current
     val appContext = if (isPreview) null else LocalContext.current
@@ -492,11 +494,23 @@ fun ProfileScreen(
             }
         }
         item(key = "dev_card") {
-            Group(title = "关于与开发者工具", footer = "MyGenshin 0.1.0-alpha01") {
+            Group(title = "关于与开发者工具", footer = "MyGenshin 1.0.0 · GitHub @tighnari112") {
                 GsArrowPreference(
                     edge = GsGroupEdge.First,
                     title = "关于 MyGenshin",
                     onClick = { showAboutDialog = true },
+                )
+                CouiDivider()
+                GsArrowPreference(
+                    title = "开发者 GitHub",
+                    summary = "github.com/tighnari112",
+                    onClick = {
+                        try {
+                            uriHandler.openUri(GITHUB_PROFILE_URL)
+                        } catch (_: Throwable) {
+                            // Ignore if no browser is available
+                        }
+                    },
                 )
                 CouiDivider()
                 GsArrowPreference(
@@ -598,11 +612,22 @@ fun ProfileScreen(
     GsDialog(
         show = showAboutDialog,
         title = "关于 MyGenshin",
-        summary = "版本 0.1.0-alpha01\n\n原生 Android 原神助手。图鉴数据来自 Yatta 与 Snap.Metadata，战绩、便笺与签到直连国服米游社，展柜使用 Enka.Network。\n\n登录凭证与 AI API Key 加密保存在本机。",
+        summary = "版本 1.0.0\n\n原生 Android 原神助手。图鉴数据来自 Yatta 与 Snap.Metadata，战绩、便笺与签到直连国服米游社，展柜使用 Enka.Network。\n\n登录凭证与 AI API Key 加密保存在本机。\n开发者 GitHub：github.com/tighnari112",
         onDismissRequest = { showAboutDialog = false },
+        confirmText = "访问 GitHub",
+        onConfirm = {
+            showAboutDialog = false
+            try {
+                uriHandler.openUri(GITHUB_PROFILE_URL)
+            } catch (_: Throwable) {
+                // Ignore if no browser is available
+            }
+        },
         dismissText = "知道了",
     )
 }
+
+private const val GITHUB_PROFILE_URL = "https://github.com/tighnari112"
 
 private val wikiSyncFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.getDefault())

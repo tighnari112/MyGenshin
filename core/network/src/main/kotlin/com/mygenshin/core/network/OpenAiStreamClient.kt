@@ -395,7 +395,7 @@ class OpenAiStreamClient(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
-        const val CLIENT_USER_AGENT = "MyGenshin/0.1.0"
+        const val CLIENT_USER_AGENT = "MyGenshin/1.0.0"
         private const val MODEL_DISCOVERY_SESSION_ID = "mygenshin-model-discovery"
         private const val FALLBACK_SESSION_ID = "mygenshin-default-session"
 

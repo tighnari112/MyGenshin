@@ -29,7 +29,7 @@ class AppBackupManager(
     private val aiDao: AiDao,
     private val pinnedGenUiToolDao: PinnedGenUiToolDao,
     private val preferencesStore: AppPreferencesStore,
-    private val appVersion: String = "0.1.0-alpha01",
+    private val appVersion: String = "1.0.0",
 ) {
     suspend fun exportBackupJson(): Result<Pair<String, AppBackupSummary>> = withContext(Dispatchers.IO) {
         runCatching {
