@@ -1,0 +1,45 @@
+name: Bug 反馈
+description: 反馈闪退、UI 异常、数据错误或功能故障
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 感谢反馈问题！请尽量填写环境信息与复现步骤，方便快速定位。
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本
+      description: 可在「我的 → 关于」查看，例如 v1.0.0
+      placeholder: v1.0.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备型号与系统版本
+      placeholder: 例如 OnePlus 13 / Android 15 (ColorOS 15)
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述遇到的异常现象与预期表现
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开「...」页面
+        2. 点击「...」
+        3. 出现异常
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图或日志（可选）
+      description: 可直接粘贴截图或相关报错信息（注意隐藏 Cookie / API Key / UID 等敏感信息）
