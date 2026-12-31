@@ -6,21 +6,18 @@
 
 <p align="center">
   <strong>原生 Android 原神全功能助手</strong><br/>
-  纯客户端架构 · ColorOS 17 凝光视效（COUI-Kit） · 本地 AI 沙箱与生成式 UI
+  纯客户端架构 · COUI-Kit 凝光视效 · 本地 AI 与生成式 UI
 </p>
 
 <p align="center">
   <a href="https://github.com/tighnari112/MyGenshin/releases/latest">
-    <img src="https://img.shields.io/github/v/release/tighnari112/MyGenshin?style=flat-square&color=4F7CFF&label=Release" alt="Latest Release" />
-  </a>
-  <a href="https://github.com/tighnari112/MyGenshin/actions/workflows/release.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/tighnari112/MyGenshin/release.yml?style=flat-square&label=Release%20CI" alt="Release CI" />
+    <img src="https://img.shields.io/badge/Release-v1.0.0-4F7CFF?style=flat-square" alt="Release v1.0.0" />
   </a>
   <img src="https://img.shields.io/badge/Android-12%2B%20(API%2031%2B)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 12+" />
   <img src="https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin 2.5" />
   <img src="https://img.shields.io/badge/UI-COUI--Kit%2017.0.2-00A6FB?style=flat-square" alt="COUI-Kit 17.0.2" />
   <a href="LICENSE">
-    <img src="https://img.shields.io/github/license/tighnari112/MyGenshin?style=flat-square" alt="License" />
+    <img src="https://img.shields.io/badge/License-MIT-64748B?style=flat-square" alt="License MIT" />
   </a>
 </p>
 
