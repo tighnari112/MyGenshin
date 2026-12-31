@@ -32,7 +32,8 @@ fun PinnedGenUiToolEntity.toDomain() = PinnedGenUiTool(
     sourceSessionId = sourceSessionId,
     sourceMessageId = sourceMessageId,
     surface = toolJson.decodeFromString<GenUiSurfaceRecord>(surfaceJson).copy(
-        userDataModel = toolJson.decodeFromString(userDataModelJson),
+        userDataModel = runCatching { toolJson.decodeFromString<JsonObject>(userDataModelJson) }
+            .getOrDefault(JsonObject(emptyMap())),
         stateRevision = stateRevision,
         computedRevision = computedRevision,
     ),

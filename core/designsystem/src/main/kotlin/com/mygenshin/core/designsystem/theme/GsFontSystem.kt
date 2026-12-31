@@ -8,7 +8,10 @@ import android.graphics.fonts.FontVariationAxis
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import com.mygenshin.core.model.suspendRunCatching
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,6 +97,7 @@ fun gsFontWeightLabel(weight: Int): String = when (gsClampFontWeight(weight)) {
 
 object GsFontManager {
     private const val MIN_VALID_FONT_BYTES = 50_000L
+    private const val MAX_VALID_FONT_BYTES = 35L * 1024L * 1024L
 
     private val downloadMutex = Mutex()
     private val packCache = ConcurrentHashMap<String, GsFontPack>()
@@ -178,10 +182,11 @@ object GsFontManager {
                 return@withLock Result.success(Unit)
             }
             withContext(Dispatchers.IO) {
-                runCatching {
+                suspendRunCatching {
                     val dir = presetDir(context, preset).apply { mkdirs() }
                     val totalFiles = specs.size
                     specs.forEachIndexed { index, spec ->
+                        currentCoroutineContext().ensureActive()
                         val target = File(dir, spec.fileName)
                         if (target.isFile && target.length() >= MIN_VALID_FONT_BYTES) {
                             return@forEachIndexed
@@ -207,7 +212,7 @@ object GsFontManager {
         }
     }
 
-    private fun downloadFontSpec(
+    private suspend fun downloadFontSpec(
         preset: GsFontPreset,
         spec: FontFileSpec,
         target: File,
@@ -216,6 +221,7 @@ object GsFontManager {
     ) {
         var lastError: Throwable? = null
         for (urlStr in spec.urls) {
+            currentCoroutineContext().ensureActive()
             val tmp = File(target.parentFile, "${target.name}.tmp")
             try {
                 _downloadState.value = GsFontDownloadState.Downloading(
@@ -227,7 +233,7 @@ object GsFontManager {
                     connectTimeout = 15_000
                     readTimeout = 45_000
                     instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "MyGenshin-Android/0.1")
+                    setRequestProperty("User-Agent", "MyGenshin-Android/1.0")
                 }
                 try {
                     val code = conn.responseCode
@@ -235,16 +241,23 @@ object GsFontManager {
                         throw IOException("HTTP $code")
                     }
                     val totalBytes = conn.contentLengthLong
+                    if (totalBytes > MAX_VALID_FONT_BYTES) {
+                        throw IOException("字体文件超出大小限制")
+                    }
                     var downloaded = 0L
                     var lastReportedPct = -1
                     conn.inputStream.use { input ->
                         FileOutputStream(tmp).use { output ->
                             val buf = ByteArray(16 * 1024)
                             while (true) {
+                                currentCoroutineContext().ensureActive()
                                 val read = input.read(buf)
                                 if (read <= 0) break
-                                output.write(buf, 0, read)
                                 downloaded += read
+                                if (downloaded > MAX_VALID_FONT_BYTES) {
+                                    throw IOException("字体文件超出大小限制")
+                                }
+                                output.write(buf, 0, read)
                                 if (totalBytes > 0L) {
                                     val fileFrac = (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
                                     val overall = (fileIndex + fileFrac) / totalFiles.toFloat()

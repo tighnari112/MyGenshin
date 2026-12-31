@@ -53,15 +53,22 @@ object GachaAnalytics {
         val character = summary.pools.find { it.pool == GachaPoolType.CHARACTER_EVENT }
         val weapon = summary.pools.find { it.pool == GachaPoolType.WEAPON_EVENT }
         val limited = listOfNotNull(character, weapon).filter { it.fiveStarCount > 0 }
-        val average = limited.sumOf { it.fiveStarCount }.takeIf { it > 0 }?.let { count ->
+        val limitedCount = limited.sumOf { it.fiveStarCount }
+        val average = limitedCount.takeIf { it > 0 }?.let { count ->
             limited.sumOf { it.averageFiveStarPity * it.fiveStarCount } / count
+        }
+        val normalizedAverage = limitedCount.takeIf { it > 0 }?.let { count ->
+            limited.sumOf { poolStats ->
+                val hardPity = poolStats.pool.hardPity.coerceAtLeast(1).toDouble()
+                (poolStats.averageFiveStarPity * (90.0 / hardPity)) * poolStats.fiveStarCount
+            } / count
         }
         val winRate = character?.fiftyFiftyWinRate
         val rate = summary.totalFiveStars.toDouble() / summary.totalPulls
         var points = (rate / 0.032).coerceIn(0.0, 1.0) * 3
         var weight = 3
-        if (average != null) {
-            points += ((90 - average) / 60).coerceIn(0.0, 1.0) * 5
+        if (normalizedAverage != null) {
+            points += ((90.0 - normalizedAverage) / 60.0).coerceIn(0.0, 1.0) * 5
             weight += 5
         }
         if (winRate != null) {

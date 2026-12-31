@@ -24,17 +24,20 @@ class MiyousheAutoSignInWorker(
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? MyGenshinApplication ?: return Result.success()
-        MiyousheAutoSignInScheduler.runIfDue(app.container, force = false)
-        return Result.success()
+        val outcome = MiyousheAutoSignInScheduler.runIfDueWithStatus(app.container, force = false)
+        return if (outcome.shouldRetry && runAttemptCount < 3) Result.retry() else Result.success()
     }
 }
+
+data class AutoSignInRunOutcome(
+    val summary: String? = null,
+    val shouldRetry: Boolean = false,
+)
 
 object MiyousheAutoSignInScheduler {
     private const val UNIQUE_WORK_NAME = "mygenshin_miyoushe_daily_auto_signin"
     private val SHANGHAI_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
     private val runMutex = Mutex()
-    private var completedDateForUids: String = ""
-    private var completedUidsForDate: Set<String> = emptySet()
 
     fun todayDateCn(): String = LocalDate.now(SHANGHAI_ZONE).toString()
 
@@ -57,39 +60,39 @@ object MiyousheAutoSignInScheduler {
         )
     }
 
-    suspend fun runIfDue(container: AppContainer, force: Boolean = false): String? = runMutex.withLock {
+    suspend fun runIfDue(container: AppContainer, force: Boolean = false): String? =
+        runIfDueWithStatus(container, force).summary
+
+    suspend fun runIfDueWithStatus(
+        container: AppContainer,
+        force: Boolean = false,
+    ): AutoSignInRunOutcome = runMutex.withLock {
         val prefs = container.preferencesStore.autoSignInPrefs.first()
-        if (!prefs.enabled && !force) return@withLock null
+        if (!prefs.enabled && !force) return@withLock AutoSignInRunOutcome()
 
         val today = todayDateCn()
         val currentUids = container.accountRepository.observeAccounts().first()
             .map { it.activeGameUid }
             .filter { it.isNotBlank() }
             .toSet()
-        if (currentUids.isEmpty()) return@withLock null
+        if (currentUids.isEmpty()) return@withLock AutoSignInRunOutcome()
 
-        if (completedDateForUids != today) {
-            completedDateForUids = today
-            completedUidsForDate = emptySet()
-        }
-
-        val allCurrentUidsAlreadyCompletedInMemory = currentUids.all { it in completedUidsForDate }
-        val alreadySucceededTodayInPrefs = prefs.lastRunDate == today &&
-            prefs.lastResultSummary.isNotBlank() &&
-            !prefs.lastResultSummary.contains("需验证") &&
-            !prefs.lastResultSummary.contains("失败") &&
-            (completedUidsForDate.isEmpty() || allCurrentUidsAlreadyCompletedInMemory) &&
-            !hasNewUnsignedAccountSinceSummary(prefs.lastResultSummary, currentUids.size)
-        if (!force && (allCurrentUidsAlreadyCompletedInMemory || alreadySucceededTodayInPrefs)) {
-            return@withLock prefs.lastResultSummary.ifBlank { "今日已完成自动签到" }
+        val persistedCompletedUids = container.preferencesStore.getCompletedSignInUidsForDate(today)
+        val allCurrentUidsCompleted = persistedCompletedUids.isNotEmpty() && currentUids.all { it in persistedCompletedUids }
+        if (!force && allCurrentUidsCompleted) {
+            return@withLock AutoSignInRunOutcome(
+                summary = prefs.lastResultSummary.ifBlank { "今日已完成自动签到" },
+                shouldRetry = false,
+            )
         }
 
         val outcomes = container.playerDataRepository.performAutoSignInAllAccounts()
-        if (outcomes.isEmpty()) return@withLock null
+        if (outcomes.isEmpty()) return@withLock AutoSignInRunOutcome()
 
-        val successCount = outcomes.count { it.second.success }
+        val successUids = outcomes.filter { it.second.success }.map { it.first.activeGameUid }.toSet()
+        val successCount = successUids.size
         val verifyCount = outcomes.count { it.second.needsVerification }
-        completedUidsForDate = completedUidsForDate + outcomes.filter { it.second.success }.map { it.first.activeGameUid }
+        val nonVerifyFailures = outcomes.count { !it.second.success && !it.second.needsVerification }
 
         val summary = when {
             outcomes.size == 1 -> {
@@ -108,14 +111,11 @@ object MiyousheAutoSignInScheduler {
             date = today,
             summary = summary,
             runAtMillis = System.currentTimeMillis(),
+            completedUids = successUids,
         )
-        summary
-    }
-
-    private fun hasNewUnsignedAccountSinceSummary(summary: String, currentAccountCount: Int): Boolean {
-        if (currentAccountCount <= 1) return false
-        val match = Regex("""已签\s+\d+/(\d+)\s+个账号""").find(summary)
-        val recordedTotal = match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 1
-        return currentAccountCount > recordedTotal
+        AutoSignInRunOutcome(
+            summary = summary,
+            shouldRetry = nonVerifyFailures > 0,
+        )
     }
 }

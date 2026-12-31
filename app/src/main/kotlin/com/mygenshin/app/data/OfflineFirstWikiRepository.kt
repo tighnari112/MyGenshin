@@ -21,6 +21,7 @@ import com.mygenshin.core.model.WikiRepository
 import com.mygenshin.core.model.WikiSyncStatus
 import com.mygenshin.core.model.WikiWeapon
 import com.mygenshin.core.model.WikiWeaponDetail
+import com.mygenshin.core.model.suspendRunCatching
 import com.mygenshin.core.network.SnapMetadataApiClient
 import com.mygenshin.core.network.YattaApiClient
 import kotlinx.coroutines.Dispatchers
@@ -46,11 +47,16 @@ class OfflineFirstWikiRepository(
     private val json: Json = YattaApiClient.defaultJson(),
 ) : WikiRepository {
 
+    private data class EventsCache(
+        val events: List<GameEvent> = emptyList(),
+        val fetchedAtMillis: Long = 0L,
+    )
+
     private val syncMutex = Mutex()
     private val _syncStatus = MutableStateFlow<WikiSyncStatus>(WikiSyncStatus.Idle)
     override val syncStatus: StateFlow<WikiSyncStatus> = _syncStatus.asStateFlow()
-    private var cachedEvents: List<GameEvent> = emptyList()
-    private var eventsFetchedAtMillis: Long = 0L
+    @Volatile
+    private var eventsCache: EventsCache = EventsCache()
 
     override fun observeCharacters(): Flow<List<WikiCharacter>> =
         wikiDao.observeCharacterSummaries().map { list -> list.map { it.toDomain() } }
@@ -100,9 +106,10 @@ class OfflineFirstWikiRepository(
         return forceSyncMetadata()
     }
 
-    override suspend fun forceSyncMetadata(): Result<Unit> = syncMutex.withLock {
-        _syncStatus.value = WikiSyncStatus.Syncing("正在同步原神中文图鉴（Yatta + Snap.Metadata 双源融合）…")
-        return runCatching {
+    override suspend fun forceSyncMetadata(): Result<Unit> = withContext(Dispatchers.Default) {
+        syncMutex.withLock {
+            _syncStatus.value = WikiSyncStatus.Syncing("正在同步原神中文图鉴（Yatta + Snap.Metadata 双源融合）…")
+            suspendRunCatching {
             snapClient.clearSessionCaches()
             coroutineScope {
                 val charsDeferred = async { runCatching { apiClient.fetchCharacters() }.getOrNull() }
@@ -222,6 +229,7 @@ class OfflineFirstWikiRepository(
             }
         }.onFailure { err ->
             _syncStatus.value = WikiSyncStatus.Error(err.message ?: "同步图鉴失败，请检查网络")
+        }
         }
     }
 
@@ -469,17 +477,19 @@ class OfflineFirstWikiRepository(
     }
 
     override suspend fun fetchGameEvents(forceRefresh: Boolean): Result<List<GameEvent>> {
+        val snap = eventsCache
         val now = System.currentTimeMillis()
-        if (!forceRefresh && cachedEvents.isNotEmpty() && now - eventsFetchedAtMillis < 15 * 60 * 1000L) {
-            return Result.success(cachedEvents)
+        if (!forceRefresh && snap.events.isNotEmpty() && now - snap.fetchedAtMillis < 15 * 60 * 1000L) {
+            return Result.success(snap.events)
         }
-        return runCatching {
+        return suspendRunCatching {
             val fresh = apiClient.fetchGameEvents()
-            cachedEvents = fresh
-            eventsFetchedAtMillis = System.currentTimeMillis()
+            eventsCache = EventsCache(events = fresh, fetchedAtMillis = System.currentTimeMillis())
             fresh
         }.recoverCatching { err ->
-            if (cachedEvents.isNotEmpty()) cachedEvents else throw err
+            if (err is kotlinx.coroutines.CancellationException) throw err
+            val latest = eventsCache.events
+            if (latest.isNotEmpty()) latest else throw err
         }
     }
 

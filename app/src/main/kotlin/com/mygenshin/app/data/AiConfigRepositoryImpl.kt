@@ -8,6 +8,7 @@ import com.mygenshin.core.model.AiConfigRepository
 import com.mygenshin.core.model.AiDiscoveredModel
 import com.mygenshin.core.model.AiProviderConfig
 import com.mygenshin.core.model.AiUrlOrigin
+import com.mygenshin.core.model.suspendRunCatching
 import com.mygenshin.core.network.OpenAiStreamClient
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -67,23 +68,19 @@ class AiConfigRepositoryImpl(
     }
 
     override suspend fun deleteConfig(configId: String) = configLock.withLock {
-        aiDao.deleteConfigById(configId)
+        aiDao.deleteConfigAndReselect(configId)
         credentialStore.deleteAiApiKey(configId)
-        if (aiDao.getActiveConfig() == null) {
-            aiDao.getAnyConfig()?.let { fallback ->
-                aiDao.selectConfigOnly(fallback.id)
-            }
-        }
     }
 
-    override suspend fun loadApiKey(configId: String): String? =
+    override suspend fun loadApiKey(configId: String): String? = configLock.withLock {
         persistedUrl(configId)?.let { credentialStore.loadAiApiKey(configId, it) }
+    }
 
     override suspend fun fetchModels(
         baseUrl: String,
         apiKey: String?,
         existingConfigId: String?,
-    ): Result<List<AiDiscoveredModel>> = runCatching {
+    ): Result<List<AiDiscoveredModel>> = suspendRunCatching {
         val origin = requireNotNull(AiUrlOrigin.parse(baseUrl)) { AiUrlOrigin.INVALID_URL }
         val effectiveKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
             ?: existingConfigId?.let { reusableKey(it, origin) }.orEmpty()

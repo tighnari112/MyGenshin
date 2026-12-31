@@ -82,6 +82,8 @@ object GameReminderScheduler {
             try {
                 container.playerDataRepository.refreshDailyNote(force = false)
                 note = container.playerDataRepository.observeDailyNote(uid).first()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (_: Throwable) {
                 // Fall back to local ResinEstimator projection on cached DailyNote
             }
@@ -100,11 +102,14 @@ object GameReminderScheduler {
 
         ensureChannel(context)
         val postedAt = System.currentTimeMillis()
+        var postedCount = 0
         alerts.forEach { alert ->
-            postNotification(context, alert)
-            container.preferencesStore.markReminderNotified(alert.kind.id, postedAt)
+            if (postNotification(context, alert)) {
+                container.preferencesStore.markReminderNotified(alert.kind.id, postedAt)
+                postedCount++
+            }
         }
-        alerts.size
+        postedCount
     }
 
     private fun canPostNotifications(context: Context): Boolean {
@@ -115,7 +120,10 @@ object GameReminderScheduler {
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) return false
         }
-        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val channel = manager?.getNotificationChannel(CHANNEL_ID)
+        return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
     }
 
     private fun ensureChannel(context: Context) {
@@ -132,7 +140,7 @@ object GameReminderScheduler {
         }
     }
 
-    private fun postNotification(context: Context, alert: ReminderAlert) {
+    private fun postNotification(context: Context, alert: ReminderAlert): Boolean {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -151,10 +159,11 @@ object GameReminderScheduler {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
-        try {
+        return try {
             NotificationManagerCompat.from(context).notify(alert.kind.notificationId, notification)
+            true
         } catch (_: SecurityException) {
-            // Permission revoked concurrently
+            false
         }
     }
 }

@@ -5,8 +5,15 @@
         <exclude domain="database" path="mygenshin.db" />
         <exclude domain="database" path="mygenshin.db-wal" />
         <exclude domain="database" path="mygenshin.db-shm" />
+        <exclude domain="root" path="app_webview" />
+        <exclude domain="file" path="datastore/mygenshin_preferences.preferences_pb" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="mygenshin_secure_creds.xml" />
+        <exclude domain="database" path="mygenshin.db" />
+        <exclude domain="database" path="mygenshin.db-wal" />
+        <exclude domain="database" path="mygenshin.db-shm" />
+        <exclude domain="root" path="app_webview" />
+        <exclude domain="file" path="datastore/mygenshin_preferences.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

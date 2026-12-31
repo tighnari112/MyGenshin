@@ -20,6 +20,7 @@ import com.mygenshin.core.model.SignInStatus
 import com.mygenshin.core.model.TravelerDiaryDetailPage
 import com.mygenshin.core.model.TravelerDiaryDetailType
 import com.mygenshin.core.model.TravelerDiarySummary
+import com.mygenshin.core.model.suspendRunCatching
 import com.mygenshin.core.network.MiyousheApiClient
 import com.mygenshin.core.network.MiyousheCookieParser
 import kotlinx.coroutines.flow.Flow
@@ -51,26 +52,34 @@ class MiyoushePlayerDataRepositoryImpl(
     override fun observeBattleChronicle(gameUid: String): Flow<BattleChronicle?> =
         playerCacheDao.observeBattleChronicle(gameUid).map { it?.toDomain() }
 
-    override suspend fun refreshDailyNote(force: Boolean): Result<DailyNote> = runCatching {
+    fun clearCachedStateForUids(uids: Set<String>) {
+        if (uids.isEmpty()) return
+        uids.forEach { uid ->
+            signInCacheByUid.remove(uid)
+            diarySummaryCache.keys.removeAll { it.startsWith("$uid:") }
+        }
+    }
+
+    override suspend fun refreshDailyNote(force: Boolean): Result<DailyNote> = suspendRunCatching {
         val (account, creds) = requireActiveAccountAndCreds()
         val cached = playerCacheDao.getDailyNote(account.activeGameUid)
         val now = System.currentTimeMillis()
         if (!force && cached != null && now - cached.fetchedAtMillis < DAILY_NOTE_THROTTLE_MS) {
-            cached.toDomain()?.let { return@runCatching it }
+            cached.toDomain()?.let { return@suspendRunCatching it }
         }
         val fresh = apiClient.getDailyNote(creds, account.activeGameUid, account.activeServer)
         playerCacheDao.upsertDailyNote(fresh.toCacheEntity())
         fresh
     }
 
-    override suspend fun refreshOwnedCharacters(force: Boolean): Result<List<OwnedCharacter>> = runCatching {
+    override suspend fun refreshOwnedCharacters(force: Boolean): Result<List<OwnedCharacter>> = suspendRunCatching {
         val (account, creds) = requireActiveAccountAndCreds()
         val existingEntities = playerCacheDao.getOwnedCharacters(account.activeGameUid)
         val existingById = existingEntities.mapNotNull { it.toDomain() }.associateBy { it.id }
         val latestFetch = existingEntities.maxOfOrNull { it.fetchedAtMillis } ?: 0L
         val now = System.currentTimeMillis()
         if (!force && existingById.isNotEmpty() && now - latestFetch < BOX_THROTTLE_MS) {
-            return@runCatching existingById.values.sortedWith(
+            return@suspendRunCatching existingById.values.sortedWith(
                 compareByDescending<OwnedCharacter> { it.level }
                     .thenByDescending { it.rarity.stars }
                     .thenByDescending { it.activedConstellationNum },
@@ -78,24 +87,20 @@ class MiyoushePlayerDataRepositoryImpl(
         }
 
         val summaries = apiClient.getCharacterList(creds, account.activeGameUid, account.activeServer)
-        val merged = summaries.map { fresh ->
-            val old = existingById[fresh.id]
-            if (old != null && old.hasFullDetail) {
-                fresh.copy(
-                    weapon = fresh.weapon ?: old.weapon,
-                    artifacts = old.artifacts,
-                    skills = old.skills,
-                    hasFullDetail = true,
-                )
-            } else {
-                fresh
-            }
-        }
-        playerCacheDao.upsertOwnedCharacters(merged.map { it.toEntity() })
-        merged
+        playerCacheDao.upsertOwnedCharactersPreservingDetails(
+            gameUid = account.activeGameUid,
+            incoming = summaries.map { it.toEntity() },
+        )
+        playerCacheDao.getOwnedCharacters(account.activeGameUid)
+            .mapNotNull { it.toDomain() }
+            .sortedWith(
+                compareByDescending<OwnedCharacter> { it.level }
+                    .thenByDescending { it.rarity.stars }
+                    .thenByDescending { it.activedConstellationNum },
+            )
     }
 
-    override suspend fun refreshOwnedCharacterDetail(characterId: Int): Result<OwnedCharacter> = runCatching {
+    override suspend fun refreshOwnedCharacterDetail(characterId: Int): Result<OwnedCharacter> = suspendRunCatching {
         val (account, creds) = requireActiveAccountAndCreds()
         val detailedList = apiClient.getCharacterDetails(
             credentials = creds,
@@ -112,19 +117,19 @@ class MiyoushePlayerDataRepositoryImpl(
         detail
     }
 
-    override suspend fun refreshBattleChronicle(force: Boolean): Result<BattleChronicle> = runCatching {
+    override suspend fun refreshBattleChronicle(force: Boolean): Result<BattleChronicle> = suspendRunCatching {
         val (account, creds) = requireActiveAccountAndCreds()
         val cached = playerCacheDao.getBattleChronicle(account.activeGameUid)
         val now = System.currentTimeMillis()
         if (!force && cached != null && now - cached.fetchedAtMillis < CHRONICLE_THROTTLE_MS) {
-            cached.toDomain()?.let { return@runCatching it }
+            cached.toDomain()?.let { return@suspendRunCatching it }
         }
         val fresh = apiClient.getBattleChronicle(creds, account.activeGameUid, account.activeServer)
         playerCacheDao.upsertBattleChronicle(fresh.toCacheEntity())
         fresh
     }
 
-    override suspend fun createVerification(): Result<GeetestChallenge> = runCatching {
+    override suspend fun createVerification(): Result<GeetestChallenge> = suspendRunCatching {
         val (_, creds) = requireActiveAccountAndCreds()
         apiClient.createVerification(creds)
     }
@@ -132,7 +137,7 @@ class MiyoushePlayerDataRepositoryImpl(
     override suspend fun verifyVerification(
         validation: GeetestValidation,
         useBbsEndpoint: Boolean,
-    ): Result<String> = runCatching {
+    ): Result<String> = suspendRunCatching {
         val (_, creds) = requireActiveAccountAndCreds()
         apiClient.verifyVerification(
             credentials = creds,
@@ -141,19 +146,19 @@ class MiyoushePlayerDataRepositoryImpl(
         )
     }
 
-    override suspend fun getSignInStatus(force: Boolean): Result<SignInStatus> = runCatching {
+    override suspend fun getSignInStatus(force: Boolean): Result<SignInStatus> = suspendRunCatching {
         val (account, creds) = requireActiveAccountAndCreds()
         val cached = signInCacheByUid[account.activeGameUid]
         val now = System.currentTimeMillis()
         if (!force && cached != null && now - cached.updatedAtMillis < SIGN_STATUS_THROTTLE_MS) {
-            return@runCatching cached
+            return@suspendRunCatching cached
         }
         val fresh = apiClient.getSignInStatus(creds, account.activeGameUid, account.activeServer)
         signInCacheByUid[account.activeGameUid] = fresh
         fresh
     }
 
-    override suspend fun performSignIn(geetestValidation: GeetestValidation?): Result<SignInResult> = runCatching {
+    override suspend fun performSignIn(geetestValidation: GeetestValidation?): Result<SignInResult> = suspendRunCatching {
         val (account, creds) = requireActiveAccountAndCreds()
         val result = apiClient.performDailySignIn(
             credentials = creds,
@@ -178,7 +183,7 @@ class MiyoushePlayerDataRepositoryImpl(
                 )
                 continue
             }
-            val result = runCatching {
+            val result = suspendRunCatching {
                 val status = apiClient.getSignInStatus(creds, account.activeGameUid, account.activeServer)
                 signInCacheByUid[account.activeGameUid] = status
                 if (status.isSignedToday) {
@@ -211,13 +216,13 @@ class MiyoushePlayerDataRepositoryImpl(
     override suspend fun getTravelerDiarySummary(
         month: Int,
         force: Boolean,
-    ): Result<TravelerDiarySummary> = runCatching {
+    ): Result<TravelerDiarySummary> = suspendRunCatching {
         val (account, initialCreds) = requireActiveAccountAndCreds()
         val cacheKey = "${account.activeGameUid}:$month"
         val cached = diarySummaryCache[cacheKey]
         val now = System.currentTimeMillis()
         if (!force && cached != null && now - cached.fetchedAtMillis < DIARY_THROTTLE_MS) {
-            return@runCatching cached
+            return@suspendRunCatching cached
         }
         val fresh = executeWithCookieTokenRetry(account, initialCreds) { creds ->
             apiClient.getTravelerDiarySummary(
@@ -287,7 +292,12 @@ class MiyoushePlayerDataRepositoryImpl(
         val updated = creds.copy(cookieToken = newToken)
         val withRaw = updated.copy(rawCookie = MiyousheCookieParser.buildRecordCookieHeader(updated))
         try {
-            credentialStore.saveCredentials(account.id, withRaw)
+            // Only persist refreshed credentials if the account has not been deleted concurrently
+            if (accountDao.getAccount(account.id) != null) {
+                credentialStore.saveCredentials(account.id, withRaw)
+            }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (_: Throwable) {
         }
         return withRaw

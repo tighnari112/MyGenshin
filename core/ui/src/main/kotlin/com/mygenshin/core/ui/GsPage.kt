@@ -112,18 +112,16 @@ fun GsPage(
                         val remaining = CouiCollapsingAppBarDefaults.titleHeight * (1f - behavior.state.collapsedFraction)
                         val opacity = ((remaining - CouiTopAppBarDefaults.height) /
                             CouiTopAppBarDefaults.height).coerceIn(0f, 1f) * searchState.contentAlpha
-                        if (opacity > 0f) {
-                            Row(
-                                modifier = Modifier.align(Alignment.TopEnd)
-                                    .windowInsetsPadding(CouiTopAppBarDefaults.windowInsets)
-                                    .padding(end = 16.dp)
-                                    .height(CouiTopAppBarDefaults.height)
-                                    .graphicsLayer { alpha = opacity },
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                content = actions,
-                            )
-                        }
+                        Row(
+                            modifier = Modifier.align(Alignment.TopEnd)
+                                .windowInsetsPadding(CouiTopAppBarDefaults.windowInsets)
+                                .padding(end = 16.dp)
+                                .height(CouiTopAppBarDefaults.height)
+                                .graphicsLayer { alpha = opacity },
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = actions,
+                        )
                     }
                 } else {
                     LargeTopAppBar(

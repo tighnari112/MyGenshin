@@ -31,26 +31,35 @@ interface AiKeyStore {
 class SecureCredentialStore(context: Context) : AiKeyStore {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val keyLock = Any()
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun saveCredentials(accountId: String, credentials: MiyousheCredentials) =
         withContext(Dispatchers.IO) {
-            val plaintext = json.encodeToString(credentials).toByteArray(Charsets.UTF_8)
-            val encrypted = encrypt(plaintext)
-            prefs.edit().putString(keyFor(accountId), encrypted).apply()
+            synchronized(prefs) {
+                val plaintext = json.encodeToString(credentials).toByteArray(Charsets.UTF_8)
+                val encrypted = encrypt(plaintext)
+                check(prefs.edit().putString(keyFor(accountId), encrypted).commit()) {
+                    "无法保存米游社凭证"
+                }
+            }
         }
 
     suspend fun loadCredentials(accountId: String): MiyousheCredentials? =
         withContext(Dispatchers.IO) {
-            val encoded = prefs.getString(keyFor(accountId), null) ?: return@withContext null
-            runCatching {
-                val decrypted = decrypt(encoded)
-                json.decodeFromString<MiyousheCredentials>(decrypted.toString(Charsets.UTF_8))
-            }.getOrNull()
+            synchronized(prefs) {
+                val encoded = prefs.getString(keyFor(accountId), null) ?: return@synchronized null
+                runCatching {
+                    val decrypted = decrypt(encoded)
+                    json.decodeFromString<MiyousheCredentials>(decrypted.toString(Charsets.UTF_8))
+                }.getOrNull()
+            }
         }
 
     suspend fun deleteCredentials(accountId: String) = withContext(Dispatchers.IO) {
-        prefs.edit().remove(keyFor(accountId)).apply()
+        synchronized(prefs) {
+            check(prefs.edit().remove(keyFor(accountId)).commit()) { "无法删除米游社凭证" }
+        }
     }
 
     @Serializable
@@ -123,10 +132,10 @@ class SecureCredentialStore(context: Context) : AiKeyStore {
     private fun keyFor(accountId: String): String = "cred_$accountId"
     private fun aiKeyFor(configId: String): String = "ai_key_$configId"
 
-    private fun getOrCreateSecretKey(): SecretKey {
+    private fun getOrCreateSecretKey(): SecretKey = synchronized(keyLock) {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
-        if (existing != null) return existing
+        if (existing != null) return@synchronized existing
 
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         val spec = KeyGenParameterSpec.Builder(
@@ -138,7 +147,7 @@ class SecureCredentialStore(context: Context) : AiKeyStore {
             .setKeySize(256)
             .build()
         generator.init(spec)
-        return generator.generateKey()
+        generator.generateKey()
     }
 
     private fun encrypt(plaintext: ByteArray): String {
@@ -155,7 +164,9 @@ class SecureCredentialStore(context: Context) : AiKeyStore {
 
     private fun decrypt(encoded: String): ByteArray {
         val combined = Base64.decode(encoded, Base64.NO_WRAP)
+        require(combined.size > 2) { "Corrupted encrypted payload" }
         val ivSize = combined[0].toInt() and 0xFF
+        require(ivSize in 12..16 && combined.size > 1 + ivSize) { "Invalid GCM IV size: $ivSize" }
         val iv = combined.copyOfRange(1, 1 + ivSize)
         val ciphertext = combined.copyOfRange(1 + ivSize, combined.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)

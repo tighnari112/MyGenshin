@@ -1,5 +1,6 @@
 package com.mygenshin.core.ui
 
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -98,25 +99,25 @@ object CharacterCardExporter {
             val portraitDeferred = async {
                 val splashKey = deriveSplashIconKey(data.portraitIcon)
                 if (splashKey.isNotBlank()) {
-                    val splash = loadBitmap(context, gsIconUrl(splashKey))
+                    val splash = loadBitmap(context, gsIconUrl(splashKey), maxSizePx = 640)
                     if (splash != null) return@async splash to true
                 }
                 val avatarUrl = gsIconUrl(data.portraitIcon)
                 if (avatarUrl.isNotBlank()) {
-                    val avatar = loadBitmap(context, avatarUrl)
+                    val avatar = loadBitmap(context, avatarUrl, maxSizePx = 384)
                     if (avatar != null) return@async avatar to false
                 }
                 null to false
             }
             val weaponDeferred = async {
                 val url = gsIconUrl(data.weaponIcon)
-                if (url.isNotBlank()) loadBitmap(context, url) else null
+                if (url.isNotBlank()) loadBitmap(context, url, maxSizePx = 256) else null
             }
             val artifactDeferreds = if (includeArtifacts && data.artifactCards.isNotEmpty()) {
                 data.artifactCards.take(5).map { item ->
                     async {
                         val url = gsIconUrl(item.icon)
-                        if (url.isNotBlank()) loadBitmap(context, url) else null
+                        if (url.isNotBlank()) loadBitmap(context, url, maxSizePx = 256) else null
                     }
                 }
             } else {
@@ -135,11 +136,12 @@ object CharacterCardExporter {
         }
     }
 
-    private suspend fun loadBitmap(context: Context, url: String): Bitmap? =
+    private suspend fun loadBitmap(context: Context, url: String, maxSizePx: Int): Bitmap? =
         withTimeoutOrNull(IMAGE_LOAD_TIMEOUT_MS) {
             runCatching {
                 val request = ImageRequest.Builder(context)
                     .data(url)
+                    .size(maxSizePx)
                     .allowHardware(false)
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .memoryCachePolicy(CachePolicy.ENABLED)
@@ -892,14 +894,21 @@ object CharacterCardExporter {
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: error("无法创建相册图片文件")
-            resolver.openOutputStream(uri)?.use { out ->
-                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
-                    error("图片编码失败")
+            try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                        error("图片编码失败")
+                    }
+                } ?: error("无法写入相册输出流")
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                if (resolver.update(uri, values, null, null) <= 0) {
+                    error("无法完成相册图片写入")
                 }
-            } ?: error("无法写入相册输出流")
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
+            } catch (error: Exception) {
+                resolver.delete(uri, null, null)
+                throw error
+            }
             fileName
         }
     }
@@ -914,15 +923,23 @@ object CharacterCardExporter {
             cleanupStaleCacheFiles(dir)
             val safeName = fileNamePrefix.replace(Regex("[^\\w\\u4e00-\\u9fa5-]"), "_")
             val file = File(dir, "MyGenshin_${safeName}_${System.currentTimeMillis()}.png")
-            FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            val authority = "${context.packageName}.fileprovider"
-            val uri = FileProvider.getUriForFile(context, authority, file)
-            Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            try {
+                FileOutputStream(file).use { out ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                        error("图片编码失败")
+                    }
+                }
+                val authority = "${context.packageName}.fileprovider"
+                val uri = FileProvider.getUriForFile(context, authority, file)
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newRawUri("角色练度卡", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            } catch (error: Exception) {
+                file.delete()
+                throw error
             }
         }
     }

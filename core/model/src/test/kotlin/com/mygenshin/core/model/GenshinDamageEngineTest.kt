@@ -111,4 +111,80 @@ class GenshinDamageEngineTest {
         assertTrue(entries[0].deltaPct > 3.0)
         assertEquals(10.0, entries[1].deltaPct, 0.05)
     }
+
+    @Test
+    fun `sanitizes NaN Infinity and extreme negative bonuses without producing NaN or negative damage`() {
+        val result = GenshinDamageEngine.computeDamage(
+            DamageCalcInput(
+                baseStat = Double.NaN,
+                multiplierPct = Double.POSITIVE_INFINITY,
+                dmgBonusPct = -250.0,
+                critRatePct = Double.NaN,
+                critDmgPct = Double.NaN,
+                em = Double.NaN,
+                elevationPct = -200.0,
+            ),
+        )
+        assertTrue(result.expected.isFinite() && result.expected >= 0.0)
+        assertTrue(result.crit.isFinite() && result.crit >= 0.0)
+        assertTrue(result.breakdown.dmgBonusMultiplier >= 0.0)
+    }
+
+    @Test
+    fun `clamps low-rarity weapon requirements to weapon max promote cap and computes exact diary month days`() {
+        val twoStarWeapon = WikiWeaponDetail(
+            summary = WikiWeapon(
+                id = 11201,
+                name = "银剑",
+                weaponType = WeaponType.SWORD,
+                rarity = Rarity.TWO,
+                specialProp = "",
+                specialPropName = "",
+                icon = "",
+                route = "Silver Sword",
+            ),
+            promotes = listOf(
+                PromoteTier(promoteLevel = 1, unlockMaxLevel = 40, coinCost = 5_000),
+                PromoteTier(promoteLevel = 4, unlockMaxLevel = 70, coinCost = 20_000),
+            ),
+        )
+        val at70 = BuildPlanCalculator.calculateWeaponRequirements(twoStarWeapon, 1, 70, emptyMap())
+        val at90 = BuildPlanCalculator.calculateWeaponRequirements(twoStarWeapon, 1, 90, emptyMap())
+        assertEquals(at70, at90)
+
+        val febSummary = TravelerDiarySummary(
+            uid = "100010001",
+            region = "cn_gf01",
+            nickname = "旅行者",
+            date = "2026-03-10",
+            month = 3,
+            dataMonth = 2,
+            dataLastMonth = 1,
+            optionalMonths = listOf(1, 2, 3),
+            todayPrimogems = 0,
+            todayMora = 0,
+            yesterdayPrimogems = 0,
+            yesterdayMora = 0,
+            monthPrimogems = 2_800,
+            monthMora = 0,
+            lastMonthPrimogems = 0,
+            lastMonthMora = 0,
+            primogemsRate = 0,
+            moraRate = 0,
+            sources = emptyList(),
+        )
+        assertEquals(100, febSummary.dailyAveragePrimogems)
+
+        val hugeBudget = WishPlannerEngine.estimateBudget(
+            WishIncomeInput(
+                currentPrimogems = Int.MAX_VALUE - 10,
+                daysRemaining = 100_000,
+                hasWelkin = true,
+                hasBattlePass = true,
+                extraPrimogems = 1_000_000,
+            ),
+        )
+        assertTrue(hugeBudget.totalPrimogems > 0)
+        assertTrue(hugeBudget.totalPulls > 0)
+    }
 }

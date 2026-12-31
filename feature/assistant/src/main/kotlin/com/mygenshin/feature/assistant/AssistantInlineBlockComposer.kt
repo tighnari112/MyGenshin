@@ -35,9 +35,17 @@ internal object AssistantInlineBlockComposer {
     ): GenUiSurfaceRecord? {
         val clean = rawId.trim()
         if (clean.isEmpty()) return null
-        surfacesById[clean]?.let { return it }
+        surfacesById[clean]?.let { rec ->
+            if (messageId.isNullOrBlank() || rec.messageId == messageId || rec.surfaceId.startsWith("${messageId}_")) {
+                return rec
+            }
+        }
         if (!messageId.isNullOrBlank()) {
             surfacesById["${messageId}_$clean"]?.let { return it }
+            return surfacesById.values.firstOrNull { record ->
+                (record.messageId == messageId || record.surfaceId.startsWith("${messageId}_")) &&
+                    (record.surfaceId == clean || record.surfaceId.endsWith("_$clean"))
+            }
         }
         return surfacesById.values.firstOrNull { record ->
             record.surfaceId == clean || record.surfaceId.endsWith("_$clean")

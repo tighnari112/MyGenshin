@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -240,14 +241,18 @@ class GachaViewModel(
                 importError = null,
             )
         }
+        val previousUids = uiState.value.uids.toSet()
         viewModelScope.launch {
             runCatching {
                 gachaRepository.importFromAuthKeyUrl(rawInput) { progress ->
                     localState.update { it.copy(importProgress = progress) }
                 }.getOrThrow()
             }.onSuccess { importedCount ->
+                val latestUids = trackedUids.firstOrNull().orEmpty()
+                val newlyImportedUid = latestUids.firstOrNull { it !in previousUids }
                 localState.update {
                     it.copy(
+                        selectedUid = newlyImportedUid ?: it.selectedUid,
                         isImporting = false,
                         importProgress = null,
                         showImportSheet = false,
@@ -283,11 +288,14 @@ class GachaViewModel(
         }
         viewModelScope.launch {
             runCatching {
-                gachaRepository.importUigfJson(rawJson).getOrThrow()
-            }.onSuccess { importedCount ->
+                val parsedUid = runCatching { UigfGachaParser.parseImport(rawJson).firstOrNull()?.uid }.getOrNull()
+                val importedCount = gachaRepository.importUigfJson(rawJson).getOrThrow()
+                importedCount to parsedUid
+            }.onSuccess { (importedCount, parsedUid) ->
                 if (importedCount > 0) {
                     localState.update {
                         it.copy(
+                            selectedUid = parsedUid ?: it.selectedUid,
                             isImporting = false,
                             importProgress = null,
                             showImportSheet = false,

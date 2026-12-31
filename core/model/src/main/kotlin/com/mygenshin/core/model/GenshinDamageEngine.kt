@@ -230,12 +230,29 @@ object GenshinDamageEngine {
         }
     }
 
+    private fun Double.finiteOr(fallback: Double): Double = if (isFinite()) this else fallback
+
     fun computeDamage(input: DamageCalcInput): DamageCalcResult {
-        val cr = input.critRatePct.coerceIn(0.0, 100.0) / 100.0
-        val cd = input.critDmgPct.coerceAtLeast(0.0) / 100.0
+        val cr = input.critRatePct.finiteOr(0.0).coerceIn(0.0, 100.0) / 100.0
+        val cd = input.critDmgPct.finiteOr(0.0).coerceAtLeast(0.0) / 100.0
         val canCrit = input.canCritOverride ?: input.reaction.defaultCanCrit
         val critExpectedMult = if (canCrit) 1.0 + cr * cd else 1.0
         val critHitMult = if (canCrit) 1.0 + cd else 1.0
+
+        val baseStat = input.baseStat.finiteOr(0.0).coerceAtLeast(0.0)
+        val multiplierPct = input.multiplierPct.finiteOr(0.0).coerceAtLeast(0.0)
+        val flatBonus = input.flatBonus.finiteOr(0.0)
+        val reactionBaseFlatBonus = input.reactionBaseFlatBonus.finiteOr(0.0)
+        val dmgBonusPct = input.dmgBonusPct.finiteOr(0.0)
+        val em = input.em.finiteOr(0.0).coerceAtLeast(0.0)
+        val reactionBonusPct = input.reactionBonusPct.finiteOr(0.0)
+        val baseMultiplierBonusPct = input.baseMultiplierBonusPct.finiteOr(0.0)
+        val skillMultiplierBonusPct = input.skillMultiplierBonusPct.finiteOr(0.0)
+        val elevationPct = input.elevationPct.finiteOr(0.0)
+        val defReductionPct = input.defReductionPct.finiteOr(0.0)
+        val defIgnorePct = input.defIgnorePct.finiteOr(0.0)
+        val enemyResPct = input.enemyResPct.finiteOr(10.0)
+        val resShredPct = input.resShredPct.finiteOr(0.0)
 
         val lvMult = levelMultiplier(input.charLevel)
         val defMult = if (input.reaction.ignoresDef) {
@@ -244,21 +261,21 @@ object GenshinDamageEngine {
             defenseMultiplier(
                 charLevel = input.charLevel,
                 enemyLevel = input.enemyLevel,
-                defReductionPct = input.defReductionPct,
-                defIgnorePct = input.defIgnorePct,
+                defReductionPct = defReductionPct,
+                defIgnorePct = defIgnorePct,
             )
         }
-        val resMult = resistanceMultiplier(input.enemyResPct, input.resShredPct)
-        val elevationMult = 1.0 + input.elevationPct / 100.0
-        val coeff = input.reactionCoeffOverride ?: input.reaction.defaultCoeff
-        val baseSkillDmg = input.baseStat * (input.multiplierPct / 100.0) *
-            (1.0 + input.baseMultiplierBonusPct / 100.0) *
-            (1.0 + input.skillMultiplierBonusPct / 100.0)
+        val resMult = resistanceMultiplier(enemyResPct, resShredPct)
+        val elevationMult = (1.0 + elevationPct / 100.0).coerceAtLeast(0.0)
+        val coeff = (input.reactionCoeffOverride?.takeIf { it.isFinite() && it >= 0.0 } ?: input.reaction.defaultCoeff)
+        val baseSkillDmg = baseStat * (multiplierPct / 100.0) *
+            (1.0 + baseMultiplierBonusPct / 100.0).coerceAtLeast(0.0) *
+            (1.0 + skillMultiplierBonusPct / 100.0).coerceAtLeast(0.0)
 
         return when (input.reaction.category) {
             GenshinReactionKind.Category.DIRECT -> {
-                val baseTotal = baseSkillDmg + input.flatBonus
-                val dmgMult = 1.0 + input.dmgBonusPct / 100.0
+                val baseTotal = (baseSkillDmg + flatBonus).coerceAtLeast(0.0)
+                val dmgMult = (1.0 + dmgBonusPct / 100.0).coerceAtLeast(0.0)
                 val nonCrit = baseTotal * dmgMult * defMult * resMult * elevationMult
                 val crit = nonCrit * critHitMult
                 val expected = nonCrit * critExpectedMult
@@ -284,10 +301,10 @@ object GenshinDamageEngine {
             }
 
             GenshinReactionKind.Category.AMPLIFYING -> {
-                val baseTotal = baseSkillDmg + input.flatBonus
-                val dmgMult = 1.0 + input.dmgBonusPct / 100.0
-                val emBonus = amplifyingEmBonus(input.em)
-                val reactionMult = coeff * (1.0 + emBonus + input.reactionBonusPct / 100.0)
+                val baseTotal = (baseSkillDmg + flatBonus).coerceAtLeast(0.0)
+                val dmgMult = (1.0 + dmgBonusPct / 100.0).coerceAtLeast(0.0)
+                val emBonus = amplifyingEmBonus(em)
+                val reactionMult = coeff * (1.0 + emBonus + reactionBonusPct / 100.0).coerceAtLeast(0.0)
                 val nonCrit = baseTotal * dmgMult * reactionMult * defMult * resMult * elevationMult
                 val crit = nonCrit * critHitMult
                 val expected = nonCrit * critExpectedMult
@@ -313,10 +330,10 @@ object GenshinDamageEngine {
             }
 
             GenshinReactionKind.Category.ADDITIVE -> {
-                val emBonus = additiveEmBonus(input.em)
-                val quickenBonus = coeff * lvMult * (1.0 + emBonus + input.reactionBonusPct / 100.0)
-                val baseTotal = baseSkillDmg + input.flatBonus + quickenBonus
-                val dmgMult = 1.0 + input.dmgBonusPct / 100.0
+                val emBonus = additiveEmBonus(em)
+                val quickenBonus = coeff * lvMult * (1.0 + emBonus + reactionBonusPct / 100.0).coerceAtLeast(0.0)
+                val baseTotal = (baseSkillDmg + flatBonus + quickenBonus).coerceAtLeast(0.0)
+                val dmgMult = (1.0 + dmgBonusPct / 100.0).coerceAtLeast(0.0)
                 val nonCrit = baseTotal * dmgMult * defMult * resMult * elevationMult
                 val crit = nonCrit * critHitMult
                 val expected = nonCrit * critExpectedMult
@@ -342,9 +359,9 @@ object GenshinDamageEngine {
             }
 
             GenshinReactionKind.Category.TRANSFORMATIVE -> {
-                val emBonus = transformativeEmBonus(input.em)
-                val reactionStrength = 1.0 + emBonus + input.reactionBonusPct / 100.0
-                val baseTotal = lvMult * coeff * reactionStrength + input.reactionBaseFlatBonus + input.flatBonus
+                val emBonus = transformativeEmBonus(em)
+                val reactionStrength = (1.0 + emBonus + reactionBonusPct / 100.0).coerceAtLeast(0.0)
+                val baseTotal = (lvMult * coeff * reactionStrength + reactionBaseFlatBonus + flatBonus).coerceAtLeast(0.0)
                 val nonCrit = baseTotal * resMult * elevationMult
                 val crit = nonCrit * critHitMult
                 val expected = nonCrit * critExpectedMult
@@ -372,17 +389,17 @@ object GenshinDamageEngine {
             GenshinReactionKind.Category.STAR_LUNAR -> {
                 // Official Star-shining / Lunar formula:
                 // [ (LevelMult OR SkillBase) * (1 + BaseMultBonus) * (1 + SkillMultBonus) * ReactionCoeff * (1 + 6EM/(EM+2000) + ReactionBonus) + ReactionFlatBonus + FlatBonus ] * Res * Crit * Elevation
-                val emBonus = starLunarEmBonus(input.em)
-                val reactionStrength = 1.0 + emBonus + input.reactionBonusPct / 100.0
+                val emBonus = starLunarEmBonus(em)
+                val reactionStrength = (1.0 + emBonus + reactionBonusPct / 100.0).coerceAtLeast(0.0)
                 val coreBase = if (input.useSkillBaseForStarReaction) {
-                    input.baseStat * (input.multiplierPct / 100.0)
+                    baseStat * (multiplierPct / 100.0)
                 } else {
                     lvMult
                 }
                 val boostedCore = coreBase *
-                    (1.0 + input.baseMultiplierBonusPct / 100.0) *
-                    (1.0 + input.skillMultiplierBonusPct / 100.0)
-                val bracket = boostedCore * coeff * reactionStrength + input.reactionBaseFlatBonus + input.flatBonus
+                    (1.0 + baseMultiplierBonusPct / 100.0).coerceAtLeast(0.0) *
+                    (1.0 + skillMultiplierBonusPct / 100.0).coerceAtLeast(0.0)
+                val bracket = (boostedCore * coeff * reactionStrength + reactionBaseFlatBonus + flatBonus).coerceAtLeast(0.0)
                 val nonCrit = bracket * resMult * elevationMult
                 val crit = nonCrit * critHitMult
                 val expected = nonCrit * critExpectedMult

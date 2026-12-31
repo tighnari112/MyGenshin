@@ -32,13 +32,22 @@ class TravelerDiaryViewModel(
             accountRepository.observeActiveAccount()
                 .distinctUntilChangedBy { it?.let { acc -> "${acc.id}:${acc.activeGameUid}" } }
                 .collect { account ->
+                    summaryJob?.cancel()
+                    detailJob?.cancel()
                     _uiState.update {
                         it.copy(
                             activeAccount = account,
-                            summary = if (account == null) null else it.summary,
-                            detailRecords = if (account == null) emptyList() else it.detailRecords,
+                            selectedMonth = 0,
+                            summary = null,
+                            isLoadingSummary = false,
+                            detailRecords = emptyList(),
+                            detailPage = 0,
+                            hasMoreDetail = false,
+                            isLoadingDetail = false,
+                            detailError = null,
                             errorMessage = null,
                             needsRelogin = false,
+                            showReportSheet = false,
                         )
                     }
                     if (account != null) {
@@ -60,7 +69,11 @@ class TravelerDiaryViewModel(
             }
 
             is TravelerDiaryAction.SelectMonth -> {
-                if (action.month != _uiState.value.selectedMonth) {
+                val state = _uiState.value
+                if (action.month != state.selectedMonth ||
+                    state.errorMessage != null ||
+                    state.summary?.dataMonth != action.month
+                ) {
                     loadMonth(month = action.month, force = false)
                 }
             }

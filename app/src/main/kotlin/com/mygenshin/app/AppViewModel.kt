@@ -12,11 +12,15 @@ import com.mygenshin.core.designsystem.theme.GsThemeConfig
 import com.mygenshin.core.designsystem.theme.GsThemeMode
 import com.mygenshin.core.designsystem.theme.gsClampFontWeight
 import com.mygenshin.core.model.ElementType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class AppViewModel(
     private val appContext: Context,
@@ -45,14 +49,25 @@ class AppViewModel(
 
     init {
         viewModelScope.launch {
-            GsFontManager.cleanupRemovedPresets(appContext)
-            themeConfig.collect { cfg ->
-                if (cfg.fontPreset != GsFontPreset.SystemDefault &&
-                    !GsFontManager.isPresetDownloaded(appContext, cfg.fontPreset)
-                ) {
-                    GsFontManager.ensurePresetDownloaded(appContext, cfg.fontPreset)
-                }
+            withContext(Dispatchers.IO) {
+                GsFontManager.cleanupRemovedPresets(appContext)
             }
+            preferencesStore.themePrefs
+                .map { prefs ->
+                    runCatching { GsFontPreset.valueOf(prefs.fontPresetName) }
+                        .getOrDefault(GsFontPreset.SystemDefault)
+                }
+                .distinctUntilChanged()
+                .collectLatest { preset ->
+                    if (preset != GsFontPreset.SystemDefault) {
+                        val ready = withContext(Dispatchers.IO) {
+                            GsFontManager.isPresetDownloaded(appContext, preset)
+                        }
+                        if (!ready) {
+                            GsFontManager.ensurePresetDownloaded(appContext, preset)
+                        }
+                    }
+                }
         }
     }
 
@@ -69,9 +84,6 @@ class AppViewModel(
                     fontWeight = normalizedWeight,
                 ),
             )
-            if (config.fontPreset != GsFontPreset.SystemDefault) {
-                GsFontManager.ensurePresetDownloaded(appContext, config.fontPreset)
-            }
         }
     }
 

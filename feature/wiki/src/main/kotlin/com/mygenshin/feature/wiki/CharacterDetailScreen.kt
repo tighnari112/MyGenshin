@@ -265,15 +265,13 @@ fun CharacterDetailScreen(
         }
         CharacterPlanSheet(state = state, onAction = onAction)
         val ownedCharacter = state.ownedCharacter
-        if (detail != null && ownedCharacter != null) {
-            CharacterShareSheet(
-                show = showShareSheet,
-                owned = ownedCharacter,
-                detail = detail,
-                curveTable = state.curveTable,
-                onDismiss = { showShareSheet = false },
-            )
-        }
+        CharacterShareSheet(
+            show = showShareSheet && detail != null && ownedCharacter != null,
+            owned = ownedCharacter,
+            detail = detail,
+            curveTable = state.curveTable,
+            onDismiss = { showShareSheet = false },
+        )
         GsBottomSheet(
             scrollableContent = false,
             show = activeLinkDefinition != null,
@@ -1700,8 +1698,8 @@ private fun buildOwnedShareCardData(
 @Composable
 private fun CharacterShareSheet(
     show: Boolean,
-    owned: OwnedCharacter,
-    detail: WikiCharacterDetail,
+    owned: OwnedCharacter?,
+    detail: WikiCharacterDetail?,
     curveTable: StatCurveTable?,
     onDismiss: () -> Unit,
 ) {
@@ -1717,20 +1715,37 @@ private fun CharacterShareSheet(
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
     val cardData = remember(owned, detail, curveTable) {
-        buildOwnedShareCardData(owned = owned, detail = detail, curveTable = curveTable)
+        if (owned != null && detail != null) {
+            buildOwnedShareCardData(owned = owned, detail = detail, curveTable = curveTable)
+        } else {
+            null
+        }
     }
 
     LaunchedEffect(show, cardData, template, hideUid, cardDark) {
-        if (!show) return@LaunchedEffect
+        if (!show || cardData == null) {
+            bitmap = null
+            rendering = false
+            return@LaunchedEffect
+        }
         rendering = true
-        bitmap = CharacterCardExporter.renderCardBitmapAsync(
-            context = context,
-            data = cardData,
-            template = template,
-            hideUid = hideUid,
-            darkTheme = cardDark,
-        )
-        rendering = false
+        feedback = null
+        bitmap = try {
+            CharacterCardExporter.renderCardBitmapAsync(
+                context = context,
+                data = cardData,
+                template = template,
+                hideUid = hideUid,
+                darkTheme = cardDark,
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            feedback = "渲染失败：${e.message ?: "未知错误"}"
+            null
+        } finally {
+            rendering = false
+        }
     }
 
     GsBottomSheet(
@@ -1739,6 +1754,7 @@ private fun CharacterShareSheet(
         title = "导出角色面板卡",
         onDismissRequest = onDismiss,
     ) {
+        val activeOwned = owned ?: return@GsBottomSheet
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1841,7 +1857,7 @@ private fun CharacterShareSheet(
                                     val result = CharacterCardExporter.saveToGallery(
                                         context = context,
                                         bitmap = target,
-                                        fileNamePrefix = "character_${owned.id}",
+                                        fileNamePrefix = "character_${activeOwned.id}",
                                     )
                                     feedback = result.fold(
                                         onSuccess = { "已保存到相册：$it" },
@@ -1859,18 +1875,20 @@ private fun CharacterShareSheet(
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     GsTextButton(
                         text = "系统分享",
-                        enabled = !rendering && previewBitmap != null,
+                        enabled = !saving && !rendering && previewBitmap != null,
                         onClick = {
                             val target = previewBitmap ?: return@GsTextButton
+                            if (saving) return@GsTextButton
+                            saving = true
                             feedback = null
                             scope.launch {
-                                val result = CharacterCardExporter.createShareIntent(
-                                    context = context,
-                                    bitmap = target,
-                                    fileNamePrefix = "character_${owned.id}",
-                                )
-                                result.fold(
-                                    onSuccess = { intent ->
+                                try {
+                                    val result = CharacterCardExporter.createShareIntent(
+                                        context = context,
+                                        bitmap = target,
+                                        fileNamePrefix = "character_${activeOwned.id}",
+                                    )
+                                    result.onSuccess { intent ->
                                         runCatching {
                                             context.startActivity(
                                                 Intent.createChooser(intent, "分享角色练度卡"),
@@ -1878,11 +1896,12 @@ private fun CharacterShareSheet(
                                         }.onFailure { error ->
                                             feedback = "分享失败：${error.message ?: "无法调起系统分享"}"
                                         }
-                                    },
-                                    onFailure = { error ->
+                                    }.onFailure { error ->
                                         feedback = "分享失败：${error.message ?: "未知错误"}"
-                                    },
-                                )
+                                    }
+                                } finally {
+                                    saving = false
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),

@@ -85,6 +85,7 @@ data class DailyNote(
     val transformerObtained: Boolean = false,
     val transformerReached: Boolean = false,
     val transformerRecoveryText: String = "",
+    val transformerRecoverySeconds: Long = 0L,
     val fetchedAtMillis: Long = 0L,
 )
 

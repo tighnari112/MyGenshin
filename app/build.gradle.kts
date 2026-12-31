@@ -1,8 +1,30 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
+
+val releaseKeystoreProps = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.isFile) {
+        file.inputStream().use(::load)
+    }
+}
+val releaseStoreFilePath = System.getenv("MYGENSHIN_KEYSTORE_PATH")
+    ?: releaseKeystoreProps.getProperty("storeFile")
+val releaseStorePassword = System.getenv("MYGENSHIN_KEYSTORE_PASSWORD")
+    ?: releaseKeystoreProps.getProperty("storePassword")
+val releaseKeyAlias = System.getenv("MYGENSHIN_KEY_ALIAS")
+    ?: releaseKeystoreProps.getProperty("keyAlias")
+val releaseKeyPassword = System.getenv("MYGENSHIN_KEY_PASSWORD")
+    ?: releaseKeystoreProps.getProperty("keyPassword")
+val hasReleaseSigning = !releaseStoreFilePath.isNullOrBlank() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank() &&
+    file(releaseStoreFilePath).isFile
 
 android {
     namespace = "com.mygenshin.app"
@@ -20,13 +42,27 @@ android {
         versionName = "1.0.0"
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFilePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // Use the local debug keystore by default so local Release builds can upgrade
-            // in-place on test devices without wiping Keystore credentials or Room data.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                // Local dev fallback when no release keystore is configured
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

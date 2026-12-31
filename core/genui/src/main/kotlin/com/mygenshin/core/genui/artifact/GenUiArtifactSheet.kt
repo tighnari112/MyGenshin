@@ -59,7 +59,8 @@ internal fun isAllowedArtifactMainFrame(
     if (!isForMainFrame) return false
     if (scheme.equals("data", ignoreCase = true)) return true
     if (fullUrl.equals("about:blank", ignoreCase = true)) return true
-    return GenUiArtifactValidator.ARTIFACT_VIRTUAL_HOST.equals(host, ignoreCase = true) &&
+    return scheme.equals("https", ignoreCase = true) &&
+        GenUiArtifactValidator.ARTIFACT_VIRTUAL_HOST.equals(host, ignoreCase = true) &&
         path.orEmpty().trimStart('/').isEmpty()
 }
 
@@ -168,6 +169,7 @@ fun GenUiArtifactSheet(
     var warningsExpanded by remember(artifact?.artifactId) { mutableStateOf(false) }
 
     GsBottomSheet(
+        scrollableContent = false,
         show = artifact != null,
         title = artifact?.title.orEmpty().ifBlank { "交互视图" },
         onDismissRequest = onDismiss,
@@ -372,6 +374,11 @@ private fun IsolatedArtifactWebView(
                     builtInZoomControls = false
                     displayZoomControls = false
                     setSupportZoom(false)
+                }
+                // Prevent outer BottomSheet drag-to-dismiss from fighting interactive artifact drags
+                setOnTouchListener { v, _ ->
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    false
                 }
                 // Zero @JavascriptInterface bridges: data flows one-way via window.__GS_DATA__.
                 webViewClient = OfflineArtifactWebViewClient()

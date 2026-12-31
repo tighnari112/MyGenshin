@@ -1,5 +1,6 @@
 package com.mygenshin.app.data.ptc
 
+import com.mygenshin.core.model.suspendRunCatching
 import com.mygenshin.core.network.BwikiApiClient
 import com.mygenshin.core.network.MiyousheCommunityClient
 import com.mygenshin.core.ptc.PtcHostToolOutcome
@@ -20,7 +21,7 @@ internal class PtcCommunityTools(
         if (query.isBlank()) {
             return PtcHostToolOutcome("""{"query":"","count":0,"items":[]}""", "空百科查询")
         }
-        return runCatching {
+        return suspendRunCatching {
             val hits = bwikiClient.searchPages(query, limit)
             val payload = buildJsonObject {
                 put("source", "BWIKI (wiki.biligame.com/ys)")
@@ -49,6 +50,7 @@ internal class PtcCommunityTools(
                     put("items", buildJsonArray {})
                 }.toString(),
                 "百科搜索失败",
+                isError = true,
             )
         }
     }
@@ -58,11 +60,11 @@ internal class PtcCommunityTools(
         val keyword = args.str("keyword")
         val section = args.str("section")
         val offset = (args.int("offset") ?: 0).coerceAtLeast(0)
-        val maxChars = args.int("max_chars", "maxChars") ?: 14_000
+        val maxChars = (args.int("max_chars", "maxChars") ?: 14_000).coerceIn(500, 32_000)
         if (title.isBlank()) {
             return ptcError("请提供 BWIKI 词条标题 title", "缺少词条标题")
         }
-        return runCatching {
+        return suspendRunCatching {
             val excerpt = bwikiClient.fetchPageContent(
                 title = title,
                 keyword = keyword,
@@ -105,6 +107,7 @@ internal class PtcCommunityTools(
                     put("error", err.message ?: "读取 BWIKI 词条失败")
                 }.toString(),
                 "读取百科失败",
+                isError = true,
             )
         }
     }
@@ -115,7 +118,7 @@ internal class PtcCommunityTools(
         if (query.isBlank()) {
             return PtcHostToolOutcome("""{"query":"","count":0,"items":[]}""", "空观测枢查询")
         }
-        return runCatching {
+        return suspendRunCatching {
             val hits = communityClient.searchObcWiki(query, limit)
             val payload = buildJsonObject {
                 put("source", "米游社观测枢 Wiki")
@@ -148,6 +151,7 @@ internal class PtcCommunityTools(
                     put("items", buildJsonArray {})
                 }.toString(),
                 "观测枢搜索失败",
+                isError = true,
             )
         }
     }
@@ -156,11 +160,11 @@ internal class PtcCommunityTools(
         val id = args.str("id", "entry_id", "entryId")
         val keyword = args.str("keyword")
         val offset = (args.int("offset") ?: 0).coerceAtLeast(0)
-        val maxChars = args.int("max_chars", "maxChars") ?: 10_000
+        val maxChars = (args.int("max_chars", "maxChars") ?: 10_000).coerceIn(500, 32_000)
         if (id.isBlank()) {
             return ptcError("请提供观测枢词条 id", "缺少词条 ID")
         }
-        return runCatching {
+        return suspendRunCatching {
             val excerpt = communityClient.fetchObcEntry(
                 entryId = id,
                 keyword = keyword,
@@ -187,6 +191,7 @@ internal class PtcCommunityTools(
                     put("error", err.message ?: "读取观测枢词条失败")
                 }.toString(),
                 "读取观测枢失败",
+                isError = true,
             )
         }
     }
@@ -197,7 +202,7 @@ internal class PtcCommunityTools(
         if (query.isBlank()) {
             return PtcHostToolOutcome("""{"query":"","count":0,"items":[]}""", "空社区查询")
         }
-        return runCatching {
+        return suspendRunCatching {
             val hits = communityClient.searchCommunityPosts(query, limit)
             val payload = buildJsonObject {
                 put("source", "米游社原神社区")
@@ -232,6 +237,7 @@ internal class PtcCommunityTools(
                     put("items", buildJsonArray {})
                 }.toString(),
                 "社区搜索失败",
+                isError = true,
             )
         }
     }
@@ -240,11 +246,11 @@ internal class PtcCommunityTools(
         val postId = args.str("post_id", "postId", "id")
         val keyword = args.str("keyword")
         val offset = (args.int("offset") ?: 0).coerceAtLeast(0)
-        val maxChars = args.int("max_chars", "maxChars") ?: 10_000
+        val maxChars = (args.int("max_chars", "maxChars") ?: 10_000).coerceIn(500, 32_000)
         if (postId.isBlank()) {
             return ptcError("请提供米游社帖子 post_id", "缺少帖子 ID")
         }
-        return runCatching {
+        return suspendRunCatching {
             val excerpt = communityClient.fetchCommunityPost(
                 postId = postId,
                 keyword = keyword,
@@ -273,6 +279,7 @@ internal class PtcCommunityTools(
                     put("error", err.message ?: "读取米游社帖子失败")
                 }.toString(),
                 "读取帖子失败",
+                isError = true,
             )
         }
     }
@@ -284,9 +291,9 @@ internal class PtcCommunityTools(
             return PtcHostToolOutcome("""{"query":"","count":0,"bwiki":[],"obc":[],"miyoushe_posts":[]}""", "空联合检索")
         }
         return coroutineScope {
-            val bwikiDef = async { runCatching { bwikiClient.searchPages(query, limit) }.getOrDefault(emptyList()) }
-            val obcDef = async { runCatching { communityClient.searchObcWiki(query, limit) }.getOrDefault(emptyList()) }
-            val postsDef = async { runCatching { communityClient.searchCommunityPosts(query, limit) }.getOrDefault(emptyList()) }
+            val bwikiDef = async { suspendRunCatching { bwikiClient.searchPages(query, limit) }.getOrDefault(emptyList()) }
+            val obcDef = async { suspendRunCatching { communityClient.searchObcWiki(query, limit) }.getOrDefault(emptyList()) }
+            val postsDef = async { suspendRunCatching { communityClient.searchCommunityPosts(query, limit) }.getOrDefault(emptyList()) }
             val bwikiHits = bwikiDef.await()
             val obcHits = obcDef.await()
             val postHits = postsDef.await()

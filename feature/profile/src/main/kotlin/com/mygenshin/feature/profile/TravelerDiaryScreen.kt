@@ -389,7 +389,10 @@ private fun TravelerDiaryReportSheet(
     var feedback by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(show, summary, darkStyle, hideUid) {
-        if (!show || summary == null) return@LaunchedEffect
+        if (!show || summary == null) {
+            preview = null
+            return@LaunchedEffect
+        }
         feedback = null
         try {
             preview = TravelerDiaryCardExporter.render(

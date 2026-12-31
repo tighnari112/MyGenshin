@@ -167,10 +167,10 @@ fun MainShell(
     val lastWikiSyncMillis by container.wikiRepository.observeLastSyncTimeMillis()
         .collectAsStateWithLifecycle(initialValue = 0L)
     val syncStatus by container.wikiRepository.syncStatus.collectAsStateWithLifecycle()
-    val activeAccount by container.accountRepository.observeActiveAccount()
-        .collectAsStateWithLifecycle(initialValue = null)
-    val activeAiConfig by container.aiConfigRepository.observeActiveConfig()
-        .collectAsStateWithLifecycle(initialValue = null)
+    val activeAccountFlow = remember(container) { container.accountRepository.observeActiveAccount() }
+    val activeAccount by activeAccountFlow.collectAsStateWithLifecycle(initialValue = null)
+    val activeAiConfigFlow = remember(container) { container.aiConfigRepository.observeActiveConfig() }
+    val activeAiConfig by activeAiConfigFlow.collectAsStateWithLifecycle(initialValue = null)
     val autoSignInPrefs by container.preferencesStore.autoSignInPrefs
         .collectAsStateWithLifecycle(initialValue = AutoSignInPrefs())
     val reminderPrefs by container.preferencesStore.reminderPrefs
@@ -311,7 +311,7 @@ fun MainShell(
                         isWikiSyncing = syncStatus is WikiSyncStatus.Syncing,
                         onOpenBuildPlans = onOpenBuildPlans,
                         onSyncWiki = {
-                            coroutineScope.launch {
+                            container.applicationScope.launch {
                                 container.wikiRepository.forceSyncMetadata()
                                     .onSuccess { container.preloadAllWikiAssets() }
                             }

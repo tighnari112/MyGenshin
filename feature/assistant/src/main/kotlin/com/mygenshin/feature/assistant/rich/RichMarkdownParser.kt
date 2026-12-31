@@ -105,12 +105,23 @@ object RichMarkdownParser {
     private val HTML_HEADING = Regex("""^\s*<h([1-6])\b[^>]*>([\s\S]*?)</h\1>\s*$""", RegexOption.IGNORE_CASE)
     private val HTML_PARAGRAPH = Regex("""^\s*<p\b[^>]*>([\s\S]*?)</p>\s*$""", RegexOption.IGNORE_CASE)
     private val TABLE_SEPARATOR = Regex("""^\s*\|?\s*:?-{2,}:?(?:\s*\|\s*:?-{2,}:?)*\s*\|?\s*$""")
+    private val INLINE_BR = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
+    private val INLINE_ANCHOR = Regex(
+        """<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)</a>""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val INLINE_STYLE_TAG = Regex(
+        """<(b|strong|i|em|u|s|del|code|mark|sup|sub)\b[^>]*>([\s\S]*?)</\1>""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val INLINE_SPAN = Regex("""</?span\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private const val MAX_RECURSION_DEPTH = 16
 
     fun parse(rawInput: String, isStreaming: Boolean = false): List<RichBlock> {
         if (rawInput.isBlank()) return emptyList()
         val sanitized = DANGEROUS_HTML.replace(rawInput.replace("\r\n", "\n"), "")
         val lines = normalizeGluedHeadings(sanitized.split('\n'))
-        return parseLines(lines, isStreaming)
+        return parseLines(lines, isStreaming, depth = 0)
     }
 
     /**
@@ -240,7 +251,11 @@ object RichMarkdownParser {
         '。', '！', '？', '；', '：', '）', '】', '」', '』', '.', '!', '?',
     )
 
-    private fun parseLines(lines: List<String>, isStreaming: Boolean): List<RichBlock> {
+    private fun parseLines(lines: List<String>, isStreaming: Boolean, depth: Int = 0): List<RichBlock> {
+        if (depth >= MAX_RECURSION_DEPTH) {
+            val plain = lines.joinToString("\n").trim()
+            return if (plain.isEmpty()) emptyList() else listOf(RichBlock.Paragraph(listOf(RichInline.Text(plain))))
+        }
         val blocks = mutableListOf<RichBlock>()
         var i = 0
         val n = lines.size
@@ -361,7 +376,7 @@ object RichMarkdownParser {
                     .replace(Regex("""<summary\b[^>]*>[\s\S]*?</summary>""", RegexOption.IGNORE_CASE), "")
                     .replace(Regex("""</details>\s*$""", RegexOption.IGNORE_CASE), "")
                     .trim()
-                val innerBlocks = parseLines(innerRaw.split('\n'), isStreaming && !closed)
+                val innerBlocks = parseLines(innerRaw.split('\n'), isStreaming && !closed, depth + 1)
                 blocks += RichBlock.DetailsBlock(summary = summary, innerBlocks = innerBlocks)
                 continue
             }
@@ -433,7 +448,7 @@ object RichMarkdownParser {
                     quoteLines += lines[i].trim().removePrefix(">").removePrefix(" ")
                     i++
                 }
-                blocks += RichBlock.BlockQuote(parseLines(quoteLines, isStreaming))
+                blocks += RichBlock.BlockQuote(parseLines(quoteLines, isStreaming, depth + 1))
                 continue
             }
 
@@ -663,8 +678,9 @@ object RichMarkdownParser {
         )
     }
 
-    fun parseInlines(text: String): List<RichInline> {
+    fun parseInlines(text: String, depth: Int = 0): List<RichInline> {
         if (text.isEmpty()) return emptyList()
+        if (depth >= MAX_RECURSION_DEPTH) return listOf(RichInline.Text(decodeHtmlEntities(text)))
         val result = mutableListOf<RichInline>()
         val buf = StringBuilder()
         var i = 0
@@ -738,56 +754,50 @@ object RichMarkdownParser {
                 }
             }
 
-            // Safe HTML inline tags
+            // Safe HTML inline tags (hoisted regexes with matchAt — zero per-char compilation/substring churn)
             if (text[i] == '<') {
-                // <br> / <br/>
-                val brMatch = Regex("""^<br\s*/?>""", RegexOption.IGNORE_CASE).find(text.substring(i))
+                val brMatch = INLINE_BR.matchAt(text, i)
                 if (brMatch != null) {
                     flushBuf()
                     result += RichInline.LineBreak
-                    i += brMatch.value.length
+                    i = brMatch.range.last + 1
                     continue
                 }
-                // <a href="...">label</a>
-                val aMatch = Regex(
-                    """^<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)</a>""",
-                    RegexOption.IGNORE_CASE,
-                ).find(text.substring(i))
+                val aMatch = INLINE_ANCHOR.matchAt(text, i)
                 if (aMatch != null) {
                     flushBuf()
                     val url = aMatch.groupValues[1].trim()
-                    val label = stripHtmlTags(aMatch.groupValues[2]).ifBlank { url }
-                    result += RichInline.Link(label = decodeHtmlEntities(label), url = url)
-                    i += aMatch.value.length
+                    val label = decodeHtmlEntities(stripHtmlTags(aMatch.groupValues[2]).ifBlank { url })
+                    if (isSafeExternalUrl(url)) {
+                        result += RichInline.Link(label = label, url = url)
+                    } else {
+                        result += RichInline.Text(label)
+                    }
+                    i = aMatch.range.last + 1
                     continue
                 }
-                // <b>/<strong>, <i>/<em>, <u>, <s>/<del>, <code>, <mark>, <sup>, <sub>
-                val tagMatch = Regex(
-                    """^<(b|strong|i|em|u|s|del|code|mark|sup|sub)\b[^>]*>([\s\S]*?)</\1>""",
-                    RegexOption.IGNORE_CASE,
-                ).find(text.substring(i))
+                val tagMatch = INLINE_STYLE_TAG.matchAt(text, i)
                 if (tagMatch != null) {
                     flushBuf()
                     val tag = tagMatch.groupValues[1].lowercase()
                     val inner = tagMatch.groupValues[2]
                     result += when (tag) {
-                        "b", "strong" -> RichInline.Bold(parseInlines(inner))
-                        "i", "em" -> RichInline.Italic(parseInlines(inner))
-                        "u" -> RichInline.Underline(parseInlines(inner))
-                        "s", "del" -> RichInline.Strikethrough(parseInlines(inner))
+                        "b", "strong" -> RichInline.Bold(parseInlines(inner, depth + 1))
+                        "i", "em" -> RichInline.Italic(parseInlines(inner, depth + 1))
+                        "u" -> RichInline.Underline(parseInlines(inner, depth + 1))
+                        "s", "del" -> RichInline.Strikethrough(parseInlines(inner, depth + 1))
                         "code" -> RichInline.InlineCode(decodeHtmlEntities(inner))
-                        "mark" -> RichInline.Mark(parseInlines(inner))
+                        "mark" -> RichInline.Mark(parseInlines(inner, depth + 1))
                         "sup" -> RichInline.Superscript(decodeHtmlEntities(stripHtmlTags(inner)))
                         "sub" -> RichInline.Subscript(decodeHtmlEntities(stripHtmlTags(inner)))
                         else -> RichInline.Text(decodeHtmlEntities(stripHtmlTags(inner)))
                     }
-                    i += tagMatch.value.length
+                    i = tagMatch.range.last + 1
                     continue
                 }
-                // Ignore harmless <span> wrapper tags while keeping inner text
-                val spanMatch = Regex("""^</?span\b[^>]*>""", RegexOption.IGNORE_CASE).find(text.substring(i))
+                val spanMatch = INLINE_SPAN.matchAt(text, i)
                 if (spanMatch != null) {
-                    i += spanMatch.value.length
+                    i = spanMatch.range.last + 1
                     continue
                 }
             }
@@ -800,7 +810,7 @@ object RichMarkdownParser {
                     if (closeParen > closeBracket + 2) {
                         val label = text.substring(i + 1, closeBracket)
                         val url = text.substring(closeBracket + 2, closeParen).trim()
-                        if (url.startsWith("http://") || url.startsWith("https://")) {
+                        if (isSafeExternalUrl(url)) {
                             flushBuf()
                             result += RichInline.Link(label = label, url = url)
                             i = closeParen + 1
@@ -816,7 +826,7 @@ object RichMarkdownParser {
                 val close = text.indexOf(delim, i + 2)
                 if (close > i + 2) {
                     flushBuf()
-                    result += RichInline.Bold(parseInlines(text.substring(i + 2, close)))
+                    result += RichInline.Bold(parseInlines(text.substring(i + 2, close), depth + 1))
                     i = close + 2
                     continue
                 }
@@ -827,7 +837,7 @@ object RichMarkdownParser {
                 val close = text.indexOf("~~", i + 2)
                 if (close > i + 2) {
                     flushBuf()
-                    result += RichInline.Strikethrough(parseInlines(text.substring(i + 2, close)))
+                    result += RichInline.Strikethrough(parseInlines(text.substring(i + 2, close), depth + 1))
                     i = close + 2
                     continue
                 }
@@ -838,7 +848,7 @@ object RichMarkdownParser {
                 val close = text.indexOf('*', i + 1)
                 if (close > i + 1 && !text[close - 1].isWhitespace()) {
                     flushBuf()
-                    result += RichInline.Italic(parseInlines(text.substring(i + 1, close)))
+                    result += RichInline.Italic(parseInlines(text.substring(i + 1, close), depth + 1))
                     i = close + 1
                     continue
                 }
@@ -873,6 +883,9 @@ object RichMarkdownParser {
         if (expr.all { it.isDigit() || it == '.' || it == ',' }) return false
         return true
     }
+
+    private fun isSafeExternalUrl(url: String): Boolean =
+        url.startsWith("https://", ignoreCase = true)
 
     private fun stripHtmlTags(raw: String): String =
         raw.replace(Regex("<[^>]+>"), "")

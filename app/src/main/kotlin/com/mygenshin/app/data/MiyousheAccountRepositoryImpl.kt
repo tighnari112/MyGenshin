@@ -2,6 +2,7 @@ package com.mygenshin.app.data
 
 import android.webkit.CookieManager
 import com.mygenshin.core.database.dao.AccountDao
+import com.mygenshin.core.database.dao.PlayerCacheDao
 import com.mygenshin.core.database.mapper.toDomain
 import com.mygenshin.core.database.mapper.toEntity
 import com.mygenshin.core.database.security.SecureCredentialStore
@@ -12,18 +13,26 @@ import com.mygenshin.core.model.MiyousheCredentials
 import com.mygenshin.core.model.PassportRequest
 import com.mygenshin.core.model.QrLoginPollResult
 import com.mygenshin.core.model.QrLoginSession
+import com.mygenshin.core.model.suspendRunCatching
 import com.mygenshin.core.network.GachaAuthKeyClient
 import com.mygenshin.core.network.MiyousheApiClient
 import com.mygenshin.core.network.MiyousheCookieParser
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class MiyousheAccountRepositoryImpl(
     private val accountDao: AccountDao,
     private val credentialStore: SecureCredentialStore,
     private val apiClient: MiyousheApiClient,
     private val authKeyClient: GachaAuthKeyClient,
+    private val playerCacheDao: PlayerCacheDao? = null,
+    private val onAccountRemoved: (Set<String>) -> Unit = {},
 ) : AccountRepository {
+
+    private val accountMutationLock = Mutex()
 
     override fun observeAccounts(): Flow<List<MiyousheAccount>> =
         accountDao.observeAccounts().map { list -> list.map { it.toDomain() } }
@@ -31,12 +40,12 @@ class MiyousheAccountRepositoryImpl(
     override fun observeActiveAccount(): Flow<MiyousheAccount?> =
         accountDao.observeActiveAccount().map { it?.toDomain() }
 
-    override suspend fun submitPassport(request: PassportRequest): Result<MiyousheAccount?> = runCatching {
-        val login = apiClient.submitPassport(request) ?: return@runCatching null
+    override suspend fun submitPassport(request: PassportRequest): Result<MiyousheAccount?> = suspendRunCatching {
+        val login = apiClient.submitPassport(request) ?: return@suspendRunCatching null
         bindAndPersistAccount(apiClient.exchangeSTokenForCredentials(login.accountId, login.stoken, login.mid))
     }
 
-    override suspend fun generateGachaUrl(accountId: String, gameUid: String): Result<String> = runCatching {
+    override suspend fun generateGachaUrl(accountId: String, gameUid: String): Result<String> = suspendRunCatching {
         val account = accountDao.getAccount(accountId)?.toDomain()
         val role = account?.roles?.firstOrNull { it.gameUid == gameUid }
             ?: throw MiyousheApiException(MiyousheApiException.Kind.NO_GENSHIN_ROLE, message = "请重新选择原神角色")
@@ -171,14 +180,16 @@ class MiyousheAccountRepositoryImpl(
         return account
     }
 
-    override suspend fun selectAccount(accountId: String) {
-        accountDao.selectOnly(accountId)
+    override suspend fun selectAccount(accountId: String) = accountMutationLock.withLock {
+        if (accountDao.getAccount(accountId) != null) {
+            accountDao.selectOnly(accountId)
+        }
     }
 
-    override suspend fun selectGameRole(accountId: String, gameUid: String) {
-        val entity = accountDao.getAccount(accountId) ?: return
+    override suspend fun selectGameRole(accountId: String, gameUid: String) = accountMutationLock.withLock {
+        val entity = accountDao.getAccount(accountId) ?: return@withLock
         val account = entity.toDomain()
-        val targetRole = account.roles.firstOrNull { it.gameUid == gameUid } ?: return
+        val targetRole = account.roles.firstOrNull { it.gameUid == gameUid } ?: return@withLock
         val updated = account.copy(
             activeGameUid = targetRole.gameUid,
             activeServer = targetRole.server,
@@ -190,22 +201,27 @@ class MiyousheAccountRepositoryImpl(
         accountDao.upsertAndSelect(updated.toEntity())
     }
 
-    override suspend fun removeAccount(accountId: String) {
-        accountDao.deleteById(accountId)
+    override suspend fun removeAccount(accountId: String) = accountMutationLock.withLock {
+        val target = accountDao.getAccount(accountId)?.toDomain()
+        accountDao.deleteAndReselect(accountId)
         credentialStore.deleteCredentials(accountId)
-        val hasRemaining = if (accountDao.getActiveAccount() == null) {
-            val fallback = accountDao.getAnyAccount()
-            if (fallback != null) {
-                accountDao.selectOnly(fallback.id)
-                true
-            } else {
-                false
-            }
-        } else {
-            true
+        val remainingAccounts = accountDao.observeAccounts().first().map { it.toDomain() }
+        val remainingUids = remainingAccounts
+            .flatMap { acc -> acc.roles.map { it.gameUid } + acc.activeGameUid }
+            .filter { it.isNotBlank() }
+            .toSet()
+        val removedUids = target?.let { acc ->
+            (acc.roles.map { it.gameUid } + acc.activeGameUid)
+                .filter { it.isNotBlank() && it !in remainingUids }
+                .toSet()
+        }.orEmpty()
+        removedUids.forEach { uid ->
+            playerCacheDao?.clearAllForUid(uid)
         }
-        // Clear WebView auth cookies so deleted account sessions cannot leak back into WebView login/fallback
-        clearWebViewAuthCookies(clearAll = !hasRemaining)
+        if (removedUids.isNotEmpty()) {
+            onAccountRemoved(removedUids)
+        }
+        clearWebViewAuthCookies(clearAll = true)
     }
 
     private fun clearWebViewAuthCookies(clearAll: Boolean) {

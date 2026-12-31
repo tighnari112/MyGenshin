@@ -136,8 +136,11 @@ object BuildPlanCalculator {
         var totalMora = 0
 
         val maxPromote = detail.promotes.maxOfOrNull { it.promoteLevel } ?: 6
-        val startPhase = GenshinStatCalculator.resolvePromoteLevel(fromLevel, ascended = false, maxPromote = maxPromote)
-        val endPhase = GenshinStatCalculator.resolvePromoteLevel(toLevel, ascended = false, maxPromote = maxPromote)
+        val maxLevelCap = detail.promotes.maxOfOrNull { it.unlockMaxLevel }?.coerceIn(1, 90) ?: 90
+        val clampedFrom = fromLevel.coerceIn(1, maxLevelCap)
+        val clampedTo = toLevel.coerceIn(clampedFrom, maxLevelCap)
+        val startPhase = GenshinStatCalculator.resolvePromoteLevel(clampedFrom, ascended = false, maxPromote = maxPromote)
+        val endPhase = GenshinStatCalculator.resolvePromoteLevel(clampedTo, ascended = false, maxPromote = maxPromote)
         for (tier in detail.promotes) {
             if (tier.promoteLevel in (startPhase + 1)..endPhase) {
                 totalMora += tier.coinCost
@@ -147,7 +150,7 @@ object BuildPlanCalculator {
             }
         }
 
-        val neededExp = estimateWeaponExp(detail.summary.rarity, fromLevel, toLevel)
+        val neededExp = estimateWeaponExp(detail.summary.rarity, clampedFrom, clampedTo)
         if (neededExp > 0) {
             val ores = ceil(neededExp / 10_000.0).toInt()
             counts[MYSTIC_ENHANCEMENT_ORE_ID] = (counts[MYSTIC_ENHANCEMENT_ORE_ID] ?: 0) + ores

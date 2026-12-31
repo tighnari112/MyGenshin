@@ -174,4 +174,17 @@ class OpenAiSseParserTest {
         assertEquals(listOf(valid), result.validCalls)
         assertEquals(invalid, result.malformedCalls)
     }
+
+    @Test
+    fun `omitted tool_call index with distinct ids allocates separate slots instead of colliding`() {
+        val acc = OpenAiToolCallAccumulator()
+        val line1 = """data: {"choices":[{"delta":{"tool_calls":[{"id":"call_1","function":{"name":"tool_a","arguments":"{\"a\":1}"}}]}}]}"""
+        val line2 = """data: {"choices":[{"delta":{"tool_calls":[{"id":"call_2","function":{"name":"tool_b","arguments":"{\"b\":2}"}}]}}]}"""
+        OpenAiSseParser.parseLine(line1)?.let { acc.accept(it.toolCallDeltas) }
+        OpenAiSseParser.parseLine(line2)?.let { acc.accept(it.toolCallDeltas) }
+        val built = acc.buildAll()
+        assertEquals(2, built.size)
+        assertEquals(listOf("call_1", "call_2"), built.map { it.id })
+        assertEquals(listOf("tool_a", "tool_b"), built.map { it.name })
+    }
 }

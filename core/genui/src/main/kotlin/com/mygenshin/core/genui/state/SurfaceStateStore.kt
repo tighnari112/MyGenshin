@@ -260,6 +260,10 @@ class SurfaceStateStore(
             }
             var candidate = current.dataModel
             for (op in ops) {
+                if (!op.path.startsWith("/computed/") || !JsonPointer.isValidPointer(op.path)) {
+                    result = PatchCommitResult.RejectedBudget("计算补丁仅允许写入 /computed/ 路径：${op.path}")
+                    return@update current
+                }
                 if (containsNonFiniteNumber(op.value)) {
                     result = PatchCommitResult.RejectedBudget("补丁包含 NaN/Infinity：${op.path}")
                     return@update current
@@ -315,7 +319,7 @@ class SurfaceStateStore(
             }
             var candidate = current.dataModel
             for (op in ops) {
-                if (!JsonPointer.isValidPointer(op.path)) {
+                if (op.path.isEmpty() || op.path == "/" || !JsonPointer.isValidPointer(op.path)) {
                     result = PatchCommitResult.RejectedBudget("无效事件补丁路径：${op.path}")
                     return@update current
                 }
@@ -483,8 +487,9 @@ object DynamicValueEvaluator {
         raw: JsonElement?,
         dataModel: JsonObject,
         scopePrefix: String = "",
+        depth: Int = 0,
     ): String {
-        val el = resolveElement(raw, dataModel, scopePrefix) ?: return ""
+        val el = resolveElement(raw, dataModel, scopePrefix, depth) ?: return ""
         return when (el) {
             is JsonNull -> ""
             is JsonPrimitive -> el.contentOrNull.orEmpty()
@@ -496,8 +501,9 @@ object DynamicValueEvaluator {
         raw: JsonElement?,
         dataModel: JsonObject,
         scopePrefix: String = "",
+        depth: Int = 0,
     ): Double? {
-        val el = resolveElement(raw, dataModel, scopePrefix) as? JsonPrimitive ?: return null
+        val el = resolveElement(raw, dataModel, scopePrefix, depth) as? JsonPrimitive ?: return null
         return el.doubleOrNull
     }
 
@@ -505,8 +511,9 @@ object DynamicValueEvaluator {
         raw: JsonElement?,
         dataModel: JsonObject,
         scopePrefix: String = "",
+        depth: Int = 0,
     ): Boolean {
-        val el = resolveElement(raw, dataModel, scopePrefix) as? JsonPrimitive ?: return false
+        val el = resolveElement(raw, dataModel, scopePrefix, depth) as? JsonPrimitive ?: return false
         return el.booleanOrNull ?: (el.content.equals("true", ignoreCase = true))
     }
 
@@ -550,18 +557,18 @@ object DynamicValueEvaluator {
             }
             "concat" -> {
                 val parts = (args?.get("parts") as? JsonArray)?.joinToString("") {
-                    resolveString(it, dataModel, scopePrefix)
+                    resolveString(it, dataModel, scopePrefix, depth)
                 }.orEmpty()
                 JsonPrimitive(parts)
             }
             "ifElse" -> {
-                val cond = resolveBoolean(args?.get("condition"), dataModel, scopePrefix)
+                val cond = resolveBoolean(args?.get("condition"), dataModel, scopePrefix, depth)
                 val branch = if (cond) args?.get("then") else args?.get("else")
                 resolveElement(branch, dataModel, scopePrefix, depth) ?: JsonNull
             }
             "eq" -> {
-                val a = resolveString(args?.get("a"), dataModel, scopePrefix)
-                val b = resolveString(args?.get("b"), dataModel, scopePrefix)
+                val a = resolveString(args?.get("a"), dataModel, scopePrefix, depth)
+                val b = resolveString(args?.get("b"), dataModel, scopePrefix, depth)
                 JsonPrimitive(a == b)
             }
             "gt" -> JsonPrimitive(numArg("a") > numArg("b"))

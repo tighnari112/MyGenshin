@@ -68,19 +68,29 @@ class EnkaShowcaseViewModel(
             }
 
             is EnkaShowcaseAction.DeleteSavedProfile -> {
+                val deletingCurrent = _uiState.value.selectedProfile?.uid == action.uid ||
+                    _uiState.value.queryUid == action.uid
+                if (deletingCurrent) {
+                    requestToken++
+                    fetchJob?.cancel()
+                }
                 viewModelScope.launch {
                     enkaRepository.deleteProfile(action.uid)
                     _uiState.update { state ->
                         val remaining = state.savedProfiles.filterNot { it.uid == action.uid }
                         if (state.selectedProfile?.uid == action.uid) {
                             state.copy(
+                                isLoading = if (deletingCurrent) false else state.isLoading,
                                 savedProfiles = remaining,
                                 selectedProfile = null,
                                 selectedCharacterId = null,
                                 showExportSheet = false,
                             )
                         } else {
-                            state.copy(savedProfiles = remaining)
+                            state.copy(
+                                isLoading = if (deletingCurrent) false else state.isLoading,
+                                savedProfiles = remaining,
+                            )
                         }
                     }
                 }

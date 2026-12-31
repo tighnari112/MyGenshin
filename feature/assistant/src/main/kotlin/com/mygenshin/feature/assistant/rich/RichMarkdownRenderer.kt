@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -60,14 +61,13 @@ import com.mygenshin.core.ui.GsText
 import com.mygenshin.core.ui.rememberGsCopyText
 import kotlinx.coroutines.delay
 
-private val ParsedRichMarkdownCache = LruCache<Int, List<RichBlock>>(64)
+private val ParsedRichMarkdownCache = LruCache<String, List<RichBlock>>(64)
 
 internal fun parseCachedRichMarkdown(markdown: String): List<RichBlock> {
     if (markdown.isBlank()) return emptyList()
-    val key = markdown.hashCode() * 31 + markdown.length
-    ParsedRichMarkdownCache.get(key)?.let { return it }
+    ParsedRichMarkdownCache.get(markdown)?.let { return it }
     val parsed = RichMarkdownParser.parse(markdown, isStreaming = false)
-    ParsedRichMarkdownCache.put(key, parsed)
+    ParsedRichMarkdownCache.put(markdown, parsed)
     return parsed
 }
 
@@ -172,37 +172,86 @@ internal class StreamingMarkdownPrefixCache {
     }
 
     private fun findSafeCommitBoundary(text: String, startFrom: Int): Int {
-        // Scan from the beginning of the uncommitted region while tracking fence/math state.
-        // Because stablePrefix always ends outside any fence/math block, starting at startFrom is exact.
-        var inCodeFence = false
-        var inMathBlock = false
+        // Scan from the beginning of the uncommitted region while tracking fence/math/HTML state.
+        // Because stablePrefix always ends outside any open block, starting at startFrom is exact.
+        var fenceChar: Char? = null
+        var fenceLen = 0
+        var inDollarMath = false
+        var inBracketMath = false
+        var openHtmlTag: String? = null
         var i = startFrom
         var lastSafe = startFrom
         while (i < text.length) {
             val lineEnd = text.indexOf('\n', i).let { if (it < 0) text.length else it }
             val line = text.substring(i, lineEnd)
             val trimmed = line.trim()
-            if (!inMathBlock && (trimmed.startsWith("```") || trimmed.startsWith("~~~"))) {
-                inCodeFence = !inCodeFence
-            } else if (!inCodeFence && trimmed.startsWith("$$")) {
+            val inMathBlock = inDollarMath || inBracketMath
+            if (!inMathBlock && openHtmlTag == null && (trimmed.startsWith("```") || trimmed.startsWith("~~~"))) {
+                val ch = trimmed[0]
+                var runLen = 0
+                while (runLen < trimmed.length && trimmed[runLen] == ch) runLen++
+                if (fenceChar == null) {
+                    fenceChar = ch
+                    fenceLen = runLen
+                } else if (fenceChar == ch && runLen >= fenceLen && trimmed.substring(runLen).isBlank()) {
+                    fenceChar = null
+                    fenceLen = 0
+                }
+            } else if (fenceChar == null && openHtmlTag == null && !inBracketMath && trimmed.startsWith("$$")) {
                 // Single-line $$...$$ toggles twice; standalone $$ toggles once
                 if (trimmed == "$$" || !trimmed.endsWith("$$") || trimmed.length <= 2) {
-                    inMathBlock = !inMathBlock
+                    inDollarMath = !inDollarMath
                 }
-            } else if (!inCodeFence && !inMathBlock && trimmed.isEmpty() && lineEnd < text.length) {
-                // Blank line outside fences/math/tables is a safe top-level block commit boundary
-                val prevLine = previousNonEmptyLine(text, i)
-                val looksLikeTableOrList = prevLine.startsWith("|") ||
-                    prevLine.startsWith("- ") ||
-                    prevLine.startsWith("* ") ||
-                    prevLine.startsWith(">")
-                if (!looksLikeTableOrList) {
-                    lastSafe = lineEnd + 1
+            } else if (fenceChar == null && openHtmlTag == null && !inDollarMath && trimmed.startsWith("\\[")) {
+                if (!trimmed.endsWith("\\]") || trimmed.length <= 2) {
+                    inBracketMath = true
+                }
+            } else if (inBracketMath && trimmed.endsWith("\\]")) {
+                inBracketMath = false
+            } else if (fenceChar == null && !inMathBlock) {
+                val activeTag = openHtmlTag
+                if (activeTag != null) {
+                    if (trimmed.contains("</$activeTag>", ignoreCase = true)) {
+                        openHtmlTag = null
+                    }
+                } else {
+                    val startedTag = detectOpeningBlockHtmlTag(trimmed)
+                    if (startedTag != null && !trimmed.contains("</$startedTag>", ignoreCase = true)) {
+                        openHtmlTag = startedTag
+                    } else if (trimmed.isEmpty() && lineEnd < text.length) {
+                        // Blank line outside fences/math/HTML/tables/lists is a safe top-level commit boundary
+                        val prevLine = previousNonEmptyLine(text, i)
+                        val looksLikeTableOrList = prevLine.startsWith("|") ||
+                            prevLine.startsWith("- ") ||
+                            prevLine.startsWith("* ") ||
+                            prevLine.startsWith("+ ") ||
+                            prevLine.startsWith(">") ||
+                            ORDERED_LIST_PREFIX_REGEX.containsMatchIn(prevLine)
+                        if (!looksLikeTableOrList) {
+                            lastSafe = lineEnd + 1
+                        }
+                    }
                 }
             }
             i = if (lineEnd < text.length) lineEnd + 1 else text.length
         }
         return lastSafe
+    }
+
+    private fun detectOpeningBlockHtmlTag(trimmed: String): String? {
+        if (!trimmed.startsWith("<")) return null
+        val lower = trimmed.lowercase()
+        for (tag in TRACKED_BLOCK_HTML_TAGS) {
+            if (lower.startsWith("<$tag>") || lower.startsWith("<$tag ")) {
+                return tag
+            }
+        }
+        return null
+    }
+
+    companion object {
+        private val ORDERED_LIST_PREFIX_REGEX = Regex("^\\d+[.)]\\s+")
+        private val TRACKED_BLOCK_HTML_TAGS = listOf("svg", "details", "table", "pre", "div")
     }
 
     private fun previousNonEmptyLine(text: String, beforeIdx: Int): String {
@@ -385,13 +434,23 @@ private fun RichInlineTextOrMath(
         RichInlineMathParagraph(inlines = inlines)
     } else {
         val fontPack = GsTheme.fontPack
-        val annotated = remember(inlines, textColor, linkColor, syntax, entities, fontPack) {
+        val uriHandler = LocalUriHandler.current
+        val annotated = remember(inlines, textColor, linkColor, syntax, entities, fontPack, uriHandler) {
             buildRichAnnotatedString(
                 inlines = inlines,
                 entities = entities,
                 linkColor = linkColor,
                 syntax = syntax,
                 fontPack = fontPack,
+                onOpenSafeUrl = { url ->
+                    if (url.startsWith("https://", ignoreCase = true)) {
+                        try {
+                            uriHandler.openUri(url)
+                        } catch (_: Throwable) {
+                            // Ignore when no browser handler is installed
+                        }
+                    }
+                },
             )
         }
         SelectionContainer {
@@ -617,8 +676,23 @@ private fun TableCellView(
         TableAlignment.Right -> TextAlign.End
     }
     val fontPack = GsTheme.fontPack
-    val annotated = remember(inlines, linkColor, syntax, fontPack) {
-        buildRichAnnotatedString(inlines, linkColor, syntax, fontPack = fontPack)
+    val uriHandler = LocalUriHandler.current
+    val annotated = remember(inlines, linkColor, syntax, fontPack, uriHandler) {
+        buildRichAnnotatedString(
+            inlines = inlines,
+            linkColor = linkColor,
+            syntax = syntax,
+            fontPack = fontPack,
+            onOpenSafeUrl = { url ->
+                if (url.startsWith("https://", ignoreCase = true)) {
+                    try {
+                        uriHandler.openUri(url)
+                    } catch (_: Throwable) {
+                        // Ignore when no browser handler is installed
+                    }
+                }
+            },
+        )
     }
     Box(
         modifier = Modifier
@@ -777,6 +851,7 @@ private fun buildRichAnnotatedString(
     syntax: GsSyntaxColors,
     entities: WikiEntityLinks? = null,
     fontPack: GsFontPack? = null,
+    onOpenSafeUrl: ((String) -> Unit)? = null,
 ): AnnotatedString = buildAnnotatedString {
     val boldWeight = fontPack?.let { GsFontManager.shiftedWeight(FontWeight.SemiBold, it.baseWeight) }
         ?: FontWeight.SemiBold
@@ -820,17 +895,29 @@ private fun buildRichAnnotatedString(
             }
             is RichInline.InlineMath -> NativeInlineLatexFormatter.appendTo(this, node.latex)
             is RichInline.Link -> {
-                withLink(
-                    LinkAnnotation.Url(
-                        url = node.url,
-                        styles = TextLinkStyles(
-                            style = SpanStyle(
-                                color = linkColor,
-                                textDecoration = TextDecoration.Underline,
-                            ),
+                if (node.url.startsWith("https://", ignoreCase = true)) {
+                    val styles = TextLinkStyles(
+                        style = SpanStyle(
+                            color = linkColor,
+                            textDecoration = TextDecoration.Underline,
                         ),
-                    ),
-                ) {
+                    )
+                    if (onOpenSafeUrl != null) {
+                        withLink(
+                            LinkAnnotation.Clickable(
+                                tag = "https-link",
+                                styles = styles,
+                                linkInteractionListener = { onOpenSafeUrl(node.url) },
+                            ),
+                        ) {
+                            append(node.label)
+                        }
+                    } else {
+                        withLink(LinkAnnotation.Url(url = node.url, styles = styles)) {
+                            append(node.label)
+                        }
+                    }
+                } else {
                     append(node.label)
                 }
             }

@@ -1,5 +1,6 @@
 package com.mygenshin.core.model
 
+import java.time.YearMonth
 import kotlin.math.roundToInt
 
 enum class TravelerDiaryDetailType(
@@ -54,11 +55,24 @@ data class TravelerDiarySummary(
     val nonZeroSources: List<TravelerDiarySource>
         get() = sources.filter { it.amount > 0 }.sortedByDescending { it.amount }
 
-    /** 当月日均原石估计（按当前日期的天数计算，非当月默认按 30 天）。 */
+    /** 当月日均原石估计（当月按已过天数，历史月份按对应公历月份实际天数计算）。 */
     val dailyAveragePrimogems: Int
         get() {
-            val day = date.split('-').getOrNull(2)?.toIntOrNull()?.coerceIn(1, 31)
-            val days = if (day != null && dataMonth == month) day else 30
+            val parts = date.split('-')
+            val year = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(2020, 2100)
+            val day = parts.getOrNull(2)?.toIntOrNull()?.coerceIn(1, 31)
+            val days = when {
+                day != null && dataMonth == month -> day
+                dataMonth in 1..12 -> {
+                    val resolvedYear = when {
+                        year == null -> 2026
+                        month in 1..12 && dataMonth > month -> year - 1
+                        else -> year
+                    }
+                    YearMonth.of(resolvedYear, dataMonth).lengthOfMonth()
+                }
+                else -> 30
+            }
             return (monthPrimogems.toDouble() / days.coerceAtLeast(1)).roundToInt()
         }
 }

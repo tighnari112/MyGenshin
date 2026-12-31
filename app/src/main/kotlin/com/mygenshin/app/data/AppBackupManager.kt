@@ -1,6 +1,8 @@
 package com.mygenshin.app.data
 
+import androidx.room.withTransaction
 import com.mygenshin.core.database.AppPreferencesStore
+import com.mygenshin.core.database.MyGenshinDatabase
 import com.mygenshin.core.database.dao.AiDao
 import com.mygenshin.core.database.dao.BuildPlanDao
 import com.mygenshin.core.database.dao.GachaDao
@@ -10,10 +12,13 @@ import com.mygenshin.core.database.mapper.toEntity
 import com.mygenshin.core.model.AppBackupCodec
 import com.mygenshin.core.model.AppBackupEnvelope
 import com.mygenshin.core.model.AppBackupSummary
+import com.mygenshin.core.model.suspendRunCatching
 import com.mygenshin.core.model.toBackup
 import com.mygenshin.core.model.toDomain
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -30,9 +35,12 @@ class AppBackupManager(
     private val pinnedGenUiToolDao: PinnedGenUiToolDao,
     private val preferencesStore: AppPreferencesStore,
     private val appVersion: String = "1.0.0",
+    private val database: MyGenshinDatabase? = null,
 ) {
+    private val restoreMutex = Mutex()
+
     suspend fun exportBackupJson(): Result<Pair<String, AppBackupSummary>> = withContext(Dispatchers.IO) {
-        runCatching {
+        suspendRunCatching {
             val uids = gachaDao.observeTrackedUids().first()
             val gachaRecords = uids.flatMap { uid ->
                 gachaDao.getRecords(uid).map { it.toDomain() }
@@ -72,59 +80,60 @@ class AppBackupManager(
         }
 
     suspend fun restoreBackup(envelope: AppBackupEnvelope): Result<AppBackupSummary> = withContext(Dispatchers.IO) {
-        runCatching {
-            if (envelope.gachaRecords.isNotEmpty()) {
-                gachaDao.upsertRecordsAtomically(envelope.gachaRecords.map { it.toEntity() })
-            }
+        restoreMutex.withLock {
+            suspendRunCatching {
+                val applyRoomChanges: suspend () -> Unit = {
+                    if (envelope.gachaRecords.isNotEmpty()) {
+                        gachaDao.upsertRecordsAtomically(envelope.gachaRecords.map { it.toEntity() })
+                    }
 
-            envelope.buildPlans.forEach { plan ->
-                val existing = buildPlanDao.findByTarget(plan.targetType.name, plan.targetId)
-                val toSave = plan.copy(
-                    id = existing?.id ?: 0L,
-                    updatedAtMillis = maxOf(plan.updatedAtMillis, System.currentTimeMillis()),
-                )
-                buildPlanDao.upsert(toSave.toEntity())
-            }
+                    envelope.buildPlans.forEach { plan ->
+                        val toSave = plan.copy(
+                            updatedAtMillis = maxOf(plan.updatedAtMillis, System.currentTimeMillis()),
+                        )
+                        buildPlanDao.upsertByTarget(toSave.toEntity())
+                    }
 
-            val existingTeams = aiDao.observeSavedTeams().first().map { it.toDomain() }
-            val existingTeamKeys = existingTeams.mapTo(HashSet()) { team ->
-                "${team.title.trim().lowercase()}|${team.members.joinToString(",") { it.name.trim().lowercase() }}"
-            }
-            envelope.savedTeams.forEach { team ->
-                val key = "${team.title.trim().lowercase()}|${team.members.joinToString(",") { it.name.trim().lowercase() }}"
-                if (existingTeamKeys.add(key)) {
-                    aiDao.insertSavedTeam(team.copy(id = 0L).toEntity())
-                }
-            }
+                    val existingTeams = aiDao.observeSavedTeams().first().map { it.toDomain() }
+                    val existingTeamKeys = existingTeams.mapTo(HashSet()) { team ->
+                        "${team.title.trim().lowercase()}|${team.members.joinToString(",") { it.name.trim().lowercase() }}"
+                    }
+                    envelope.savedTeams.forEach { team ->
+                        val key = "${team.title.trim().lowercase()}|${team.members.joinToString(",") { it.name.trim().lowercase() }}"
+                        if (existingTeamKeys.add(key)) {
+                            aiDao.insertSavedTeam(team.copy(id = 0L).toEntity())
+                        }
+                    }
 
-            envelope.pinnedGenUiTools.forEach { backupTool ->
-                val domain = backupTool.toDomain()
-                if (pinnedGenUiToolDao.getTool(domain.id) == null) {
-                    pinnedGenUiToolDao.insertTool(domain.toEntity())
-                }
-            }
+                    envelope.pinnedGenUiTools.distinctBy { it.id }.forEach { backupTool ->
+                        val domain = backupTool.toDomain()
+                        if (pinnedGenUiToolDao.getTool(domain.id) == null) {
+                            pinnedGenUiToolDao.insertTool(domain.toEntity())
+                        }
+                    }
 
-            envelope.chatSessions.forEach { session ->
-                aiDao.upsertSession(session.toEntity())
-            }
-            val validSessionIds = aiDao.observeSessions().first().mapTo(HashSet()) { it.id }
-            envelope.chatMessages.forEach { msg ->
-                if (msg.sessionId in validSessionIds) {
-                    aiDao.upsertMessage(msg.toEntity())
-                }
-            }
-
-            if (envelope.materialInventory.isNotEmpty()) {
-                val current = preferencesStore.materialInventory.first().toMutableMap()
-                envelope.materialInventory.forEach { (id, count) ->
-                    if (id > 0 && count > 0) {
-                        current[id] = maxOf(current[id] ?: 0, count)
+                    envelope.chatSessions.forEach { session ->
+                        aiDao.upsertSession(session.toEntity())
+                    }
+                    val validSessionIds = aiDao.observeSessions().first().mapTo(HashSet()) { it.id }
+                    envelope.chatMessages.forEach { msg ->
+                        if (msg.sessionId in validSessionIds) {
+                            aiDao.upsertMessage(msg.toEntity())
+                        }
                     }
                 }
-                preferencesStore.saveMaterialInventory(current)
-            }
+                if (database != null) {
+                    database.withTransaction { applyRoomChanges() }
+                } else {
+                    applyRoomChanges()
+                }
 
-            AppBackupCodec.summarize(envelope)
+                if (envelope.materialInventory.isNotEmpty()) {
+                    preferencesStore.mergeMaterialInventory(envelope.materialInventory)
+                }
+
+                AppBackupCodec.summarize(envelope)
+            }
         }
     }
 }

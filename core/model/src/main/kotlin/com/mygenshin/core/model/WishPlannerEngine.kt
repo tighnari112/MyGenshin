@@ -57,21 +57,25 @@ data class ExtractedWishPity(val charPity: Int, val charGuaranteed: Boolean, val
 object WishPlannerEngine {
     /** Pro-rate each source to whole units. A full theater cycle is modeled as ten acts. */
     fun estimateBudget(input: WishIncomeInput): WishBudgetEstimate = with(input) {
-        val days = daysRemaining.coerceAtLeast(0)
-        val commissions = days * 60
-        val welkin = if (hasWelkin) days * 90 else 0
-        val passGems = if (hasBattlePass) days * 680 / 42 else 0
-        val passFates = if (hasBattlePass) days * 4 / 42 else 0
-        val abyss = (days * 800L * abyssStarsPerCycle.coerceIn(0, 36) / (30 * 36)).toInt()
-        val theater = (days * 800L * theaterActsPerCycle.coerceIn(0, 10) / (30 * 10)).toInt()
-        val events = if (includeEventsEstimate) days * 40 else 0
+        val days = daysRemaining.coerceIn(0, 3_650).toLong()
+        val commissions = (days * 60L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val welkin = (if (hasWelkin) days * 90L else 0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val passGems = (if (hasBattlePass) days * 680L / 42L else 0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val passFates = (if (hasBattlePass) days * 4L / 42L else 0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val abyss = (days * 800L * abyssStarsPerCycle.coerceIn(0, 36) / (30L * 36L))
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val theater = (days * 800L * theaterActsPerCycle.coerceIn(0, 10) / (30L * 10L))
+            .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val events = (if (includeEventsEstimate) days * 40L else 0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val extra = extraPrimogems.coerceAtLeast(0)
-        val gems = currentPrimogems.coerceAtLeast(0) + commissions + welkin + passGems + abyss + theater + events + extra
-        val fates = currentIntertwinedFates.coerceAtLeast(0) + passFates
+        val gemsLong = currentPrimogems.coerceAtLeast(0).toLong() +
+            commissions + welkin + passGems + abyss + theater + events + extra
+        val fatesLong = currentIntertwinedFates.coerceAtLeast(0).toLong() + passFates
+        val totalPullsLong = gemsLong / 160L + fatesLong
         WishBudgetEstimate(
-            totalPulls = gems / 160 + fates,
-            totalPrimogems = gems,
-            totalIntertwinedFates = fates,
+            totalPulls = totalPullsLong.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            totalPrimogems = gemsLong.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+            totalIntertwinedFates = fatesLong.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             commissionPrimogems = commissions,
             welkinPrimogems = welkin,
             battlePassPrimogems = passGems,

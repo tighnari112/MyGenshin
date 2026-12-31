@@ -526,8 +526,17 @@ private fun MiuixWebLoginView(
     DisposableEffect(Unit) {
         onDispose {
             webViewHolder[0]?.stopLoading()
+            webViewHolder[0]?.clearCache(true)
             webViewHolder[0]?.destroy()
             webViewHolder[0] = null
+            try {
+                val cm = CookieManager.getInstance()
+                cm.removeAllCookies(null)
+                cm.flush()
+                android.webkit.WebStorage.getInstance().deleteAllData()
+            } catch (_: Throwable) {
+                // Best-effort cookie & web storage cleanup so plaintext session cookies do not persist
+            }
         }
     }
 }

@@ -86,23 +86,30 @@ fun GenUiSurfaceHost(
         )
     }
 
-    // Sync incoming streaming updates when server-side components or data change
-    LaunchedEffect(surface.components, surface.initialDataModel, surface.validationIssues, surface.provenance) {
+    // Sync incoming streaming updates when server-side components, data, or extension metadata change
+    LaunchedEffect(
+        surface.components,
+        surface.initialDataModel,
+        surface.extensionMeta,
+        surface.validationIssues,
+        surface.provenance,
+    ) {
         val current = store.state.value
-        if (current.componentsById.values.toList() != surface.components ||
-            current.stateRevision == 0L && surface.activeDataModel != current.dataModel
-        ) {
+        val componentsChanged = current.componentsById.values.toList() != surface.components
+        val dataChanged = current.stateRevision == 0L && surface.activeDataModel != current.dataModel
+        val extChanged = surface.extensionMeta != null && surface.extensionMeta != current.extensionMeta
+        if (componentsChanged || dataChanged || extChanged) {
             // Re-sync structural updates while keeping any newer local user edits intact
             val mergedData = if (current.stateRevision > surface.stateRevision) {
                 current.dataModel
             } else {
                 surface.activeDataModel
             }
-            surface.components.takeIf { it.isNotEmpty() }?.let { comps ->
+            if (componentsChanged && surface.components.isNotEmpty()) {
                 store.applyEnvelope(
                     com.mygenshin.core.model.GenUiEnvelope.UpdateComponents(
                         surfaceId = surface.surfaceId,
-                        components = comps,
+                        components = surface.components,
                     ),
                     provenance = surface.provenance,
                 )
@@ -113,6 +120,16 @@ fun GenUiSurfaceHost(
                         surfaceId = surface.surfaceId,
                         path = "",
                         value = mergedData,
+                    ),
+                    provenance = surface.provenance,
+                )
+            }
+            val meta = surface.extensionMeta
+            if (extChanged && meta != null) {
+                store.applyEnvelope(
+                    com.mygenshin.core.model.GenUiEnvelope.ExtensionMetaUpdate(
+                        surfaceId = surface.surfaceId,
+                        extension = meta,
                     ),
                     provenance = surface.provenance,
                 )
@@ -325,15 +342,10 @@ fun GenUiSurfaceHost(
                     onLocalFunctionCall = ::handleLocalFunctionCall,
                     rootHeaderAction = headerAction,
                 )
-                val nodeCounter = remember(liveState.surfaceId, liveState.stateRevision, liveState.componentsById.size) {
-                    IntArray(1)
-                }
-                nodeCounter[0] = 0
                 GenUiRenderNode(
                     nodeId = "root",
                     scopePrefix = "",
                     depth = 1,
-                    expandedCounter = nodeCounter,
                     ctx = renderContext,
                 )
             }
@@ -355,8 +367,24 @@ fun GenUiSurfaceHost(
         title = confirmReq?.title.orEmpty(),
         summary = confirmReq?.summary.orEmpty(),
         onDismissRequest = { pendingConfirm = null },
+        confirmText = "确认写入",
+        onConfirm = {
+            val confirmedAction = confirmReq?.action
+            pendingConfirm = null
+            if (confirmedAction != null) {
+                scope.launch {
+                    val outcome = actionDispatcher.dispatchVerified(
+                        action = confirmedAction,
+                        confirmedByUser = true,
+                    )
+                    if (outcome.message.isNotBlank()) actionFeedback = outcome.message
+                    outcome.completedKey?.let { localCompletedKeys = localCompletedKeys + it }
+                }
+            }
+        },
+        dismissText = "取消",
     ) {
-        if (confirmReq != null) {
+        if (confirmReq != null && confirmReq.detailLines.isNotEmpty()) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(spacing.sm),
@@ -366,36 +394,6 @@ fun GenUiSurfaceHost(
                         text = "• $line",
                         style = GsTheme.textStyles.body2,
                         color = colorScheme.onSurface,
-                    )
-                }
-                Spacer(Modifier.height(spacing.xs))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-                ) {
-                    GsTextButton(
-                        text = "取消",
-                        onClick = { pendingConfirm = null },
-                        minHeight = 38.dp,
-                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                    GsTextButton(
-                        text = "确认写入",
-                        onClick = {
-                            val confirmedAction = confirmReq.action
-                            pendingConfirm = null
-                            scope.launch {
-                                val outcome = actionDispatcher.dispatchVerified(
-                                    action = confirmedAction,
-                                    confirmedByUser = true,
-                                )
-                                if (outcome.message.isNotBlank()) actionFeedback = outcome.message
-                                outcome.completedKey?.let { localCompletedKeys = localCompletedKeys + it }
-                            }
-                        },
-                        minHeight = 38.dp,
-                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        primary = true,
                     )
                 }
             }

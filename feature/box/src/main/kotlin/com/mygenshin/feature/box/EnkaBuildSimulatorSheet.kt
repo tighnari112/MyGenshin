@@ -58,10 +58,18 @@ internal class SimDelta(val range: ClosedFloatingPointRange<Float>) {
     val atLimit: Boolean get() = value >= range.endInclusive
 }
 
-internal class SimDeltas(input: DamageCalcInput, rawBase: Double) {
-    val cr = SimDelta(maxOf(-35f, -input.critRatePct.toFloat())..minOf(35f, (100 - input.critRatePct).toFloat()))
+internal class SimDeltas(
+    input: DamageCalcInput,
+    rawBase: Double,
+    rawCritRatePct: Double = input.critRatePct,
+    baseRangeMin: Float = -50f,
+    baseRangeMax: Float = 60f,
+) {
+    val cr = SimDelta(
+        maxOf(-35f, -rawCritRatePct.toFloat())..minOf(35f, (100.0 - rawCritRatePct).coerceAtLeast(0.0).toFloat()),
+    )
     val cd = SimDelta(maxOf(-65f, (50 - input.critDmgPct).toFloat())..65f)
-    val base = SimDelta(maxOf(-50f, ((100 - input.baseStat) * 100 / rawBase.coerceAtLeast(1.0)).toFloat())..60f)
+    val base = SimDelta(maxOf(baseRangeMin, ((100 - input.baseStat) * 100 / rawBase.coerceAtLeast(1.0)).toFloat())..baseRangeMax)
     val em = SimDelta(maxOf(-200f, -input.em.toFloat())..300f)
     val dmg = SimDelta(maxOf(-50f, -input.dmgBonusPct.toFloat())..60f)
     val canAddCrit: Boolean get() = !cr.atLimit && !cd.atLimit
@@ -81,6 +89,27 @@ internal class SimDeltas(input: DamageCalcInput, rawBase: Double) {
 @Composable
 internal fun EnkaBuildSimulatorSheet(
     show: Boolean,
+    character: EnkaCharacter?,
+    onDismiss: () -> Unit,
+) {
+    GsBottomSheet(
+        show = show && character != null,
+        title = "${character?.name ?: "角色"} · 圣遗物换装模拟",
+        onDismissRequest = onDismiss,
+        scrollableContent = false,
+    ) {
+        if (character != null) {
+            EnkaBuildSimulatorContent(
+                character = character,
+                onDismiss = onDismiss,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EnkaBuildSimulatorContent(
     character: EnkaCharacter,
     onDismiss: () -> Unit,
 ) {
@@ -89,6 +118,9 @@ internal fun EnkaBuildSimulatorSheet(
     val archetype = remember(character) {
         ArtifactBuildEvaluator.evaluateEnkaCharacter(character).archetype
     }
+    val isDefScaling = archetype == ArtifactBuildArchetype.DEF_CRIT ||
+        archetype == ArtifactBuildArchetype.DEF_ER_SUPPORT
+    val baseMainStatPct = if (isDefScaling) 58.3f else 46.6f
     val (baseLabel, currentBaseStat, rawBaseForPct) = remember(character, archetype) {
         when (archetype) {
             ArtifactBuildArchetype.HP_CRIT,
@@ -114,7 +146,8 @@ internal fun EnkaBuildSimulatorSheet(
         )
     }
 
-    val currentCr = (character.critRate * 100.0).coerceIn(5.0, 100.0)
+    val rawCurrentCr = (character.critRate * 100.0).coerceAtLeast(0.0)
+    val currentCr = rawCurrentCr.coerceIn(5.0, 100.0)
     val currentCd = (character.critDmg * 100.0).coerceAtLeast(50.0)
     val currentDmgBonus = (character.elementalBonusValue * 100.0).coerceAtLeast(0.0)
     val currentEm = character.elementalMastery.coerceAtLeast(0.0)
@@ -143,9 +176,17 @@ internal fun EnkaBuildSimulatorSheet(
         )
     }
 
-    val deltas = remember(character) { SimDeltas(baselineInput, rawBaseForPct) }
+    val deltas = remember(character, isDefScaling) {
+        SimDeltas(
+            input = baselineInput,
+            rawBase = rawBaseForPct,
+            rawCritRatePct = rawCurrentCr,
+            baseRangeMin = if (isDefScaling) -60f else -50f,
+            baseRangeMax = if (isDefScaling) 65f else 60f,
+        )
+    }
     val simBaseStat = (currentBaseStat + rawBaseForPct * (deltas.base.value / 100.0)).coerceAtLeast(100.0)
-    val simCr = (currentCr + deltas.cr.value).coerceIn(0.0, 100.0)
+    val simCr = (rawCurrentCr + deltas.cr.value).coerceIn(0.0, 100.0)
     val simCd = (currentCd + deltas.cd.value).coerceAtLeast(50.0)
     val simEm = (currentEm + deltas.em.value).coerceAtLeast(0.0)
     val simDmgBonus = (currentDmgBonus + deltas.dmg.value).coerceAtLeast(0.0)
@@ -169,13 +210,7 @@ internal fun EnkaBuildSimulatorSheet(
         b to list.first()
     }
 
-    GsBottomSheet(
-        show = show,
-        title = "${character.name} · 圣遗物换装模拟",
-        onDismissRequest = onDismiss,
-        scrollableContent = false,
-    ) {
-        Column(
+    Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 580.dp),
@@ -296,7 +331,7 @@ internal fun EnkaBuildSimulatorSheet(
                         label = "${baseLabel}沙→精通沙",
                         selected = false,
                         onClick = {
-                            deltas.base.value = -46.6f
+                            deltas.base.value = -baseMainStatPct
                             deltas.em.value = 187f
                         },
                     )
@@ -304,7 +339,7 @@ internal fun EnkaBuildSimulatorSheet(
                         label = "精通沙→${baseLabel}沙",
                         selected = false,
                         onClick = {
-                            deltas.base.value = 46.6f
+                            deltas.base.value = baseMainStatPct
                             deltas.em.value = -187f
                         },
                     )
@@ -313,7 +348,7 @@ internal fun EnkaBuildSimulatorSheet(
                         selected = false,
                         onClick = {
                             deltas.dmg.value = -46.6f
-                            deltas.base.value = 46.6f
+                            deltas.base.value = baseMainStatPct
                         },
                     )
                     GsTextButton(
@@ -370,7 +405,6 @@ internal fun EnkaBuildSimulatorSheet(
             }
             Spacer(Modifier.height(spacing.xs))
         }
-    }
 }
 
 @Composable

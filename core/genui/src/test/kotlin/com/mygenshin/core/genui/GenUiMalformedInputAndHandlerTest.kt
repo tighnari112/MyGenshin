@@ -132,5 +132,18 @@ class GenUiMalformedInputAndHandlerTest {
         assertTrue(rejected is PatchCommitResult.RejectedBudget)
         assertEquals(2L, store.state.value.stateRevision)
         assertEquals(JsonPrimitive(75), JsonPointer.get(store.state.value.dataModel, "/inputs/cr"))
+
+        // Computed patches cannot write outside /computed/, and handler patches cannot replace root
+        val badComputed = store.commitComputedPatch(
+            baseRevision = 2L,
+            ops = listOf(GenUiDataPatchOp("/inputs/cr", JsonPrimitive(100))),
+        )
+        assertTrue(badComputed is PatchCommitResult.RejectedBudget)
+        val badRoot = store.commitHandlerPatch(
+            baseRevision = 2L,
+            ops = listOf(GenUiDataPatchOp("", JsonPrimitive("wipe"))),
+        )
+        assertTrue(badRoot is PatchCommitResult.RejectedBudget)
+        assertEquals(JsonPrimitive(75), JsonPointer.get(store.state.value.dataModel, "/inputs/cr"))
     }
 }

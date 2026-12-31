@@ -758,25 +758,22 @@ class MiyousheApiClient(
                 }
                 val (deviceId, deviceFp) = ensureDeviceIdentity()
                 val cookie = MiyousheCookieParser.buildSTokenCookieHeader(stoken, mid, uid)
-                val takumiAttempt = runCatching {
-                    val urlBuilder = URL_TAKUMI_GET_COOKIE_TOKEN_BY_STOKEN.toHttpUrl().newBuilder()
-                    if (stoken.isNotBlank()) urlBuilder.addQueryParameter("stoken", stoken)
-                    if (uid.isNotBlank()) urlBuilder.addQueryParameter("uid", uid)
+                val passportHeaderAttempt = runCatching {
                     val req = Request.Builder()
-                        .url(urlBuilder.build())
+                        .url(URL_GET_COOKIE_TOKEN_BY_STOKEN)
                         .get()
                         .header("Cookie", cookie)
+                        .header("DS", MiyousheDsSigner.createDs2(salt = MiyousheDsSigner.SALT_6X))
                         .addPassportAppHeaders(deviceId, deviceFp)
                         .build()
                     executeAndUnwrap(req).str("cookie_token")
                 }.getOrDefault("")
-                if (takumiAttempt.isNotBlank()) return@runCatching takumiAttempt
+                if (passportHeaderAttempt.isNotBlank()) return@runCatching passportHeaderAttempt
 
                 val req = Request.Builder()
-                    .url(URL_GET_COOKIE_TOKEN_BY_STOKEN)
+                    .url(URL_TAKUMI_GET_COOKIE_TOKEN_BY_STOKEN)
                     .get()
                     .header("Cookie", cookie)
-                    .header("DS", MiyousheDsSigner.createDs2(salt = MiyousheDsSigner.SALT_6X))
                     .addPassportAppHeaders(deviceId, deviceFp)
                     .build()
                 executeAndUnwrap(req).str("cookie_token")
@@ -966,6 +963,7 @@ class MiyousheApiClient(
         val recoveryTime = transformer?.get("recovery_time") as? JsonObject
         val transformerReached = recoveryTime?.bool("reached") ?: false
         val transformerText = formatTransformerText(recoveryTime, transformerReached)
+        val transformerSeconds = parseTransformerRecoverySeconds(recoveryTime, transformerReached)
 
         return DailyNote(
             gameUid = gameUid,
@@ -986,6 +984,7 @@ class MiyousheApiClient(
             transformerObtained = transformer?.bool("obtained") ?: false,
             transformerReached = transformerReached,
             transformerRecoveryText = transformerText,
+            transformerRecoverySeconds = transformerSeconds,
             fetchedAtMillis = System.currentTimeMillis(),
         )
     }
@@ -1430,6 +1429,15 @@ class MiyousheApiClient(
             mainPropValue = mainProp?.str("value").orEmpty(),
             subStats = subList,
         )
+    }
+
+    private fun parseTransformerRecoverySeconds(recovery: JsonObject?, reached: Boolean): Long {
+        if (recovery == null || reached) return 0L
+        val day = recovery.int("Day").coerceAtLeast(0).toLong()
+        val hour = recovery.int("Hour").coerceAtLeast(0).toLong()
+        val minute = recovery.int("Minute").coerceAtLeast(0).toLong()
+        val second = recovery.int("Second").coerceAtLeast(0).toLong()
+        return day * 86_400L + hour * 3_600L + minute * 60L + second
     }
 
     private fun formatTransformerText(recovery: JsonObject?, reached: Boolean): String {

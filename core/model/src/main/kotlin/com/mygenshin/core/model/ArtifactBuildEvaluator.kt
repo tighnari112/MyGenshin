@@ -415,10 +415,11 @@ object ArtifactBuildEvaluator {
 
     private fun resolveNumericValue(kind: SubstatKind, sub: ArtifactSubstatEvalInput): Double {
         val fromText = NUMBER_REGEX.find(sub.valueText)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
-        if (fromText != null && fromText > 0.0) return fromText
+        if (fromText != null && fromText.isFinite() && fromText > 0.0) return fromText
         val raw = sub.rawValue
-        if (raw <= 0.0) return 0.0
-        // Enka stores percentage substats either as 6.6 (already pct) or 0.066 (decimal fraction)
+        if (!raw.isFinite() || raw <= 0.0) return 0.0
+        // Enka stores percentage substats either as 6.6 (already pct) or 0.066 (decimal fraction).
+        // Even 1-star CRIT Rate in pct units is >= 0.78, while max decimal-fraction substat is < 0.70.
         val isPctStat = kind in setOf(
             SubstatKind.CRIT_RATE,
             SubstatKind.CRIT_DMG,
@@ -427,7 +428,7 @@ object ArtifactBuildEvaluator {
             SubstatKind.DEF_PCT,
             SubstatKind.ER,
         )
-        return if (isPctStat && raw < 1.0) raw * 100.0 else raw
+        return if (isPctStat && raw < 0.7) raw * 100.0 else raw
     }
 
     private fun gradePiece(rolls: Double): ArtifactBuildGrade = when {

@@ -143,11 +143,61 @@ class AppPreferencesStore(context: Context) {
         }
     }
 
-    suspend fun saveAutoSignInResult(date: String, summary: String, runAtMillis: Long = System.currentTimeMillis()) {
+    suspend fun saveAutoSignInResult(
+        date: String,
+        summary: String,
+        runAtMillis: Long = System.currentTimeMillis(),
+        completedUids: Set<String>? = null,
+    ) {
         dataStore.edit { mutable ->
+            val previousDate = mutable[KEY_AUTO_SIGNIN_DATE].orEmpty()
             mutable[KEY_AUTO_SIGNIN_DATE] = date
             mutable[KEY_AUTO_SIGNIN_SUMMARY] = summary
             mutable[KEY_AUTO_SIGNIN_AT] = runAtMillis
+            if (completedUids != null) {
+                val base = if (previousDate == date) {
+                    mutable[KEY_AUTO_SIGNIN_COMPLETED_UIDS]
+                        .orEmpty()
+                        .split(',')
+                        .filter { it.isNotBlank() }
+                        .toSet()
+                } else {
+                    emptySet()
+                }
+                mutable[KEY_AUTO_SIGNIN_COMPLETED_UIDS] = (base + completedUids)
+                    .filter { it.isNotBlank() }
+                    .sorted()
+                    .joinToString(",")
+            } else if (previousDate != date) {
+                mutable.remove(KEY_AUTO_SIGNIN_COMPLETED_UIDS)
+            }
+        }
+    }
+
+    suspend fun getCompletedSignInUidsForDate(date: String): Set<String> {
+        val prefs = dataStore.data.first()
+        if (prefs[KEY_AUTO_SIGNIN_DATE] != date) return emptySet()
+        return prefs[KEY_AUTO_SIGNIN_COMPLETED_UIDS]
+            .orEmpty()
+            .split(',')
+            .filter { it.isNotBlank() }
+            .toSet()
+    }
+
+    suspend fun mergeMaterialInventory(incoming: Map<Int, Int>) {
+        if (incoming.isEmpty()) return
+        dataStore.edit { mutable ->
+            val current = parseMaterialInventory(mutable[KEY_MATERIAL_INVENTORY].orEmpty()).toMutableMap()
+            incoming.forEach { (id, count) ->
+                if (id > 0 && count > 0) {
+                    current[id] = maxOf(current[id] ?: 0, count)
+                }
+            }
+            if (current.isEmpty()) {
+                mutable.remove(KEY_MATERIAL_INVENTORY)
+            } else {
+                mutable[KEY_MATERIAL_INVENTORY] = encodeMaterialInventory(current)
+            }
         }
     }
 
@@ -173,13 +223,12 @@ class AppPreferencesStore(context: Context) {
     }
 
     suspend fun getOrCreateDeviceId(generator: () -> String): String {
-        val existing = dataStore.data.map { it[KEY_DEVICE_ID] }.first()
-        if (!existing.isNullOrBlank()) return existing
-        val created = generator()
-        dataStore.edit { mutable ->
-            mutable[KEY_DEVICE_ID] = created
+        val prefs = dataStore.edit { mutable ->
+            if (mutable[KEY_DEVICE_ID].isNullOrBlank()) {
+                mutable[KEY_DEVICE_ID] = generator()
+            }
         }
-        return created
+        return checkNotNull(prefs[KEY_DEVICE_ID])
     }
 
     suspend fun getOrCreateDeviceSeed(): Pair<String, Long> {
@@ -223,6 +272,7 @@ class AppPreferencesStore(context: Context) {
         private val KEY_AUTO_SIGNIN_DATE = stringPreferencesKey("miyoushe_auto_signin_date")
         private val KEY_AUTO_SIGNIN_SUMMARY = stringPreferencesKey("miyoushe_auto_signin_summary")
         private val KEY_AUTO_SIGNIN_AT = longPreferencesKey("miyoushe_auto_signin_at")
+        private val KEY_AUTO_SIGNIN_COMPLETED_UIDS = stringPreferencesKey("miyoushe_auto_signin_completed_uids")
         private val KEY_REMINDER_ENABLED = booleanPreferencesKey("game_reminder_enabled")
         private val KEY_REMINDER_RESIN_THRESHOLD = intPreferencesKey("game_reminder_resin_threshold")
         private val KEY_REMINDER_TRANSFORMER = booleanPreferencesKey("game_reminder_transformer")

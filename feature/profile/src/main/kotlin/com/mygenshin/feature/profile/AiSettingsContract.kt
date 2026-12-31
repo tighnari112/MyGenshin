@@ -31,6 +31,9 @@ data class AiProviderForm(
 
     val parsedMaxOutputTokens: Int?
         get() = maxOutputTokensInput.trim().toIntOrNull()?.takeIf { it > 0 }
+
+    override fun toString(): String =
+        "AiProviderForm(name=$name, preset=$preset, baseUrl=$baseUrl, model=$model, apiKey=${if (apiKey.isBlank()) "<empty>" else "<redacted>"}, temperature=$temperature, enableToolCalling=$enableToolCalling)"
 }
 
 internal fun AiProviderForm.updateEndpoint(next: AiProviderForm): AiProviderForm {
@@ -104,6 +107,11 @@ fun validateAiProviderForm(
     if (form.maxOutputTokensInput.isNotBlank() && form.parsedMaxOutputTokens == null) {
         return "最大输出 Token 需为正整数"
     }
+    val ctx = form.parsedContextLength
+    val maxOut = form.parsedMaxOutputTokens
+    if (ctx != null && maxOut != null && maxOut > ctx) {
+        return "最大输出 Token 不能大于上下文窗口"
+    }
     val keyReady = form.apiKey.isNotBlank() || (isEditing && hasExistingApiKey && !form.originChanged)
     if (!origin.isLocal && !keyReady) {
         if (form.originChanged) return "服务商地址已变更，请重新输入新地址的 API Key"
@@ -159,6 +167,9 @@ data class AiSettingsUiState(
 
     val isEditing: Boolean
         get() = editingConfigId != null
+
+    override fun toString(): String =
+        "AiSettingsUiState(configs=${configs.size}, activeConfigId=$activeConfigId, showEditorSheet=$showEditorSheet, editingConfigId=$editingConfigId, form=$form, isSaving=$isSaving)"
 }
 
 sealed interface AiSettingsAction {

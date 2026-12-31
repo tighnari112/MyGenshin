@@ -44,9 +44,12 @@ fun cleanDomainDisplayName(rawName: String): String {
 private val EVENT_TIME_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
+private val GENSHIN_CN_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
+private const val GENSHIN_DAILY_RESET_HOUR: Long = 4L
+
 fun formatEventCountdown(
     endTimeRaw: String,
-    now: LocalDateTime = LocalDateTime.now(),
+    now: LocalDateTime = LocalDateTime.now(GENSHIN_CN_ZONE),
 ): String {
     if (endTimeRaw.isBlank()) return "进行中"
     val end = runCatching { LocalDateTime.parse(endTimeRaw.trim(), EVENT_TIME_FORMATTER) }
@@ -109,9 +112,6 @@ fun dayOfWeekKeyOf(date: LocalDate): DayOfWeekKey {
         DayOfWeek.SUNDAY -> DayOfWeekKey.SUNDAY
     }
 }
-
-private val GENSHIN_CN_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
-private const val GENSHIN_DAILY_RESET_HOUR: Long = 4L
 
 fun genshinServerDate(now: Instant = Instant.now()): LocalDate =
     now.atZone(GENSHIN_CN_ZONE).minusHours(GENSHIN_DAILY_RESET_HOUR).toLocalDate()

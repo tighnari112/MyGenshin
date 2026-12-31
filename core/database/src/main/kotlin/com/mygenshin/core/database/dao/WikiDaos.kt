@@ -392,6 +392,12 @@ interface BuildPlanDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(plan: BuildPlanEntity): Long
 
+    @Transaction
+    suspend fun upsertByTarget(plan: BuildPlanEntity): Long {
+        val existing = findByTarget(plan.targetType, plan.targetId)
+        return upsert(plan.copy(id = existing?.id ?: plan.id))
+    }
+
     @Query("DELETE FROM build_plans WHERE id = :id")
     suspend fun deleteById(id: Long)
 }

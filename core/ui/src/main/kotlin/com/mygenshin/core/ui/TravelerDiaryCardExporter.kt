@@ -674,18 +674,23 @@ object TravelerDiaryCardExporter {
             val dir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
             cleanupStaleCacheFiles(dir)
             val file = File(dir, "MyGenshin_Diary_${month}M_${System.currentTimeMillis()}.png")
-            FileOutputStream(file).use { out ->
-                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
-                    error("图片编码失败")
+            try {
+                FileOutputStream(file).use { out ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                        error("图片编码失败")
+                    }
                 }
-            }
-            val authority = "${context.packageName}.fileprovider"
-            val uri = FileProvider.getUriForFile(context, authority, file)
-            Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = ClipData.newRawUri("旅行者札记月报", uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val authority = "${context.packageName}.fileprovider"
+                val uri = FileProvider.getUriForFile(context, authority, file)
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newRawUri("旅行者札记月报", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            } catch (error: Exception) {
+                file.delete()
+                throw error
             }
         }
     }

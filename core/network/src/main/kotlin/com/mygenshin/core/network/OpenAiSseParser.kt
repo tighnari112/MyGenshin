@@ -163,11 +163,24 @@ class OpenAiToolCallAccumulator {
     }
 
     private val builders = LinkedHashMap<Int, Builder>()
+    private val slotById = LinkedHashMap<String, Int>()
 
     fun accept(deltas: List<OpenAiToolCallDelta>) {
         for (d in deltas) {
-            val b = builders.getOrPut(d.index) { Builder() }
-            if (!d.id.isNullOrBlank()) b.id = d.id
+            val rawId = d.id?.trim().orEmpty()
+            val slotIndex = when {
+                rawId.isNotEmpty() && rawId in slotById -> slotById.getValue(rawId)
+                rawId.isNotEmpty() && builders[d.index]?.id?.isNotBlank() == true && builders[d.index]?.id != rawId -> {
+                    // Proxy omitted `index` (defaulted to 0) on a distinct parallel tool call; allocate a fresh slot.
+                    (builders.keys.maxOrNull() ?: -1) + 1
+                }
+                else -> d.index
+            }
+            val b = builders.getOrPut(slotIndex) { Builder() }
+            if (rawId.isNotEmpty()) {
+                b.id = rawId
+                slotById[rawId] = slotIndex
+            }
             if (!d.name.isNullOrBlank()) b.name += d.name
             if (!d.argumentsDelta.isNullOrEmpty()) b.args.append(d.argumentsDelta)
         }

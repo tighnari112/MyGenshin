@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -20,8 +22,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.itos.coui.shape.CouiShape
+import com.mygenshin.core.designsystem.effect.gsClickable
+import com.mygenshin.core.designsystem.effect.gsSpringPress
+import com.mygenshin.core.designsystem.theme.gsClip
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.chip.ChipTab
@@ -83,14 +90,34 @@ fun GsChip(
             return
         }
     }
-    GsButton(
-        modifier = modifier.height(36.dp).semantics { this.selected = selected },
-        onClick = onClick,
-        primary = selected,
-        contentPadding = PaddingValues(horizontal = 12.dp),
+    val fallbackShape = CouiShape(GsTheme.shapes.chip)
+    val fallbackContainer = if (selected) selectedColor else GsTheme.colorScheme.surfaceContainerHigh
+    val fallbackContent = if (selected) selectedContentColor else GsTheme.colorScheme.onSurface
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .semantics { this.selected = selected }
+            .gsSpringPress(inScrollable = true)
+            .gsClip(GsTheme.shapes.chip)
+            .background(fallbackContainer, fallbackShape)
+            .gsClickable(
+                spotlight = false,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon?.invoke()
-        GsText(label, style = GsTheme.textStyles.body2, maxLines = 1)
+        if (icon != null) {
+            icon()
+            Spacer(Modifier.width(6.dp))
+        }
+        GsText(
+            text = label,
+            style = GsTheme.textStyles.body2,
+            color = fallbackContent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

@@ -122,18 +122,23 @@ class AppContainer(context: Context) {
     )
 
     private val authKeyClient = GachaAuthKeyClient()
+    private val miyoushePlayerDataRepository = MiyoushePlayerDataRepositoryImpl(
+        accountDao = database.accountDao(),
+        playerCacheDao = database.playerCacheDao(),
+        credentialStore = credentialStore,
+        apiClient = miyousheApiClient,
+    )
+    val playerDataRepository: PlayerDataRepository = miyoushePlayerDataRepository
+
     val accountRepository: AccountRepository = MiyousheAccountRepositoryImpl(
         authKeyClient = authKeyClient,
         accountDao = database.accountDao(),
         credentialStore = credentialStore,
         apiClient = miyousheApiClient,
-    )
-
-    val playerDataRepository: PlayerDataRepository = MiyoushePlayerDataRepositoryImpl(
-        accountDao = database.accountDao(),
         playerCacheDao = database.playerCacheDao(),
-        credentialStore = credentialStore,
-        apiClient = miyousheApiClient,
+        onAccountRemoved = { removedUids ->
+            miyoushePlayerDataRepository.clearCachedStateForUids(removedUids)
+        },
     )
 
     val gachaRepository: GachaRepository = GachaRepositoryImpl(
@@ -151,6 +156,7 @@ class AppContainer(context: Context) {
         aiDao = database.aiDao(),
         pinnedGenUiToolDao = database.pinnedGenUiToolDao(),
         preferencesStore = preferencesStore,
+        database = database,
     )
 
     val enkaRepository: EnkaRepository = EnkaRepositoryImpl(
@@ -206,11 +212,12 @@ class AppContainer(context: Context) {
     )
 
     private val appContext: Context = context.applicationContext
-    private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val wikiPreloadLock = Any()
     @Volatile
     private var wikiPreloadJob: Job? = null
 
-    fun startWarmPreload(context: Context = appContext, scope: CoroutineScope = preloadScope) {
+    fun startWarmPreload(context: Context = appContext, scope: CoroutineScope = applicationScope) {
         scope.launch(Dispatchers.IO) {
             // 1. Warm live CN event calendar + ALL banner images immediately
             launch {
@@ -272,7 +279,7 @@ class AppContainer(context: Context) {
         preferencesStore.setAutoSignInEnabled(enabled)
         MiyousheAutoSignInScheduler.syncSchedule(appContext, enabled)
         if (enabled) {
-            preloadScope.launch(Dispatchers.IO) {
+            applicationScope.launch(Dispatchers.IO) {
                 try {
                     MiyousheAutoSignInScheduler.runIfDue(this@AppContainer, force = false)
                 } catch (_: Throwable) {
@@ -306,38 +313,39 @@ class AppContainer(context: Context) {
     )
 
     fun preloadAllWikiAssets(context: Context = appContext) {
-        val existing = wikiPreloadJob
-        if (existing?.isActive == true) return
-        wikiPreloadJob = preloadScope.launch(Dispatchers.IO) {
-            val chars = runCatching { wikiRepository.observeCharacters().first() }.getOrDefault(emptyList())
-            val weapons = runCatching { wikiRepository.observeWeapons().first() }.getOrDefault(emptyList())
-            val artifacts = runCatching { wikiRepository.observeArtifacts().first() }.getOrDefault(emptyList())
-            val materials = runCatching { wikiRepository.observeMaterials().first() }.getOrDefault(emptyList())
-            val domains = runCatching { wikiRepository.observeAllDailyDomains().first() }.getOrDefault(emptyList())
-            val domainMatIds = domains.flatMap { it.rewardMaterialIds }.toSet()
-            val matById = materials.associateBy { it.id }
+        synchronized(wikiPreloadLock) {
+            if (wikiPreloadJob?.isActive == true) return
+            wikiPreloadJob = applicationScope.launch(Dispatchers.IO) {
+                val chars = runCatching { wikiRepository.observeCharacters().first() }.getOrDefault(emptyList())
+                val weapons = runCatching { wikiRepository.observeWeapons().first() }.getOrDefault(emptyList())
+                val artifacts = runCatching { wikiRepository.observeArtifacts().first() }.getOrDefault(emptyList())
+                val materials = runCatching { wikiRepository.observeMaterials().first() }.getOrDefault(emptyList())
+                val domains = runCatching { wikiRepository.observeAllDailyDomains().first() }.getOrDefault(emptyList())
+                val domainMatIds = domains.flatMap { it.rewardMaterialIds }.toSet()
+                val matById = materials.associateBy { it.id }
 
-            // Tier 1: High-frequency visible items warmed into RAM + Disk first
-            val tier1 = buildList {
-                domainMatIds.mapNotNull { matById[it]?.icon }.forEach { add(it) }
-                chars.take(48).forEach { add(it.icon) }
-                weapons.take(32).forEach { add(it.icon) }
-                artifacts.take(24).forEach { add(it.icon) }
-            }
-            gsPreloadIcons(context, tier1)
+                // Tier 1: High-frequency visible items warmed into RAM + Disk first
+                val tier1 = buildList {
+                    domainMatIds.mapNotNull { matById[it]?.icon }.forEach { add(it) }
+                    chars.take(48).forEach { add(it.icon) }
+                    weapons.take(32).forEach { add(it.icon) }
+                    artifacts.take(24).forEach { add(it.icon) }
+                }
+                gsPreloadIcons(context, tier1)
 
-            // Tier 2: 100% of entire Wiki catalog persisted to DiskCache with bounded concurrency
-            val allWikiIcons = buildList {
-                chars.forEach { add(it.icon) }
-                weapons.forEach { add(it.icon) }
-                artifacts.forEach { add(it.icon) }
-                materials.forEach { add(it.icon) }
+                // Tier 2: 100% of entire Wiki catalog persisted to DiskCache with bounded concurrency
+                val allWikiIcons = buildList {
+                    chars.forEach { add(it.icon) }
+                    weapons.forEach { add(it.icon) }
+                    artifacts.forEach { add(it.icon) }
+                    materials.forEach { add(it.icon) }
+                }
+                gsPreloadAllIconsToDisk(
+                    context = context,
+                    icons = allWikiIcons,
+                    concurrency = 8,
+                )
             }
-            gsPreloadAllIconsToDisk(
-                context = context,
-                icons = allWikiIcons,
-                concurrency = 8,
-            )
         }
     }
 }
@@ -352,6 +360,20 @@ class MyGenshinApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         container = AppContainer(this)
         container.startWarmPreload(this, appScope)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::container.isInitialized && level >= TRIM_MEMORY_UI_HIDDEN) {
+            appScope.launch {
+                try {
+                    container.genUiScriptExecutor.releaseAll()
+                } catch (_: Exception) {
+                    // Best-effort VM cleanup on memory trim.
+                }
+            }
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

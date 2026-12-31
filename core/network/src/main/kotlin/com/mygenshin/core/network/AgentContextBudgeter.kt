@@ -81,11 +81,12 @@ object AgentContextBudgeter {
         contextLength: Int? = null,
         maxOutputTokens: Int? = null,
         keepRecentToolGroups: Int = 2,
+        toolsTokens: Int = 0,
     ): BudgetResult {
         val context = contextLength?.takeIf { it > 0 } ?: 65_536
         val output = maxOutputTokens?.takeIf { it > 0 } ?: 4_096
         val margin = maxOf(1024, (context * 0.08).toInt())
-        val available = (context.toLong() - output - margin).coerceAtLeast(0).toInt()
+        val available = (context.toLong() - output - margin - toolsTokens.coerceAtLeast(0)).coerceAtLeast(0).toInt()
         var droppedHistory = 0
         var droppedTools = 0
         var compacted = 0
@@ -130,12 +131,20 @@ object AgentContextBudgeter {
         result += currentUserMessage
         turn.forEachIndexed { index, group -> if (index !in removed) result += group.messages }
 
-        // Last resort: shrink the largest payloads first. Never slice JSON, IDs or replayed function arguments.
+        // Last resort: shrink tool/turn payloads first (never truncate systemMessage at index 0);
+        // only truncate currentUserMessage if total still exceeds available after shrinking all other messages.
+        val userIdx = 1 + (firstHistory until history.size).sumOf { history[it].messages.size }
         if (total > available) {
-            val largestFirst = result.indices.sortedByDescending {
-                estimateTokens(result[it].content.orEmpty()) + estimateTokens(result[it].reasoningContent.orEmpty())
-            }
-            for (index in largestFirst) {
+            val shrinkableIndices = result.indices
+                .filter { idx -> idx != 0 }
+                .sortedWith(
+                    compareByDescending<Int> { result[it].role == "tool" }
+                        .thenBy { idx -> idx == userIdx }
+                        .thenByDescending {
+                            estimateTokens(result[it].content.orEmpty()) + estimateTokens(result[it].reasoningContent.orEmpty())
+                        },
+                )
+            for (index in shrinkableIndices) {
                 if (total <= available) break
                 val msg = result[index]
                 val reasoning = estimateTokens(msg.reasoningContent.orEmpty())

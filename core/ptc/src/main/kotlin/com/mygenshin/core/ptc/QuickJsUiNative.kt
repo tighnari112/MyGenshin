@@ -257,6 +257,9 @@ class QuickJsUiRuntime internal constructor(
         val valueJson = runCatching { parsed["value"]?.toString() ?: "null" }.getOrNull()
             ?: return@withContext UiScriptEvalResult(ok = false, durationMs = dur, error = "UI 返回值嵌套过深")
         val error = (parsed["error"] as? JsonPrimitive)?.contentOrNull
+        if (timedOut || isFatalVmError(error)) {
+            destroyVm(surfaceId)
+        }
 
         UiScriptEvalResult(
             ok = ok,
@@ -265,6 +268,13 @@ class QuickJsUiRuntime internal constructor(
             timedOut = timedOut,
             error = error,
         )
+    }
+
+    private fun isFatalVmError(error: String?): Boolean {
+        if (error.isNullOrBlank()) return false
+        return error.contains("out of memory", ignoreCase = true) ||
+            error.contains("oom", ignoreCase = true) ||
+            error.contains("stack overflow", ignoreCase = true)
     }
 
     override fun closeSession(surfaceId: String, generation: Long): Job = cleanup.launch {

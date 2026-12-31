@@ -2,6 +2,7 @@ package com.mygenshin.core.network
 
 import com.mygenshin.core.model.AiDiscoveredModel
 import com.mygenshin.core.model.AiModelMetadataCatalog
+import com.mygenshin.core.model.AiUrlOrigin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -83,6 +85,7 @@ class OpenAiStreamClient(
         baseUrl: String,
         apiKey: String,
     ): List<AiDiscoveredModel> = withContext(Dispatchers.IO) {
+        requireNotNull(AiUrlOrigin.parse(baseUrl)) { AiUrlOrigin.INVALID_URL }
         val endpoint = normalizeModelsEndpoint(baseUrl)
         val reqBuilder = Request.Builder()
             .url(endpoint)
@@ -132,6 +135,7 @@ class OpenAiStreamClient(
         onReasoningDelta: suspend (String) -> Unit = {},
         onTextDelta: suspend (String) -> Unit,
     ): OpenAiStreamRoundResult {
+        requireNotNull(AiUrlOrigin.parse(baseUrl)) { AiUrlOrigin.INVALID_URL }
         val endpoint = normalizeEndpoint(baseUrl)
         val strictOpenAiReasoning = supportsReasoning && AiModelMetadataCatalog.isStrictOpenAiReasoningModel(model)
         val bodyObj = buildJsonObject {
@@ -400,22 +404,12 @@ class OpenAiStreamClient(
         private const val FALLBACK_SESSION_ID = "mygenshin-default-session"
 
         fun isOpenCodeEndpoint(baseUrl: String): Boolean {
-            val host = baseUrl.trim()
-                .lowercase()
-                .removePrefix("https://")
-                .removePrefix("http://")
-                .substringBefore('/')
-                .substringBefore(':')
+            val host = baseUrl.trim().toHttpUrlOrNull()?.host?.lowercase().orEmpty()
             return host == "opencode.ai" || host.endsWith(".opencode.ai")
         }
 
         fun isOpenRouterEndpoint(baseUrl: String): Boolean {
-            val host = baseUrl.trim()
-                .lowercase()
-                .removePrefix("https://")
-                .removePrefix("http://")
-                .substringBefore('/')
-                .substringBefore(':')
+            val host = baseUrl.trim().toHttpUrlOrNull()?.host?.lowercase().orEmpty()
             return host == "openrouter.ai" || host.endsWith(".openrouter.ai")
         }
 

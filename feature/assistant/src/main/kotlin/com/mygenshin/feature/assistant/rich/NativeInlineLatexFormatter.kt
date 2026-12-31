@@ -170,8 +170,10 @@ internal object NativeInlineLatexFormatter {
 
     /** Formats a 1D inline LaTeX expression into [builder] using native Compose spans. */
     fun appendTo(builder: AnnotatedString.Builder, latex: String) {
+        val trimmed = latex.trim()
+        val state = BooleanArray(1) // [0] = lastCharWasSpace
         builder.withStyle(SpanStyle(fontFeatureSettings = "tnum")) {
-            renderRange(this, latex.trim(), 0, latex.trim().length, inTextMode = false)
+            renderRange(this, trimmed, 0, trimmed.length, inTextMode = false, depth = 0, lastWasSpace = state)
         }
     }
 
@@ -182,13 +184,32 @@ internal object NativeInlineLatexFormatter {
         return builder.toAnnotatedString().text
     }
 
+    private const val MAX_RENDER_DEPTH = 16
+
+    private fun appendChar(builder: AnnotatedString.Builder, ch: Char, lastWasSpace: BooleanArray) {
+        builder.append(ch)
+        lastWasSpace[0] = ch.isWhitespace()
+    }
+
+    private fun appendText(builder: AnnotatedString.Builder, s: String, lastWasSpace: BooleanArray) {
+        if (s.isEmpty()) return
+        builder.append(s)
+        lastWasSpace[0] = s.last().isWhitespace()
+    }
+
     private fun renderRange(
         builder: AnnotatedString.Builder,
         src: String,
         start: Int,
         end: Int,
         inTextMode: Boolean,
+        depth: Int,
+        lastWasSpace: BooleanArray,
     ) {
+        if (depth >= MAX_RENDER_DEPTH) {
+            appendText(builder, src.substring(start, end), lastWasSpace)
+            return
+        }
         var i = start
         while (i < end) {
             val ch = src[i]
@@ -197,10 +218,10 @@ internal object NativeInlineLatexFormatter {
                     val next = src[i + 1]
                     if (!next.isLetter()) {
                         when (next) {
-                            ',', ';', ':', ' ' -> builder.append(' ')
+                            ',', ';', ':', ' ' -> appendChar(builder, ' ', lastWasSpace)
                             '!' -> Unit // negative thin space
-                            '%', '&', '#', '$', '_', '{', '}' -> builder.append(next)
-                            else -> builder.append(next)
+                            '%', '&', '#', '$', '_', '{', '}' -> appendChar(builder, next, lastWasSpace)
+                            else -> appendChar(builder, next, lastWasSpace)
                         }
                         i += 2
                     } else {
@@ -210,7 +231,6 @@ internal object NativeInlineLatexFormatter {
                         i = cmdEnd
                         when {
                             cmd == "left" || cmd == "right" || cmd == "big" || cmd == "Big" || cmd == "bigg" || cmd == "Bigg" -> {
-                                // Skip delimiter sizing prefix; next char is the delimiter itself (or '.' for empty)
                                 while (i < end && src[i] == ' ') i++
                                 if (i < end && src[i] == '.') i++
                             }
@@ -223,24 +243,23 @@ internal object NativeInlineLatexFormatter {
                                     else -> SpanStyle(fontStyle = FontStyle.Normal)
                                 }
                                 builder.withStyle(spanStyle) {
-                                    renderRange(this, src, groupStart, groupEnd, inTextMode = true)
+                                    renderRange(this, src, groupStart, groupEnd, inTextMode = true, depth = depth + 1, lastWasSpace = lastWasSpace)
                                 }
                                 i = afterGroup
                             }
                             cmd in SYMBOL_MAP -> {
                                 val sym = SYMBOL_MAP.getValue(cmd)
                                 if (cmd in SPACED_BINARY_COMMANDS) {
-                                    val needsLeadSpace = builder.length > 0 && !endsWithSpace(builder)
-                                    if (needsLeadSpace) builder.append(' ')
-                                    builder.append(sym)
+                                    if (builder.length > 0 && !lastWasSpace[0]) appendChar(builder, ' ', lastWasSpace)
+                                    appendText(builder, sym, lastWasSpace)
                                     if (i < end && src[i] != ' ' && src[i] != ')' && src[i] != ']') {
-                                        builder.append(' ')
+                                        appendChar(builder, ' ', lastWasSpace)
                                     }
                                 } else {
-                                    builder.append(sym)
+                                    appendText(builder, sym, lastWasSpace)
                                 }
                             }
-                            else -> builder.append(cmd)
+                            else -> appendText(builder, cmd, lastWasSpace)
                         }
                     }
                 }
@@ -256,26 +275,22 @@ internal object NativeInlineLatexFormatter {
                                 baselineShift = if (isSup) BaselineShift.Superscript else BaselineShift.Subscript,
                             ),
                         ) {
-                            renderRange(this, src, groupStart, groupEnd, inTextMode = inTextMode)
+                            renderRange(this, src, groupStart, groupEnd, inTextMode = inTextMode, depth = depth + 1, lastWasSpace = lastWasSpace)
                         }
                         i = afterGroup
                     }
                 }
                 ch == '{' || ch == '}' -> {
-                    // Bare grouping braces
                     i++
                 }
                 ch.isWhitespace() -> {
-                    if (inTextMode) {
-                        builder.append(' ')
-                    } else if (builder.length > 0 && !endsWithSpace(builder)) {
-                        // Preserve single space between tokens when helpful
-                        builder.append(' ')
+                    if (inTextMode || (builder.length > 0 && !lastWasSpace[0])) {
+                        appendChar(builder, ' ', lastWasSpace)
                     }
                     while (i < end && src[i].isWhitespace()) i++
                 }
                 else -> {
-                    builder.append(ch)
+                    appendChar(builder, ch, lastWasSpace)
                     i++
                 }
             }
@@ -307,12 +322,5 @@ internal object NativeInlineLatexFormatter {
             }
         }
         return Triple(start + 1, end, end)
-    }
-
-    private fun endsWithSpace(builder: AnnotatedString.Builder): Boolean {
-        val len = builder.length
-        if (len == 0) return false
-        val str = builder.toAnnotatedString().text
-        return str.isNotEmpty() && str.last().isWhitespace()
     }
 }

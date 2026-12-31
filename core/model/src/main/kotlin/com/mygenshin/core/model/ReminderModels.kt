@@ -57,10 +57,12 @@ object GameReminderEvaluator {
             )
         }
 
-        // 2. Parametric Transformer
+        // 2. Parametric Transformer (supports offline countdown projection via transformerRecoverySeconds)
+        val transformerReady = note.transformerReached ||
+            (note.transformerRecoverySeconds > 0L && elapsedSeconds >= note.transformerRecoverySeconds)
         if (prefs.notifyTransformer &&
             note.transformerObtained &&
-            note.transformerReached &&
+            transformerReady &&
             isCooledDown(ReminderKind.TRANSFORMER, nowMillis, lastNotifiedByKind)
         ) {
             alerts += ReminderAlert(

@@ -172,6 +172,10 @@ fun GsText(
     )
 }
 
+private val couiStandaloneRendererAvailable: Boolean by lazy {
+    Build.VERSION.SDK_INT >= 34 && runCatching { CouiFloatingRenderer.standalone() }.isSuccess
+}
+
 @Composable
 fun GsButton(
     onClick: () -> Unit,
@@ -193,6 +197,10 @@ fun GsButton(
     }
     val colors = when {
         danger && primary -> CouiButtonDefaults.primaryColors(colorScheme.error)
+        danger && transparent -> CouiButtonDefaults.transparentColors(isDark).copy(
+            content = colorScheme.error,
+            disabledContent = colorScheme.error.copy(alpha = 0.38f),
+        )
         danger -> CouiButtonDefaults.secondaryColors(isDark).copy(
             content = colorScheme.error,
             disabledContent = colorScheme.error.copy(alpha = 0.38f),
@@ -201,9 +209,8 @@ fun GsButton(
         transparent -> CouiButtonDefaults.transparentColors(isDark)
         else -> CouiButtonDefaults.secondaryColors(isDark)
     }
-    val safeBackdrop = if (Build.VERSION.SDK_INT >= 34 && GsTheme.effects.blurEnabled) {
-        // Button creates its own renderer and exposes no renderer parameter in 17.0.2.
-        backdrop?.coui?.takeIf { remember { runCatching { CouiFloatingRenderer.standalone() }.isSuccess } }
+    val safeBackdrop = if (Build.VERSION.SDK_INT >= 34 && GsTheme.effects.blurEnabled && couiStandaloneRendererAvailable) {
+        backdrop?.coui
     } else {
         null
     }
@@ -327,20 +334,21 @@ fun GsLinearProgressIndicator(
     trackColor: Color = GsTheme.colorScheme.surfaceContainerHighest,
     height: Dp = 6.dp,
 ) {
-    val clamped = progress.coerceIn(0f, 1f)
+    val clamped = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+    val safeHeight = height.coerceAtLeast(1.dp)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         CouiProgressBar(
-            modifier = modifier.fillMaxWidth().height(maxOf(height, 6.dp)),
+            modifier = modifier.fillMaxWidth().height(maxOf(safeHeight, 6.dp)),
             progress = clamped,
             playing = false,
             showConicLight = false,
             dark = GsTheme.isDark,
-            thickness = height,
+            thickness = safeHeight,
             color = color,
             trackColor = trackColor,
         )
     } else {
-        Canvas(modifier = modifier.fillMaxWidth().height(height)) {
+        Canvas(modifier = modifier.fillMaxWidth().height(safeHeight)) {
             val radius = CornerRadius(size.height / 2f, size.height / 2f)
             drawRoundRect(color = trackColor, cornerRadius = radius)
             if (clamped > 0f) {

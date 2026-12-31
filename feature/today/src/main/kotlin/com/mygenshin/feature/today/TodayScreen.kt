@@ -1190,22 +1190,26 @@ private fun GameEventRow(
     Column(modifier = Modifier.fillMaxWidth()) {
         if (hasBanner) {
             val bannerBackdrop = rememberGsBackdrop()
-            val badgeShape = RoundedCornerShape(GsTheme.shapes.tag)
+            val badgeShape = com.itos.coui.shape.CouiShape(GsTheme.shapes.tag)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(2.6f)
-                    .gsClip(GsTheme.shapes.cardInner)
-                    .background(colorScheme.surfaceContainerHigh),
+                    .gsClip(GsTheme.shapes.cardInner),
             ) {
-                GsNetworkImage(
-                    icon = event.bannerUrl,
-                    contentDescription = event.title,
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .gsBackdropSource(bannerBackdrop),
-                    contentScale = ContentScale.Crop,
-                )
+                        .matchParentSize()
+                        .gsBackdropSource(bannerBackdrop)
+                        .background(colorScheme.surfaceContainerHigh),
+                ) {
+                    GsNetworkImage(
+                        icon = event.bannerUrl,
+                        contentDescription = event.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)

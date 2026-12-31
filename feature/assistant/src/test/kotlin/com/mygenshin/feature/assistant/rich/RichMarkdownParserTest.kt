@@ -270,4 +270,18 @@ class RichMarkdownParserTest {
             ),
         )
     }
+
+    @Test
+    fun `rejects non-https hrefs and handles deeply nested inline tags without stack overflow`() {
+        val md = """<a href="javascript:alert(1)">XSS</a> <a href="http://plain.example">HTTP</a> <a href="https://example.com">OK</a>"""
+        val blocks = RichMarkdownParser.parse(md)
+        val para = blocks.single() as RichBlock.Paragraph
+        val links = para.inlines.filterIsInstance<RichInline.Link>()
+        assertEquals(1, links.size)
+        assertEquals("https://example.com", links.single().url)
+
+        val deep = "<b>".repeat(120) + "safe" + "</b>".repeat(120)
+        val deepBlocks = RichMarkdownParser.parse(deep)
+        assertTrue(deepBlocks.isNotEmpty())
+    }
 }

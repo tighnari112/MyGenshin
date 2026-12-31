@@ -130,18 +130,18 @@ object GsPtcCalculators {
     fun computeWishPlan(args: JsonObject?): JsonObject {
         val explicitPulls = args.int("budget_pulls", "budgetPulls", "pulls", default = -1)
         val incomeInput = WishIncomeInput(
-            currentPrimogems = args.int("current_primogems", "primogems", default = 0).coerceAtLeast(0),
-            currentIntertwinedFates = args.int("current_fates", "fates", default = 0).coerceAtLeast(0),
-            daysRemaining = args.int("days_remaining", "days", default = 21).coerceAtLeast(0),
+            currentPrimogems = args.int("current_primogems", "primogems", default = 0).coerceIn(0, 100_000_000),
+            currentIntertwinedFates = args.int("current_fates", "fates", default = 0).coerceIn(0, 1_000_000),
+            daysRemaining = args.int("days_remaining", "days", default = 21).coerceIn(0, 3_650),
             hasWelkin = args.bool("has_welkin", "welkin", default = false),
             hasBattlePass = args.bool("has_battle_pass", "battle_pass", "bp", default = false),
             abyssStarsPerCycle = args.int("abyss_stars", default = 36).coerceIn(0, 36),
             theaterActsPerCycle = args.int("theater_acts", default = 8).coerceIn(0, 10),
-            extraPrimogems = args.int("extra_primogems", default = 0).coerceAtLeast(0),
+            extraPrimogems = args.int("extra_primogems", default = 0).coerceIn(0, 100_000_000),
             includeEventsEstimate = args.bool("include_events", default = true),
         )
         val budget = WishPlannerEngine.estimateBudget(incomeInput)
-        val effectivePulls = if (explicitPulls >= 0) explicitPulls else budget.totalPulls
+        val effectivePulls = if (explicitPulls >= 0) explicitPulls.coerceAtMost(1_000_000) else budget.totalPulls
         val target = WishPlanTarget(
             targetCharCopies = args.int("target_char_copies", "char_copies", default = 1).coerceIn(0, 7),
             targetWeaponCopies = args.int("target_weapon_copies", "weapon_copies", default = 0).coerceIn(0, 5),

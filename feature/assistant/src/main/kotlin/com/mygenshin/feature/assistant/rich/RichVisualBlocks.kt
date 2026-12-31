@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -85,7 +87,9 @@ internal fun isAllowedOfflineRichMainFrame(
     if (!isForMainFrame) return false
     if (scheme.equals("data", ignoreCase = true)) return true
     if (fullUrl.equals("about:blank", ignoreCase = true)) return true
-    return host.equals(RICH_VIRTUAL_HOST, ignoreCase = true) && path.orEmpty().trimStart('/').isEmpty()
+    return scheme.equals("https", ignoreCase = true) &&
+        host.equals(RICH_VIRTUAL_HOST, ignoreCase = true) &&
+        path.orEmpty().trimStart('/').isEmpty()
 }
 
 /**
@@ -181,7 +185,33 @@ private class RichHeightBridge(
     }
 }
 
-private val MeasuredRichWebHeightCache = LruCache<Int, Float>(128)
+private val MeasuredRichWebHeightCache = LruCache<String, Float>(128)
+private const val RICH_OFFLINE_CSP =
+    "default-src 'none'; script-src 'unsafe-inline' https://rich.local; style-src 'unsafe-inline' https://rich.local; font-src https://rich.local; img-src data:;"
+
+private val TRUSTED_RICH_IMAGE_HOSTS = setOf(
+    "mihoyo.com",
+    "miyoushe.com",
+    "hoyoverse.com",
+    "hoyolab.com",
+    "enka.network",
+    "yatta.top",
+    "ambr.top",
+    "snapgenshin.com",
+    "biligame.com",
+    "hdslb.com",
+    "hakush.in",
+    "honeyhunterworld.com",
+)
+
+private fun parseHttpsHost(rawUrl: String): String? {
+    val uri = runCatching { android.net.Uri.parse(rawUrl.trim()) }.getOrNull() ?: return null
+    if (!uri.scheme.equals("https", ignoreCase = true)) return null
+    return uri.host?.lowercase()?.trimEnd('.')?.takeIf { it.isNotBlank() }
+}
+
+private fun isTrustedRichImageHost(host: String): Boolean =
+    TRUSTED_RICH_IMAGE_HOSTS.any { allowed -> host == allowed || host.endsWith(".$allowed") }
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -194,99 +224,118 @@ private fun OfflineSandboxedWebView(
     allowPinchZoom: Boolean = false,
     onRenderError: ((String) -> Unit)? = null,
 ) {
-    val htmlKey = remember(html) { html.hashCode() }
-    var contentHeightDp by remember(htmlKey) {
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val cacheKey = remember(html, screenWidthDp) { "$screenWidthDp|$html" }
+    val heightState = remember {
         mutableFloatStateOf(
-            MeasuredRichWebHeightCache.get(htmlKey)?.coerceIn(minHeightDp, maxHeightDp) ?: initialHeightDp,
+            MeasuredRichWebHeightCache.get(cacheKey)?.coerceIn(minHeightDp, maxHeightDp) ?: initialHeightDp,
         )
     }
-    var lastLoadedHtml by remember { mutableStateOf("") }
-    val webViewHolder = remember { arrayOfNulls<WebView>(1) }
+    var recreateGeneration by remember { mutableIntStateOf(0) }
     val currentMinHeight by rememberUpdatedState(minHeightDp)
     val currentMaxHeight by rememberUpdatedState(maxHeightDp)
-    val currentHtmlKey by rememberUpdatedState(htmlKey)
+    val currentCacheKey by rememberUpdatedState(cacheKey)
     val currentOnRenderError by rememberUpdatedState(onRenderError)
 
-    DisposableEffect(Unit) {
-        onDispose {
-            val wv = webViewHolder[0]
-            webViewHolder[0] = null
-            if (wv != null) {
-                try {
-                    wv.stopLoading()
-                    wv.removeJavascriptInterface("GsRichBridge")
-                    wv.loadUrl("about:blank")
-                    wv.removeAllViews()
-                    wv.destroy()
-                } catch (_: Throwable) {
-                    // Best-effort teardown when leaving LazyColumn composition.
-                }
-            }
+    LaunchedEffect(cacheKey, minHeightDp, maxHeightDp) {
+        val cached = MeasuredRichWebHeightCache.get(cacheKey)?.coerceIn(minHeightDp, maxHeightDp)
+        if (cached != null && kotlin.math.abs(cached - heightState.floatValue) >= 1.5f) {
+            heightState.floatValue = cached
         }
     }
 
-    AndroidView(
-        factory = { ctx ->
-            val appCtx = ctx.applicationContext
-            WebView(ctx).apply {
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                isVerticalScrollBarEnabled = allowPinchZoom
-                isHorizontalScrollBarEnabled = true
-                overScrollMode = WebView.OVER_SCROLL_NEVER
-                settings.apply {
-                    javaScriptEnabled = true
-                    domStorageEnabled = false
-                    allowFileAccess = false
-                    allowContentAccess = false
-                    blockNetworkLoads = true
-                    javaScriptCanOpenWindowsAutomatically = false
-                    setSupportMultipleWindows(false)
-                    cacheMode = WebSettings.LOAD_NO_CACHE
-                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    setSupportZoom(allowPinchZoom)
-                    builtInZoomControls = allowPinchZoom
-                    displayZoomControls = false
+    androidx.compose.runtime.key(recreateGeneration) {
+        var lastLoadedHtml by remember { mutableStateOf("") }
+        val webViewHolder = remember { arrayOfNulls<WebView>(1) }
+
+        DisposableEffect(Unit) {
+            onDispose {
+                val wv = webViewHolder[0]
+                webViewHolder[0] = null
+                if (wv != null) {
+                    try {
+                        wv.stopLoading()
+                        wv.removeJavascriptInterface("GsRichBridge")
+                        wv.loadUrl("about:blank")
+                        wv.removeAllViews()
+                        wv.destroy()
+                    } catch (_: Throwable) {
+                        // Best-effort teardown when leaving LazyColumn composition.
+                    }
                 }
-                webViewClient = OfflineRichAssetWebViewClient(
-                    appContext = appCtx,
-                    onProcessGone = { post { currentOnRenderError?.invoke("离线渲染进程已重启") } },
-                )
-                addJavascriptInterface(
-                    RichHeightBridge(
-                        onHeightDp = { h ->
+            }
+        }
+
+        AndroidView(
+            factory = { ctx ->
+                val appCtx = ctx.applicationContext
+                WebView(ctx).apply {
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    isVerticalScrollBarEnabled = allowPinchZoom
+                    isHorizontalScrollBarEnabled = true
+                    overScrollMode = WebView.OVER_SCROLL_NEVER
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = false
+                        allowFileAccess = false
+                        allowContentAccess = false
+                        blockNetworkLoads = true
+                        javaScriptCanOpenWindowsAutomatically = false
+                        setSupportMultipleWindows(false)
+                        cacheMode = WebSettings.LOAD_NO_CACHE
+                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        setSupportZoom(allowPinchZoom)
+                        builtInZoomControls = allowPinchZoom
+                        displayZoomControls = false
+                    }
+                    webViewClient = OfflineRichAssetWebViewClient(
+                        appContext = appCtx,
+                        onProcessGone = {
                             post {
-                                val next = h.coerceIn(currentMinHeight, currentMaxHeight)
-                                if (kotlin.math.abs(next - contentHeightDp) >= 1.5f) {
-                                    MeasuredRichWebHeightCache.put(currentHtmlKey, next)
-                                    contentHeightDp = next
+                                currentOnRenderError?.invoke("离线渲染进程已重启")
+                                if (recreateGeneration < 2) {
+                                    recreateGeneration++
                                 }
                             }
                         },
-                        onRenderError = { err ->
-                            post { currentOnRenderError?.invoke(err) }
-                        },
-                    ),
-                    "GsRichBridge",
-                )
-                webViewHolder[0] = this
-            }
-        },
-        update = { webView ->
-            if (lastLoadedHtml != html) {
-                lastLoadedHtml = html
-                webView.loadDataWithBaseURL(
-                    RICH_BASE_URL,
-                    html,
-                    "text/html",
-                    "UTF-8",
-                    null,
-                )
-            }
-        },
-        modifier = modifier
-            .fillMaxWidth()
-            .height(contentHeightDp.dp),
-    )
+                    )
+                    addJavascriptInterface(
+                        RichHeightBridge(
+                            onHeightDp = { h ->
+                                post {
+                                    val next = h.coerceIn(currentMinHeight, currentMaxHeight)
+                                    if (kotlin.math.abs(next - heightState.floatValue) >= 1.5f) {
+                                        MeasuredRichWebHeightCache.put(currentCacheKey, next)
+                                        heightState.floatValue = next
+                                    }
+                                }
+                            },
+                            onRenderError = { err ->
+                                post { currentOnRenderError?.invoke(err) }
+                            },
+                        ),
+                        "GsRichBridge",
+                    )
+                    webViewHolder[0] = this
+                }
+            },
+            update = { webView ->
+                if (lastLoadedHtml != html) {
+                    lastLoadedHtml = html
+                    webView.loadDataWithBaseURL(
+                        RICH_BASE_URL,
+                        html,
+                        "text/html",
+                        "UTF-8",
+                        null,
+                    )
+                }
+            },
+            modifier = modifier
+                .fillMaxWidth()
+                .height(heightState.floatValue.dp),
+        )
+    }
 }
 
 @Composable
@@ -491,15 +540,19 @@ internal fun RichMermaidBlockCard(
     val primaryHex = colorScheme.primary.toCssHex()
     val surfaceHex = colorScheme.surfaceContainer.toCssHex()
     val outlineHex = colorScheme.outline.toCssHex()
-    val html = remember(diagram, isDark, textHex, primaryHex, surfaceHex, outlineHex) {
-        buildMermaidHtml(
-            diagram = diagram,
-            isDark = isDark,
-            textColor = textHex,
-            primaryColor = primaryHex,
-            surfaceColor = surfaceHex,
-            outlineColor = outlineHex,
-        )
+    val html = remember(diagram, isClosed, isDark, textHex, primaryHex, surfaceHex, outlineHex) {
+        if (!isClosed) {
+            ""
+        } else {
+            buildMermaidHtml(
+                diagram = diagram,
+                isDark = isDark,
+                textColor = textHex,
+                primaryColor = primaryHex,
+                surfaceColor = surfaceHex,
+                outlineColor = outlineHex,
+            )
+        }
     }
 
     Column(
@@ -597,6 +650,7 @@ internal fun RichMermaidBlockCard(
         show = showZoomDialog,
         title = "Mermaid 图表预览",
         onDismissRequest = { showZoomDialog = false },
+        dismissText = "关闭",
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -608,13 +662,6 @@ internal fun RichMermaidBlockCard(
                 minHeightDp = 240f,
                 maxHeightDp = 460f,
                 allowPinchZoom = true,
-            )
-            Spacer(Modifier.height(12.dp))
-            GsTextButton(
-                text = "关闭",
-                onClick = { showZoomDialog = false },
-                modifier = Modifier.fillMaxWidth(),
-                primary = true,
             )
         }
     }
@@ -739,6 +786,7 @@ internal fun RichSvgBlockCard(
         show = showZoomDialog,
         title = "SVG 预览",
         onDismissRequest = { showZoomDialog = false },
+        dismissText = "关闭",
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -752,13 +800,6 @@ internal fun RichSvgBlockCard(
                     .heightIn(min = 160.dp, max = 420.dp),
                 contentScale = ContentScale.Fit,
             )
-            Spacer(Modifier.height(12.dp))
-            GsTextButton(
-                text = "关闭",
-                onClick = { showZoomDialog = false },
-                modifier = Modifier.fillMaxWidth(),
-                primary = true,
-            )
         }
     }
 }
@@ -770,7 +811,47 @@ internal fun RichImageBlockCard(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = GsTheme.colorScheme
+    val host = remember(url) { parseHttpsHost(url) }
+    val trusted = remember(host) { host != null && isTrustedRichImageHost(host) }
+    var userApprovedExternal by remember(url) { mutableStateOf(false) }
     var showLightbox by remember(url) { mutableStateOf(false) }
+
+    if (host == null) return
+
+    if (!trusted && !userApprovedExternal) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .gsClip(GsTheme.shapes.cardInner)
+                .gsBackground(colorScheme.surfaceContainerHigh, GsTheme.shapes.cardInner)
+                .gsBorder(0.75.dp, colorScheme.outline.copy(alpha = 0.35f), GsTheme.shapes.cardInner)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                GsText(
+                    text = alt.ifBlank { "外部图片" },
+                    style = GsTheme.textStyles.footnote1,
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                GsText(
+                    text = "来源：$host（默认不自动加载外部图片）",
+                    style = GsTheme.textStyles.footnote2,
+                    color = colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
+            }
+            GsTextButton(
+                text = "加载图片",
+                onClick = { userApprovedExternal = true },
+                minHeight = 32.dp,
+                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        return
+    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -810,6 +891,7 @@ internal fun RichImageBlockCard(
         show = showLightbox,
         title = alt.ifBlank { "图片预览" },
         onDismissRequest = { showLightbox = false },
+        dismissText = "关闭",
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             AsyncImage(
@@ -820,13 +902,6 @@ internal fun RichImageBlockCard(
                     .heightIn(min = 160.dp, max = 440.dp)
                     .gsClip(GsTheme.shapes.cardInner),
                 contentScale = ContentScale.Fit,
-            )
-            Spacer(Modifier.height(12.dp))
-            GsTextButton(
-                text = "关闭",
-                onClick = { showLightbox = false },
-                modifier = Modifier.fillMaxWidth(),
-                primary = true,
             )
         }
     }
@@ -855,6 +930,7 @@ private fun buildKatexDisplayHtml(
         <html>
         <head>
           <meta charset="utf-8"/>
+          <meta http-equiv="Content-Security-Policy" content="$RICH_OFFLINE_CSP"/>
           <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
           <link rel="stylesheet" href="katex/katex.min.css"/>
           <script src="katex/katex.min.js"></script>
@@ -961,6 +1037,7 @@ private fun buildKatexInlineParagraphHtml(
         <html>
         <head>
           <meta charset="utf-8"/>
+          <meta http-equiv="Content-Security-Policy" content="$RICH_OFFLINE_CSP"/>
           <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
           <link rel="stylesheet" href="katex/katex.min.css"/>
           <script src="katex/katex.min.js"></script>
@@ -1067,6 +1144,7 @@ private fun buildKatexTableHtml(
         <html>
         <head>
           <meta charset="utf-8"/>
+          <meta http-equiv="Content-Security-Policy" content="$RICH_OFFLINE_CSP"/>
           <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
           <link rel="stylesheet" href="katex/katex.min.css"/>
           <script src="katex/katex.min.js"></script>
@@ -1192,6 +1270,7 @@ private fun buildMermaidHtml(
         <html>
         <head>
           <meta charset="utf-8"/>
+          <meta http-equiv="Content-Security-Policy" content="$RICH_OFFLINE_CSP"/>
           <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=3"/>
           <script src="mermaid/mermaid.min.js"></script>
           <style>

@@ -123,12 +123,10 @@ internal fun GenUiRenderNode(
     nodeId: String,
     scopePrefix: String,
     depth: Int,
-    expandedCounter: IntArray,
     ctx: GenUiRenderContext,
     modifier: Modifier = Modifier,
 ) {
     if (depth > ctx.budget.maxTreeDepth) return
-    if (expandedCounter[0] >= ctx.budget.maxExpandedNodes) return
     val node = ctx.surface.componentsById[nodeId] ?: return
     if (depth == 1 && ctx.rootHeaderAction != null &&
         node.component != "Column" && node.component != "Card" && node.component != "GsTeamRoster"
@@ -139,7 +137,6 @@ internal fun GenUiRenderNode(
                 nodeId = nodeId,
                 scopePrefix = scopePrefix,
                 depth = depth,
-                expandedCounter = expandedCounter,
                 ctx = ctx.copy(rootHeaderAction = null),
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -147,17 +144,16 @@ internal fun GenUiRenderNode(
         }
         return
     }
-    expandedCounter[0]++
 
     when (node.component) {
         // ---------------- Layout Primitives ----------------
-        "Column" -> RenderColumn(node, scopePrefix, depth, expandedCounter, ctx, modifier)
-        "Row" -> RenderRow(node, scopePrefix, depth, expandedCounter, ctx, modifier)
-        "Grid" -> RenderGrid(node, scopePrefix, depth, expandedCounter, ctx, modifier)
-        "Card" -> RenderCard(node, scopePrefix, depth, expandedCounter, ctx, modifier)
-        "Tabs" -> RenderTabs(node, scopePrefix, depth, expandedCounter, ctx, modifier)
-        "Collapsible" -> RenderCollapsible(node, scopePrefix, depth, expandedCounter, ctx, modifier)
-        "List" -> RenderList(node, scopePrefix, depth, expandedCounter, ctx, modifier)
+        "Column" -> RenderColumn(node, scopePrefix, depth, ctx, modifier)
+        "Row" -> RenderRow(node, scopePrefix, depth, ctx, modifier)
+        "Grid" -> RenderGrid(node, scopePrefix, depth, ctx, modifier)
+        "Card" -> RenderCard(node, scopePrefix, depth, ctx, modifier)
+        "Tabs" -> RenderTabs(node, scopePrefix, depth, ctx, modifier)
+        "Collapsible" -> RenderCollapsible(node, scopePrefix, depth, ctx, modifier)
+        "List" -> RenderList(node, scopePrefix, depth, ctx, modifier)
         "Divider" -> Divider(modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
         "Spacer" -> {
             val dp = (node.props["size"] as? JsonPrimitive)?.intOrNull?.coerceIn(2, 48) ?: 8
@@ -208,6 +204,7 @@ private fun resolveChildrenList(
     node: GenUiComponentNode,
     dataModel: JsonObject,
     scopePrefix: String,
+    maxItems: Int = 64,
 ): List<Pair<String, String>> {
     val result = mutableListOf<Pair<String, String>>()
     (node.props["child"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { cid ->
@@ -215,7 +212,7 @@ private fun resolveChildrenList(
     }
     when (val childrenEl = node.props["children"]) {
         is JsonArray -> {
-            childrenEl.forEach { el ->
+            childrenEl.take(maxItems).forEach { el ->
                 val cid = (el as? JsonPrimitive)?.contentOrNull
                 if (!cid.isNullOrBlank()) result += cid to scopePrefix
             }
@@ -226,7 +223,7 @@ private fun resolveChildrenList(
             if (templateId.isNotBlank() && listPath.isNotBlank()) {
                 val resolved = JsonPointer.resolvePath(listPath, scopePrefix)
                 val arr = JsonPointer.get(dataModel, resolved) as? JsonArray
-                val count = arr?.size ?: 0
+                val count = (arr?.size ?: 0).coerceAtMost(maxItems)
                 for (i in 0 until count) {
                     result += templateId to "$resolved/$i"
                 }
@@ -242,12 +239,11 @@ private fun RenderColumn(
     node: GenUiComponentNode,
     scopePrefix: String,
     depth: Int,
-    expandedCounter: IntArray,
     ctx: GenUiRenderContext,
     modifier: Modifier,
 ) {
     val gap = (node.props["gap"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 24) ?: 8
-    val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix)
+    val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix, ctx.budget.maxExpandedNodes)
     val rootAction = if (depth == 1) ctx.rootHeaderAction else null
     val childCtx = if (rootAction != null) ctx.copy(rootHeaderAction = null) else ctx
     Column(
@@ -264,18 +260,18 @@ private fun RenderColumn(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
-                            GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, childCtx)
+                            GenUiRenderNode(cid, childScope, depth + 1, childCtx)
                         }
                         rootAction()
                     }
                 } else {
                     Box(modifier = Modifier.fillMaxWidth()) {
-                        GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, childCtx)
+                        GenUiRenderNode(cid, childScope, depth + 1, childCtx)
                         Box(modifier = Modifier.align(Alignment.TopEnd)) { rootAction() }
                     }
                 }
             } else {
-                GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, childCtx)
+                GenUiRenderNode(cid, childScope, depth + 1, childCtx)
             }
         }
     }
@@ -287,13 +283,12 @@ private fun RenderRow(
     node: GenUiComponentNode,
     scopePrefix: String,
     depth: Int,
-    expandedCounter: IntArray,
     ctx: GenUiRenderContext,
     modifier: Modifier,
 ) {
     val gap = (node.props["gap"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 24) ?: 8
     val wrap = (node.props["wrap"] as? JsonPrimitive)?.booleanOrNull ?: false
-    val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix)
+    val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix, ctx.budget.maxExpandedNodes)
     if (wrap) {
         FlowRow(
             modifier = modifier.fillMaxWidth(),
@@ -301,7 +296,7 @@ private fun RenderRow(
             verticalArrangement = Arrangement.spacedBy(gap.dp),
         ) {
             children.forEach { (cid, childScope) ->
-                GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
+                GenUiRenderNode(cid, childScope, depth + 1, ctx)
             }
         }
     } else {
@@ -315,7 +310,7 @@ private fun RenderRow(
                     verticalArrangement = Arrangement.spacedBy(gap.dp),
                 ) {
                     children.forEach { (cid, childScope) ->
-                        GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx, Modifier.fillMaxWidth())
+                        GenUiRenderNode(cid, childScope, depth + 1, ctx, Modifier.fillMaxWidth())
                     }
                 }
             } else {
@@ -326,7 +321,7 @@ private fun RenderRow(
                 ) {
                     children.forEach { (cid, childScope) ->
                         Box(modifier = Modifier.weight(1f)) {
-                            GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx, Modifier.fillMaxWidth())
+                            GenUiRenderNode(cid, childScope, depth + 1, ctx, Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -340,13 +335,12 @@ private fun RenderGrid(
     node: GenUiComponentNode,
     scopePrefix: String,
     depth: Int,
-    expandedCounter: IntArray,
     ctx: GenUiRenderContext,
     modifier: Modifier,
 ) {
     val requestedColumns = (node.props["columns"] as? JsonPrimitive)?.intOrNull?.coerceIn(1, 4) ?: 2
     val gap = (node.props["gap"] as? JsonPrimitive)?.intOrNull?.coerceIn(4, 20) ?: 8
-    val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix)
+    val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix, ctx.budget.maxExpandedNodes)
     val hasHeavyChild = children.any { (cid, _) ->
         containsHeavyComponent(cid, ctx.surface.componentsById, includeMetricGrid = true)
     }
@@ -362,7 +356,7 @@ private fun RenderGrid(
             children.chunked(columns).forEach { rowItems ->
                 if (columns == 1) {
                     val (cid, childScope) = rowItems.first()
-                    GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx, Modifier.fillMaxWidth())
+                    GenUiRenderNode(cid, childScope, depth + 1, ctx, Modifier.fillMaxWidth())
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -371,7 +365,7 @@ private fun RenderGrid(
                     ) {
                         rowItems.forEach { (cid, childScope) ->
                             Box(modifier = Modifier.weight(1f)) {
-                                GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
+                                GenUiRenderNode(cid, childScope, depth + 1, ctx)
                             }
                         }
                         repeat(columns - rowItems.size) {
@@ -408,13 +402,12 @@ private fun RenderCard(
     node: GenUiComponentNode,
     scopePrefix: String,
     depth: Int,
-    expandedCounter: IntArray,
     ctx: GenUiRenderContext,
     modifier: Modifier,
 ) {
     val title = DynamicValueEvaluator.resolveString(node.props["title"], ctx.surface.dataModel, scopePrefix)
     val subtitle = DynamicValueEvaluator.resolveString(node.props["subtitle"], ctx.surface.dataModel, scopePrefix)
-    val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix)
+    val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix, ctx.budget.maxExpandedNodes)
     val rootAction = if (depth == 1) ctx.rootHeaderAction else null
     val childCtx = if (rootAction != null) ctx.copy(rootHeaderAction = null) else ctx
     GenUiNestedCard(modifier = modifier) {
@@ -444,7 +437,7 @@ private fun RenderCard(
             }
         }
         children.forEach { (cid, childScope) ->
-            GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, childCtx)
+            GenUiRenderNode(cid, childScope, depth + 1, childCtx)
         }
     }
 }
@@ -454,7 +447,6 @@ private fun RenderTabs(
     node: GenUiComponentNode,
     scopePrefix: String,
     depth: Int,
-    expandedCounter: IntArray,
     ctx: GenUiRenderContext,
     modifier: Modifier,
 ) {
@@ -490,7 +482,7 @@ private fun RenderTabs(
                 }
             },
         )
-        GenUiRenderNode(tabDefs[boundIndex].second, scopePrefix, depth + 1, expandedCounter, ctx)
+        GenUiRenderNode(tabDefs[boundIndex].second, scopePrefix, depth + 1, ctx)
     }
 }
 
@@ -499,7 +491,6 @@ private fun RenderCollapsible(
     node: GenUiComponentNode,
     scopePrefix: String,
     depth: Int,
-    expandedCounter: IntArray,
     ctx: GenUiRenderContext,
     modifier: Modifier,
 ) {
@@ -507,7 +498,7 @@ private fun RenderCollapsible(
         .ifBlank { "展开详情" }
     val defaultExpanded = (node.props["expanded"] as? JsonPrimitive)?.booleanOrNull ?: false
     var expanded by remember(node.id) { mutableStateOf(defaultExpanded) }
-    val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix)
+    val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix, ctx.budget.maxExpandedNodes)
     val colorScheme = GsTheme.colorScheme
 
     Column(
@@ -526,7 +517,7 @@ private fun RenderCollapsible(
         )
         if (expanded) {
             children.forEach { (cid, childScope) ->
-                GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
+                GenUiRenderNode(cid, childScope, depth + 1, ctx)
             }
         }
     }
@@ -537,19 +528,18 @@ private fun RenderList(
     node: GenUiComponentNode,
     scopePrefix: String,
     depth: Int,
-    expandedCounter: IntArray,
     ctx: GenUiRenderContext,
     modifier: Modifier,
 ) {
     val gap = (node.props["gap"] as? JsonPrimitive)?.intOrNull?.coerceIn(0, 24) ?: 8
     val dividers = (node.props["dividers"] as? JsonPrimitive)?.booleanOrNull ?: false
-    val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix)
+    val children = resolveChildrenList(node, ctx.surface.dataModel, scopePrefix, ctx.budget.maxExpandedNodes)
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(gap.dp),
     ) {
         children.forEachIndexed { idx, (cid, childScope) ->
-            GenUiRenderNode(cid, childScope, depth + 1, expandedCounter, ctx)
+            GenUiRenderNode(cid, childScope, depth + 1, ctx)
             if (dividers && idx < children.lastIndex) {
                 Divider()
             }
@@ -946,6 +936,28 @@ private fun RenderDataTable(
     }
 }
 
+private val TRUSTED_GENUI_IMAGE_HOSTS = setOf(
+    "mihoyo.com",
+    "miyoushe.com",
+    "hoyoverse.com",
+    "hoyolab.com",
+    "enka.network",
+    "yatta.top",
+    "ambr.top",
+    "snapgenshin.com",
+    "biligame.com",
+    "hdslb.com",
+    "hakush.in",
+    "honeyhunterworld.com",
+)
+
+internal fun isTrustedGenUiImageUrl(raw: String): Boolean {
+    val uri = runCatching { android.net.Uri.parse(raw.trim()) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    val host = uri.host?.lowercase()?.trimEnd('.')?.takeIf { it.isNotBlank() } ?: return false
+    return TRUSTED_GENUI_IMAGE_HOSTS.any { allowed -> host == allowed || host.endsWith(".$allowed") }
+}
+
 @Composable
 private fun RenderImage(
     node: GenUiComponentNode,
@@ -954,7 +966,7 @@ private fun RenderImage(
     modifier: Modifier,
 ) {
     val url = DynamicValueEvaluator.resolveString(node.props["url"], ctx.surface.dataModel, scopePrefix)
-    if (url.isBlank()) return
+    if (url.isBlank() || !isTrustedGenUiImageUrl(url)) return
     val heightDp = (node.props["height"] as? JsonPrimitive)?.intOrNull?.coerceIn(48, 280) ?: 120
     val caption = DynamicValueEvaluator.resolveString(node.props["caption"], ctx.surface.dataModel, scopePrefix)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1007,8 +1019,28 @@ private fun RenderButton(
             if (resolved != null) put(k, resolved)
         }
     }
-    val completedKey = "$eventName:${(resolvedContext["title"] as? JsonPrimitive)?.contentOrNull.orEmpty()}"
-    val isCompleted = eventName.isNotBlank() && completedKey in ctx.completedActionKeys
+    val candidateKeys = buildList {
+        val title = (resolvedContext["title"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        if (title.isNotBlank()) add("$eventName:$title")
+        val targetName = (resolvedContext["characterName"] as? JsonPrimitive)?.contentOrNull
+            ?: (resolvedContext["weaponName"] as? JsonPrimitive)?.contentOrNull
+            ?: (resolvedContext["name"] as? JsonPrimitive)?.contentOrNull
+            ?: ""
+        if (targetName.isNotBlank()) add("$eventName:$targetName")
+        val members = (resolvedContext["members"] as? JsonArray)
+            ?.mapNotNull { el ->
+                when (el) {
+                    is JsonPrimitive -> el.contentOrNull
+                    is JsonObject -> (el["name"] as? JsonPrimitive)?.contentOrNull
+                    else -> null
+                }?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            .orEmpty()
+        if (title.isNotBlank() && members.isNotEmpty()) {
+            add("$eventName:${title.trim().lowercase()}|${members.joinToString(",") { it.lowercase() }}")
+        }
+    }
+    val isCompleted = eventName.isNotBlank() && candidateKeys.any { it in ctx.completedActionKeys }
 
     GsControlSurface(modifier) { backdrop ->
         GsTextButton(

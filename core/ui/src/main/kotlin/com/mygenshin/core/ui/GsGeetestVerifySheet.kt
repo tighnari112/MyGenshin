@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -346,7 +345,7 @@ private fun GeetestInteractiveWebView(
 
                 val cookieManager = CookieManager.getInstance()
                 cookieManager.setAcceptCookie(true)
-                cookieManager.setAcceptThirdPartyCookies(this, true)
+                cookieManager.setAcceptThirdPartyCookies(this, false)
 
                 // Prevent parent sheet/scroll container from stealing Geetest slider drag events
                 setOnTouchListener { v, _ ->
@@ -354,16 +353,48 @@ private fun GeetestInteractiveWebView(
                     false
                 }
 
-                webChromeClient = WebChromeClient()
-                webViewClient = WebViewClient()
-                addJavascriptInterface(
-                    GeetestJsBridge(
-                        mainHandler = mainHandler,
-                        onSuccess = { latestOnSuccess(it) },
-                        onError = { latestOnError(it) },
-                    ),
-                    "GeetestBridge",
-                )
+                webChromeClient = object : WebChromeClient() {
+                    override fun onJsPrompt(
+                        view: WebView?,
+                        url: String?,
+                        message: String?,
+                        defaultValue: String?,
+                        result: android.webkit.JsPromptResult?,
+                    ): Boolean {
+                        if (result == null) return false
+                        val isTrustedOrigin = url != null && url.startsWith(GEETEST_BASE_URL)
+                        if (isTrustedOrigin && message == GEETEST_PROMPT_SUCCESS && !defaultValue.isNullOrBlank()) {
+                            val parts = defaultValue.split('\u001F')
+                            if (parts.size >= 3) {
+                                mainHandler.post {
+                                    latestOnSuccess(
+                                        GeetestValidation(
+                                            challenge = parts[0],
+                                            validate = parts[1],
+                                            seccode = parts[2],
+                                        ),
+                                    )
+                                }
+                            }
+                            result.confirm("")
+                            return true
+                        }
+                        if (isTrustedOrigin && message == GEETEST_PROMPT_ERROR) {
+                            val errMsg = defaultValue.orEmpty().ifBlank { "极验组件加载失败，请点击重新获取验证" }
+                            mainHandler.post { latestOnError(errMsg) }
+                            result.confirm("")
+                            return true
+                        }
+                        result.cancel()
+                        return true
+                    }
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                    ): Boolean = true
+                }
                 // Tag and initial load happen once inside `update` so Geetest's single-use
                 // challenge is never initialized twice on mount.
                 webViewHolder[0] = this
@@ -388,38 +419,12 @@ private fun GeetestInteractiveWebView(
 
     DisposableEffect(Unit) {
         onDispose {
+            mainHandler.removeCallbacksAndMessages(null)
             webViewHolder[0]?.apply {
-                removeJavascriptInterface("GeetestBridge")
                 stopLoading()
                 destroy()
             }
             webViewHolder[0] = null
-        }
-    }
-}
-
-private class GeetestJsBridge(
-    private val mainHandler: Handler,
-    private val onSuccess: (GeetestValidation) -> Unit,
-    private val onError: (String) -> Unit,
-) {
-    @JavascriptInterface
-    fun onGeetestSuccess(challenge: String, validate: String, seccode: String) {
-        mainHandler.post {
-            onSuccess(
-                GeetestValidation(
-                    challenge = challenge,
-                    validate = validate,
-                    seccode = seccode,
-                ),
-            )
-        }
-    }
-
-    @JavascriptInterface
-    fun onGeetestError(message: String) {
-        mainHandler.post {
-            onError(message.ifBlank { "极验组件加载失败，请点击重新获取验证" })
         }
     }
 }
@@ -454,6 +459,7 @@ private fun buildGeetestHtml(
         <html lang="zh-CN">
         <head>
           <meta charset="UTF-8" />
+          <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://*.geetest.com https://*.geevisit.com; style-src 'unsafe-inline' https://*.geetest.com https://*.geevisit.com; img-src data: https://*.geetest.com https://*.geevisit.com; connect-src https://*.geetest.com https://*.geevisit.com; font-src data: https://*.geetest.com https://*.geevisit.com; frame-src https://*.geetest.com https://*.geevisit.com;" />
           <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
           <style>
             html, body {
@@ -539,9 +545,7 @@ private fun buildGeetestHtml(
                       var vl = String(result.geetest_validate).trim();
                       var sc = (result.geetest_seccode ? String(result.geetest_seccode).trim() : (vl + "|jordan"));
                       setStatus("验证通过，正在提交…");
-                      if (window.GeetestBridge) {
-                        window.GeetestBridge.onGeetestSuccess(ch, vl, sc);
-                      }
+                      window.prompt("$GEETEST_PROMPT_SUCCESS", ch + "\u001F" + vl + "\u001F" + sc);
                     }
                   });
                   captchaObj.onClose(function() {
@@ -552,9 +556,7 @@ private fun buildGeetestHtml(
                   captchaObj.onError(function(err) {
                     var msg = (err && err.msg) ? ("极验验证出错：" + err.msg) : "极验验证出错，请重试";
                     setStatus(msg);
-                    if (window.GeetestBridge) {
-                      window.GeetestBridge.onGeetestError(msg);
-                    }
+                    window.prompt("$GEETEST_PROMPT_ERROR", msg);
                   });
                 });
               }
@@ -562,9 +564,7 @@ private fun buildGeetestHtml(
               function loadNextScript() {
                 if (idx >= scripts.length) {
                   setStatus("无法加载极验验证脚本，请检查网络后重试");
-                  if (window.GeetestBridge) {
-                    window.GeetestBridge.onGeetestError("无法加载极验验证脚本，请检查网络后重试");
-                  }
+                  window.prompt("$GEETEST_PROMPT_ERROR", "无法加载极验验证脚本，请检查网络后重试");
                   return;
                 }
                 var s = document.createElement("script");
@@ -664,13 +664,24 @@ private fun OfficialRecordFallbackWebView(
     DisposableEffect(Unit) {
         onDispose {
             webViewHolder[0]?.stopLoading()
+            webViewHolder[0]?.clearCache(true)
             webViewHolder[0]?.destroy()
             webViewHolder[0] = null
+            try {
+                val cm = CookieManager.getInstance()
+                cm.removeAllCookies(null)
+                cm.flush()
+                android.webkit.WebStorage.getInstance().deleteAllData()
+            } catch (_: Throwable) {
+                // Best-effort cleanup of injected Miyoushe session cookies
+            }
         }
     }
 }
 
-private const val GEETEST_BASE_URL = "https://static.geetest.com"
+private const val GEETEST_BASE_URL = "https://verify.mygenshin.invalid/"
+private const val GEETEST_PROMPT_SUCCESS = "mygenshin_geetest_success"
+private const val GEETEST_PROMPT_ERROR = "mygenshin_geetest_error"
 private const val OFFICIAL_DAILY_NOTE_WEB_URL =
     "https://webstatic.mihoyo.com/app/community-game-records/index.html?bbs_presentation_style=fullscreen&v=101&gid=2#/ys/daily"
 private const val MOBILE_CHROME_UA =

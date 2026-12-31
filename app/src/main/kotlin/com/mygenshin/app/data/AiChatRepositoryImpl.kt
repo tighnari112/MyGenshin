@@ -78,30 +78,27 @@ class AiChatRepositoryImpl(
             .map { list -> list.map { it.toDomain() } }
             .flowOn(Dispatchers.Default)
 
-    override fun observeSurfaces(sessionId: String): Flow<List<GenUiSurfaceRecord>> {
-        // Cache decoded surfaces by (surfaceId, updatedAtMillis, stateRevision, computedRevision)
-        // so dragging a slider on one surface does not re-parse every other surface in the session.
+    override fun observeSurfaces(sessionId: String): Flow<List<GenUiSurfaceRecord>> = kotlinx.coroutines.flow.flow {
+        // Allocate per-collector cache inside flow { ... } to avoid cross-collector ConcurrentModificationException.
         val decodedCache = LinkedHashMap<String, Pair<String, GenUiSurfaceRecord>>()
-        return aiDao.observeSurfaces(sessionId)
-            .map { list ->
-                val activeIds = HashSet<String>(list.size)
-                val result = list.map { entity ->
-                    activeIds += entity.surfaceId
-                    val stamp = "${entity.updatedAtMillis}:${entity.stateRevision}:${entity.computedRevision}"
-                    val cached = decodedCache[entity.surfaceId]
-                    if (cached != null && cached.first == stamp) {
-                        cached.second
-                    } else {
-                        val decoded = entity.toDomain()
-                        decodedCache[entity.surfaceId] = stamp to decoded
-                        decoded
-                    }
+        aiDao.observeSurfaces(sessionId).collect { list ->
+            val activeIds = HashSet<String>(list.size)
+            val result = list.map { entity ->
+                activeIds += entity.surfaceId
+                val stamp = "${entity.updatedAtMillis}:${entity.stateRevision}:${entity.computedRevision}"
+                val cached = decodedCache[entity.surfaceId]
+                if (cached != null && cached.first == stamp) {
+                    cached.second
+                } else {
+                    val decoded = entity.toDomain()
+                    decodedCache[entity.surfaceId] = stamp to decoded
+                    decoded
                 }
-                decodedCache.keys.retainAll(activeIds)
-                result
             }
-            .flowOn(Dispatchers.Default)
-    }
+            decodedCache.keys.retainAll(activeIds)
+            emit(result)
+        }
+    }.flowOn(Dispatchers.Default)
 
     override fun observeSavedTeams(): Flow<List<SavedTeamPlan>> =
         aiDao.observeSavedTeams().map { list -> list.map { it.toDomain() } }
@@ -344,8 +341,12 @@ class AiChatRepositoryImpl(
         var lastCompactedToolResults = 0
         val turnStartNanos = System.nanoTime()
 
+        val toolDefsForBudget = if (config.enableToolCalling) ptcToolDefinitions() else emptyList()
+        val estimatedToolsTokens = rememberToolDefsTokenCost(toolDefsForBudget)
+
         fun buildBudgetedRequestMessages(
             extraMessages: List<OpenAiChatRequestMessage> = emptyList(),
+            includeToolSchemaCost: Boolean = config.enableToolCalling,
         ): List<OpenAiChatRequestMessage> {
             val turnCombined = (currentTurnMessages + extraMessages).map { msg ->
                 if (stripReasoningFromTurn && msg.reasoningContent != null) {
@@ -362,6 +363,7 @@ class AiChatRepositoryImpl(
                 contextLength = config.contextLength,
                 maxOutputTokens = config.maxOutputTokens,
                 keepRecentToolGroups = 2,
+                toolsTokens = if (includeToolSchemaCost) estimatedToolsTokens else 0,
             )
             if (!budgeted.report.fitsBudget) {
                 throw IllegalStateException(
@@ -625,16 +627,17 @@ class AiChatRepositoryImpl(
                         // Mid-stream drop recovery: carry ONLY this round's partial text (not prior tool rounds)
                         val partialSoFar = finalTextBuilder.substring(roundTextStartLen).trim()
                         if (partialSoFar.isNotBlank()) {
-                            val contMessages = buildBudgetedRequestMessages(
-                                extraMessages = listOf(
-                                    OpenAiChatRequestMessage(role = "assistant", content = partialSoFar),
-                                    OpenAiChatRequestMessage(
-                                        role = "user",
-                                        content = "连接刚刚中断，请紧接上面已输出内容的末尾自然续写未完成的部分，不要重复前文。",
-                                    ),
-                                ),
-                            )
                             val resumed = runCatching {
+                                val contMessages = buildBudgetedRequestMessages(
+                                    extraMessages = listOf(
+                                        OpenAiChatRequestMessage(role = "assistant", content = partialSoFar),
+                                        OpenAiChatRequestMessage(
+                                            role = "user",
+                                            content = "连接刚刚中断，请紧接上面已输出内容的末尾自然续写未完成的部分，不要重复前文。",
+                                        ),
+                                    ),
+                                    includeToolSchemaCost = false,
+                                )
                                 delay(1_200L)
                                 runStreamWithRetry(
                                     reqMessages = contMessages,
@@ -673,16 +676,17 @@ class AiChatRepositoryImpl(
                 ) {
                     val partialCurrentRound = finalTextBuilder.substring(roundTextStartLen).trim()
                     if (partialCurrentRound.isNotBlank()) {
-                        val contMessages = buildBudgetedRequestMessages(
-                            extraMessages = listOf(
-                                OpenAiChatRequestMessage(role = "assistant", content = partialCurrentRound),
-                                OpenAiChatRequestMessage(
-                                    role = "user",
-                                    content = "连接在回复未完成时提前断开，请紧接上面已输出内容的末尾自然续写未完成的部分，不要重复前文。",
-                                ),
-                            ),
-                        )
                         val resumed = runCatching {
+                            val contMessages = buildBudgetedRequestMessages(
+                                extraMessages = listOf(
+                                    OpenAiChatRequestMessage(role = "assistant", content = partialCurrentRound),
+                                    OpenAiChatRequestMessage(
+                                        role = "user",
+                                        content = "连接在回复未完成时提前断开，请紧接上面已输出内容的末尾自然续写未完成的部分，不要重复前文。",
+                                    ),
+                                ),
+                                includeToolSchemaCost = false,
+                            )
                             delay(800L)
                             runStreamWithRetry(
                                 reqMessages = contMessages,
@@ -708,7 +712,7 @@ class AiChatRepositoryImpl(
                 // Only execute validated, well-formed tool calls
                 val executableToolCalls = roundResult.toolCalls
                 if (executableToolCalls.isEmpty()) {
-                    if (roundResult.malformedToolCalls.isNotEmpty() && finalTextBuilder.isBlank()) {
+                    if (roundResult.malformedToolCalls.isNotEmpty()) {
                         streamInterruptedNote = "工具调用参数在流传输中损坏，请点击重试重新生成。"
                     }
                     break
@@ -1115,6 +1119,13 @@ class AiChatRepositoryImpl(
         "get_build_plans" -> "查询当前养成计划"
         else -> "调用工具 $name"
     }
+
+    private fun rememberToolDefsTokenCost(defs: List<OpenAiToolDefinition>): Int =
+        defs.sumOf { d ->
+            AgentContextBudgeter.estimateTokens(d.name) +
+                AgentContextBudgeter.estimateTokens(d.description) +
+                AgentContextBudgeter.estimateTokens(d.parametersSchema.toString()) + 16
+        }
 
     private fun ptcToolDefinitions(): List<OpenAiToolDefinition> = listOf(
         OpenAiToolDefinition(

@@ -9,6 +9,8 @@ import com.mygenshin.core.database.entity.BattleChronicleCacheEntity
 import com.mygenshin.core.database.entity.DailyNoteCacheEntity
 import com.mygenshin.core.database.entity.MiyousheAccountEntity
 import com.mygenshin.core.database.entity.OwnedCharacterEntity
+import com.mygenshin.core.database.mapper.toDomain
+import com.mygenshin.core.database.mapper.toEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -51,6 +53,14 @@ interface AccountDao {
         clearSelected()
         upsert(account.copy(isSelected = true))
     }
+
+    @Transaction
+    suspend fun deleteAndReselect(accountId: String) {
+        deleteById(accountId)
+        if (getActiveAccount() == null) {
+            getAnyAccount()?.let { selectOnly(it.id) }
+        }
+    }
 }
 
 @Dao
@@ -90,4 +100,45 @@ interface PlayerCacheDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertBattleChronicle(entity: BattleChronicleCacheEntity)
+
+    @Query("DELETE FROM daily_note_cache WHERE gameUid = :gameUid")
+    suspend fun clearDailyNote(gameUid: String)
+
+    @Query("DELETE FROM battle_chronicle_cache WHERE gameUid = :gameUid")
+    suspend fun clearBattleChronicle(gameUid: String)
+
+    @Transaction
+    suspend fun clearAllForUid(gameUid: String) {
+        clearDailyNote(gameUid)
+        clearOwnedCharacters(gameUid)
+        clearBattleChronicle(gameUid)
+    }
+
+    @Transaction
+    suspend fun upsertOwnedCharactersPreservingDetails(
+        gameUid: String,
+        incoming: List<OwnedCharacterEntity>,
+    ) {
+        val existingById = getOwnedCharacters(gameUid).associateBy { it.characterId }
+        val merged = incoming.map { row ->
+            val old = existingById[row.characterId]
+            if (old != null && old.hasFullDetail && !row.hasFullDetail) {
+                val oldDomain = old.toDomain()
+                val newDomain = row.toDomain()
+                if (oldDomain != null && newDomain != null) {
+                    newDomain.copy(
+                        weapon = oldDomain.weapon ?: newDomain.weapon,
+                        artifacts = oldDomain.artifacts.ifEmpty { newDomain.artifacts },
+                        skills = oldDomain.skills.ifEmpty { newDomain.skills },
+                        hasFullDetail = true,
+                    ).toEntity()
+                } else {
+                    old
+                }
+            } else {
+                row
+            }
+        }
+        upsertOwnedCharacters(merged)
+    }
 }

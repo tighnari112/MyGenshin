@@ -2,6 +2,7 @@ package com.mygenshin.core.database.dao
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.mygenshin.core.database.entity.PinnedGenUiToolEntity
 import kotlinx.coroutines.flow.Flow
@@ -14,7 +15,7 @@ interface PinnedGenUiToolDao {
     @Query("SELECT * FROM pinned_genui_tools WHERE id = :id")
     suspend fun getTool(id: String): PinnedGenUiToolEntity?
 
-    @Insert
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertTool(entity: PinnedGenUiToolEntity)
 
     @Query(

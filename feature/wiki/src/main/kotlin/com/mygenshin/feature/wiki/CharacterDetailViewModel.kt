@@ -173,6 +173,7 @@ class CharacterDetailViewModel(
                 if (observedGameUid != uid) {
                     observedGameUid = uid
                     receivedOwnedEmission = false
+                    autoDetailRequestedForId = null
                 }
                 ownedCharacterJob?.cancel()
                 ownedCharacterJob = null

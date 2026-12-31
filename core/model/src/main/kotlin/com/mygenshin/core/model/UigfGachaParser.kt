@@ -37,12 +37,20 @@ object UigfGachaParser {
         val root = json.parseToJsonElement(rawJson).jsonObject
         val hk4eArr = root["hk4e"] as? JsonArray
         if (hk4eArr != null) {
-            return hk4eArr.mapNotNull { el ->
-                val block = el as? JsonObject ?: return@mapNotNull null
+            val groupedByUid = LinkedHashMap<String, MutableList<JsonObject>>()
+            for (el in hk4eArr) {
+                val block = el as? JsonObject ?: continue
                 val uid = block.str("uid")
-                val list = block["list"] as? JsonArray ?: return@mapNotNull null
-                if (uid.isBlank()) return@mapNotNull null
-                val records = parseRecordArray(uid, list)
+                val list = block["list"] as? JsonArray ?: continue
+                if (uid.isBlank()) continue
+                val bucket = groupedByUid.getOrPut(uid) { mutableListOf() }
+                for (item in list) {
+                    val obj = item as? JsonObject ?: continue
+                    bucket += obj
+                }
+            }
+            return groupedByUid.mapNotNull { (uid, items) ->
+                val records = parseRecordObjects(uid, items)
                 if (records.isEmpty()) null else UigfImportBatch(uid = uid, records = records)
             }
         }
@@ -65,7 +73,11 @@ object UigfGachaParser {
         appVersion: String = "1.0.0",
         timestampSeconds: Long = System.currentTimeMillis() / 1000L,
     ): String {
-        val sorted = records.sortedWith(compareBy<GachaRecord> { it.time }.thenBy { it.id })
+        val sorted = records.sortedWith(
+            compareBy<GachaRecord> { it.time }
+                .thenBy { it.id.toLongOrNull() ?: 0L }
+                .thenBy { it.id },
+        )
         val root = buildJsonObject {
             put(
                 "info",
@@ -211,12 +223,15 @@ object UigfGachaParser {
         )
     }
 
-    private fun parseRecordArray(uid: String, arr: JsonArray): List<GachaRecord> {
+    private fun parseRecordArray(uid: String, arr: JsonArray): List<GachaRecord> =
+        parseRecordObjects(uid, arr.mapNotNull { it as? JsonObject })
+
+    private fun parseRecordObjects(uid: String, objects: List<JsonObject>): List<GachaRecord> {
         val fallbackSignatureCounts = HashMap<String, Int>()
-        return arr.mapNotNull { el ->
-            val obj = el as? JsonObject ?: return@mapNotNull null
-            val gachaType = obj.str("gacha_type").ifBlank { "301" }
-            val uigfType = obj.str("uigf_gacha_type").ifBlank {
+        return objects.mapNotNull { obj ->
+            val rawUigfType = obj.str("uigf_gacha_type")
+            val gachaType = obj.str("gacha_type").ifBlank { rawUigfType.ifBlank { "301" } }
+            val uigfType = rawUigfType.ifBlank {
                 if (gachaType == "400") "301" else gachaType
             }
             val time = obj.str("time")

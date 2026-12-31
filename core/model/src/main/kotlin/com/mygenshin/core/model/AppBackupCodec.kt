@@ -92,7 +92,7 @@ object AppBackupCodec {
     // and common credential assignments in text, without dropping or rewriting user content.
     private const val SECRET = """(?:(?:raw|web|set[-_])?cookie(?:[_-]?token|header)?(?:_v2)?|[sl]token(?:_v2)?|""" +
         """(?:ai[_-]?)?api[_-]?key|device[_-]?(?:fp|id)|account[_-]?(?:id|mid)(?:_v2)?|ltuid(?:_v2)?|""" +
-        """mid|authorization|(?:access|refresh)[_-]?token)"""
+        """mid|authorization|(?:access|refresh)[_-]?token|authkey|login[_-]?ticket|game[_-]?token)"""
     private val sensitiveKey = Regex(SECRET, RegexOption.IGNORE_CASE)
     private val credential = Regex(
         """(?<![a-z0-9_])(?:$SECRET["']?\s*[:=：]|Bearer\s+[\w.\-]{8,}|sk-[\w-]{16,})""",

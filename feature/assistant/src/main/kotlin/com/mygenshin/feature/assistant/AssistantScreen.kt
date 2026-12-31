@@ -233,16 +233,24 @@ fun AssistantScreen(
         }
     }
 
+    var followStreamingBottom by remember(state.currentSessionId) { mutableStateOf(true) }
     LaunchedEffect(state.isStreaming) {
-        if (!state.isStreaming) return@LaunchedEffect
+        if (!state.isStreaming) {
+            followStreamingBottom = true
+            return@LaunchedEffect
+        }
+        followStreamingBottom = !listState.canScrollForward
         while (true) {
             delay(140L)
-            val total = listState.layoutInfo.totalItemsCount
-            if (total > 0 && !listState.isScrollInProgress) {
-                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-                if (lastVisible >= total - 2) {
+            if (listState.isScrollInProgress) {
+                followStreamingBottom = !listState.canScrollForward
+            } else if (followStreamingBottom) {
+                val total = listState.layoutInfo.totalItemsCount
+                if (total > 0) {
                     listState.scrollToItem(total - 1, scrollOffset = Int.MAX_VALUE / 2)
                 }
+            } else if (!listState.canScrollForward) {
+                followStreamingBottom = true
             }
         }
     }

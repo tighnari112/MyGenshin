@@ -9,6 +9,7 @@ import com.mygenshin.core.model.AiModelMetadataCatalog
 import com.mygenshin.core.model.AiProviderConfig
 import com.mygenshin.core.model.AiProviderPreset
 import com.mygenshin.core.model.AiUrlOrigin
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ import java.util.UUID
 private data class AiSettingsLocalState(
     val showEditorSheet: Boolean = false,
     val editingConfigId: String? = null,
+    val editingConfig: AiProviderConfig? = null,
     val editingHasExistingApiKey: Boolean = false,
     val form: AiProviderForm = AiProviderForm().applyPreset(AiProviderPreset.DEEPSEEK),
     val formError: String? = null,
@@ -38,6 +40,7 @@ class AiSettingsViewModel(
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(AiSettingsLocalState())
+    private var fetchModelsJob: Job? = null
 
     private val configsFlow = aiConfigRepository.observeConfigs()
     private val activeConfigFlow = aiConfigRepository.observeActiveConfig()
@@ -71,27 +74,33 @@ class AiSettingsViewModel(
 
     fun onAction(action: AiSettingsAction) {
         when (action) {
-            AiSettingsAction.OpenCreate -> localState.update {
-                it.copy(
-                    showEditorSheet = true,
-                    editingConfigId = null,
-                    editingHasExistingApiKey = false,
-                    form = AiProviderForm().applyPreset(AiProviderPreset.DEEPSEEK),
-                    formError = null,
-                    isFetchingModels = false,
-                    modelsFetchError = null,
-                    availableModels = emptyList(),
-                    modelSearchQuery = "",
-                    showModelList = false,
-                )
+            AiSettingsAction.OpenCreate -> {
+                fetchModelsJob?.cancel()
+                localState.update {
+                    it.copy(
+                        showEditorSheet = true,
+                        editingConfigId = null,
+                        editingConfig = null,
+                        editingHasExistingApiKey = false,
+                        form = AiProviderForm().applyPreset(AiProviderPreset.DEEPSEEK),
+                        formError = null,
+                        isFetchingModels = false,
+                        modelsFetchError = null,
+                        availableModels = emptyList(),
+                        modelSearchQuery = "",
+                        showModelList = false,
+                    )
+                }
             }
 
             is AiSettingsAction.OpenEdit -> {
+                fetchModelsJob?.cancel()
                 val matched = AiModelMetadataCatalog.resolveProfile(action.config.model)
                 localState.update {
                     it.copy(
                         showEditorSheet = true,
                         editingConfigId = action.config.id,
+                        editingConfig = action.config,
                         editingHasExistingApiKey = action.config.hasApiKey,
                         form = AiProviderForm(
                             name = action.config.name,
@@ -121,43 +130,56 @@ class AiSettingsViewModel(
                 }
             }
 
-            AiSettingsAction.DismissEditor -> localState.update {
-                it.copy(
-                    form = AiProviderForm(),
-                    showEditorSheet = false,
-                    editingConfigId = null,
-                    editingHasExistingApiKey = false,
-                    formError = null,
-                    isSaving = false,
-                    isFetchingModels = false,
-                    modelsFetchError = null,
-                    availableModels = emptyList(),
-                    modelSearchQuery = "",
-                    showModelList = false,
-                )
-            }
-
-            is AiSettingsAction.ApplyPreset -> localState.update {
-                it.copy(
-                    form = it.form.updateEndpoint(it.form.applyPreset(action.preset)),
-                    isFetchingModels = false,
-                    formError = null,
-                    modelsFetchError = null,
-                    availableModels = emptyList(),
-                    modelSearchQuery = "",
-                    showModelList = false,
-                )
-            }
-
-            is AiSettingsAction.UpdateForm -> localState.update {
-                val next = it.form.updateEndpoint(action.form)
-                if (it.form.baseUrl == next.baseUrl) {
-                    it.copy(form = next, formError = null)
-                } else {
+            AiSettingsAction.DismissEditor -> {
+                fetchModelsJob?.cancel()
+                localState.update {
                     it.copy(
-                        form = next, formError = null, availableModels = emptyList(),
-                        modelsFetchError = null, showModelList = false, isFetchingModels = false,
+                        form = AiProviderForm(),
+                        showEditorSheet = false,
+                        editingConfigId = null,
+                        editingConfig = null,
+                        editingHasExistingApiKey = false,
+                        formError = null,
+                        isSaving = false,
+                        isFetchingModels = false,
+                        modelsFetchError = null,
+                        availableModels = emptyList(),
+                        modelSearchQuery = "",
+                        showModelList = false,
                     )
+                }
+            }
+
+            is AiSettingsAction.ApplyPreset -> {
+                fetchModelsJob?.cancel()
+                localState.update {
+                    it.copy(
+                        form = it.form.updateEndpoint(it.form.applyPreset(action.preset)),
+                        isFetchingModels = false,
+                        formError = null,
+                        modelsFetchError = null,
+                        availableModels = emptyList(),
+                        modelSearchQuery = "",
+                        showModelList = false,
+                    )
+                }
+            }
+
+            is AiSettingsAction.UpdateForm -> {
+                val baseUrlChanged = localState.value.form.baseUrl != action.form.baseUrl
+                if (baseUrlChanged) {
+                    fetchModelsJob?.cancel()
+                }
+                localState.update {
+                    val next = it.form.updateEndpoint(action.form)
+                    if (it.form.baseUrl == next.baseUrl) {
+                        it.copy(form = next, formError = null)
+                    } else {
+                        it.copy(
+                            form = next, formError = null, availableModels = emptyList(),
+                            modelsFetchError = null, showModelList = false, isFetchingModels = false,
+                        )
+                    }
                 }
             }
 
@@ -227,7 +249,8 @@ class AiSettingsViewModel(
 
             is AiSettingsAction.ConfirmDelete -> {
                 localState.update { it.copy(pendingDelete = null) }
-                viewModelScope.launch {
+                fetchModelsJob?.cancel()
+        fetchModelsJob = viewModelScope.launch {
                     try {
                         aiConfigRepository.deleteConfig(action.configId)
                     } catch (_: Exception) {
@@ -262,7 +285,8 @@ class AiSettingsViewModel(
                 modelSearchQuery = "",
             )
         }
-        viewModelScope.launch {
+        fetchModelsJob?.cancel()
+        fetchModelsJob = viewModelScope.launch {
             val result = aiConfigRepository.fetchModels(
                 baseUrl = baseUrl,
                 apiKey = local.form.apiKey.trim().takeIf { it.isNotEmpty() },
@@ -313,7 +337,7 @@ class AiSettingsViewModel(
     private fun saveConfig() {
         val local = localState.value
         if (local.isSaving) return
-        val existing = local.editingConfigId?.let { id ->
+        val existing = local.editingConfig ?: local.editingConfigId?.let { id ->
             uiState.value.configs.firstOrNull { it.id == id }
         }
         val validationError = validateAiProviderForm(
@@ -332,7 +356,8 @@ class AiSettingsViewModel(
         )
         val apiKeyOrNull = local.form.apiKey.trim().takeIf { it.isNotEmpty() }
         localState.update { it.copy(isSaving = true, formError = null) }
-        viewModelScope.launch {
+        fetchModelsJob?.cancel()
+        fetchModelsJob = viewModelScope.launch {
             runCatching {
                 aiConfigRepository.saveConfig(config, apiKeyOrNull)
             }.onSuccess {
@@ -340,6 +365,7 @@ class AiSettingsViewModel(
                     it.copy(
                         showEditorSheet = false,
                         editingConfigId = null,
+                        editingConfig = null,
                         editingHasExistingApiKey = false,
                         form = AiProviderForm().applyPreset(AiProviderPreset.DEEPSEEK),
                         formError = null,

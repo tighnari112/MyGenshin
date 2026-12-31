@@ -35,9 +35,13 @@ class AiStreamKeepAliveService : Service() {
         return START_NOT_STICKY
     }
 
-    override fun onTimeout(startId: Int, fgsType: Int) = finishStream()
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        timedOut = true
+        finishStream()
+    }
 
     private fun finishStream() {
+        starting = false
         if (active === this) active = null
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -52,6 +56,7 @@ class AiStreamKeepAliveService : Service() {
     }
 
     override fun onDestroy() {
+        starting = false
         if (active === this) active = null
         super.onDestroy()
     }
@@ -79,24 +84,26 @@ class AiStreamKeepAliveService : Service() {
         // Serialize requests with service lifecycle callbacks. Never start a second service for updates.
         private var active: AiStreamKeepAliveService? = null
         private var starting = false
+        private var timedOut = false
         private var status: String? = null
 
         fun startOrUpdate(context: Context, statusText: String) {
             val app = context.applicationContext
             context.mainExecutor.execute {
                 try {
+                    if (timedOut) return@execute
                     val manager = app.getSystemService(NotificationManager::class.java) ?: return@execute
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) return@execute
-                    if (!manager.areNotificationsEnabled()) return@execute
-                    if (manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE) {
-                        return@execute
-                    }
                     status = statusText
+                    val canShowNotif = (
+                        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                        ) && manager.areNotificationsEnabled() &&
+                        manager.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
                     val service = active
                     if (service != null) {
-                        manager.notify(NOTIFICATION_ID, service.notification(statusText))
+                        if (canShowNotif) {
+                            manager.notify(NOTIFICATION_ID, service.notification(statusText))
+                        }
                     } else if (!starting) {
                         manager.createNotificationChannel(
                             NotificationChannel(CHANNEL_ID, "助手流式回复", NotificationManager.IMPORTANCE_LOW),
@@ -104,9 +111,9 @@ class AiStreamKeepAliveService : Service() {
                         starting = app.startForegroundService(Intent(app, AiStreamKeepAliveService::class.java)) != null
                     }
                 } catch (_: ForegroundServiceStartNotAllowedException) {
-                    // Background launch restricted. The original coroutine can still finish.
+                    starting = false
                 } catch (_: RuntimeException) {
-                    // Permissions or notification settings may change between the checks and the call.
+                    starting = false
                 }
             }
         }
@@ -114,6 +121,8 @@ class AiStreamKeepAliveService : Service() {
         fun stop(context: Context) {
             context.mainExecutor.execute {
                 status = null
+                timedOut = false
+                starting = false
                 active?.finishStream()
             }
         }

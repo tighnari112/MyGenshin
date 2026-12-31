@@ -489,6 +489,7 @@ private fun AiProviderEditorSheet(
                 useLabelAsPlaceholder = true,
                 singleLine = true,
                 passwordMasked = !form.showApiKey,
+                sensitive = true,
                 trailingIcon = {
                     GsIconButton(
                         onClick = { onAction(AiSettingsAction.ToggleApiKeyVisibility) },

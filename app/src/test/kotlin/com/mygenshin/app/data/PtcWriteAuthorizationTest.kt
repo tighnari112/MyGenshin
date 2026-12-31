@@ -95,6 +95,7 @@ class PtcWriteAuthorizationTest {
         listOf(
             "保存一下", "不要收藏配队", "查看已保存的配队", "如何修改养成计划", "do not save my team",
             "我的配队收藏", "收藏配队有哪些", "保存配队，先别保存", "保存配队，别保存队伍",
+            "保存配队行不行？", "把这个角色添加进队伍怎么样？", "修改养成计划好不好",
         ).forEach {
             assertFalse(it, GsPtcWritePolicy.hasExplicitWriteIntent(it))
         }

@@ -204,19 +204,17 @@ fun EnkaShowcaseScreen(
 
     val selectedProfile = state.selectedProfile
     val selectedCharacter = state.selectedCharacter
-    if (selectedProfile != null && selectedCharacter != null) {
-        EnkaExportSheet(
-            show = state.showExportSheet,
-            uid = selectedProfile.uid,
-            character = selectedCharacter,
-            onDismiss = { onAction(EnkaShowcaseAction.DismissExportSheet) },
-        )
-        EnkaBuildSimulatorSheet(
-            show = showSimulatorSheet,
-            character = selectedCharacter,
-            onDismiss = { showSimulatorSheet = false },
-        )
-    }
+    EnkaExportSheet(
+        show = state.showExportSheet && selectedProfile != null && selectedCharacter != null,
+        uid = selectedProfile?.uid,
+        character = selectedCharacter,
+        onDismiss = { onAction(EnkaShowcaseAction.DismissExportSheet) },
+    )
+    EnkaBuildSimulatorSheet(
+        show = showSimulatorSheet && selectedCharacter != null,
+        character = selectedCharacter,
+        onDismiss = { showSimulatorSheet = false },
+    )
 }
 
 @Composable
@@ -1013,8 +1011,8 @@ private fun EnkaIconBox(
 @Composable
 private fun EnkaExportSheet(
     show: Boolean,
-    uid: String,
-    character: EnkaCharacter,
+    uid: String?,
+    character: EnkaCharacter?,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -1028,19 +1026,34 @@ private fun EnkaExportSheet(
     var rendering by remember { mutableStateOf(false) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
-    val cardData = remember(uid, character) { buildEnkaShareCardData(uid, character) }
+    val cardData = remember(uid, character) {
+        if (uid != null && character != null) buildEnkaShareCardData(uid, character) else null
+    }
 
     LaunchedEffect(show, cardData, template, hideUid, cardDark) {
-        if (!show) return@LaunchedEffect
+        if (!show || cardData == null) {
+            bitmap = null
+            rendering = false
+            return@LaunchedEffect
+        }
         rendering = true
-        bitmap = CharacterCardExporter.renderCardBitmapAsync(
-            context = context,
-            data = cardData,
-            template = template,
-            hideUid = hideUid,
-            darkTheme = cardDark,
-        )
-        rendering = false
+        feedback = null
+        bitmap = try {
+            CharacterCardExporter.renderCardBitmapAsync(
+                context = context,
+                data = cardData,
+                template = template,
+                hideUid = hideUid,
+                darkTheme = cardDark,
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            feedback = "渲染失败：${e.message ?: "未知错误"}"
+            null
+        } finally {
+            rendering = false
+        }
     }
 
     GsBottomSheet(
@@ -1049,6 +1062,7 @@ private fun EnkaExportSheet(
         onDismissRequest = onDismiss,
         scrollableContent = false,
     ) {
+        val activeCharacter = character ?: return@GsBottomSheet
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1149,7 +1163,7 @@ private fun EnkaExportSheet(
                                     val result = CharacterCardExporter.saveToGallery(
                                         context = context,
                                         bitmap = target,
-                                        fileNamePrefix = "character_${character.avatarId}",
+                                        fileNamePrefix = "character_${activeCharacter.avatarId}",
                                     )
                                     feedback = result.fold(
                                         onSuccess = { "已保存到相册：$it" },
@@ -1165,19 +1179,21 @@ private fun EnkaExportSheet(
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     GsTextButton(
                         text = "系统分享",
-                        enabled = !rendering && previewBitmap != null,
+                        enabled = !saving && !rendering && previewBitmap != null,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             val target = previewBitmap ?: return@GsTextButton
+                            if (saving) return@GsTextButton
+                            saving = true
                             feedback = null
                             scope.launch {
-                                val result = CharacterCardExporter.createShareIntent(
-                                    context = context,
-                                    bitmap = target,
-                                    fileNamePrefix = "character_${character.avatarId}",
-                                )
-                                result.fold(
-                                    onSuccess = { intent ->
+                                try {
+                                    val result = CharacterCardExporter.createShareIntent(
+                                        context = context,
+                                        bitmap = target,
+                                        fileNamePrefix = "character_${activeCharacter.avatarId}",
+                                    )
+                                    result.onSuccess { intent ->
                                         runCatching {
                                             context.startActivity(
                                                 Intent.createChooser(intent, "分享角色练度卡"),
@@ -1185,11 +1201,12 @@ private fun EnkaExportSheet(
                                         }.onFailure { error ->
                                             feedback = "分享失败：${error.message ?: "无法调起系统分享"}"
                                         }
-                                    },
-                                    onFailure = { error ->
+                                    }.onFailure { error ->
                                         feedback = "分享失败：${error.message ?: "未知错误"}"
-                                    },
-                                )
+                                    }
+                                } finally {
+                                    saving = false
+                                }
                             }
                         },
                     )

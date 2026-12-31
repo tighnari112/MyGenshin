@@ -60,6 +60,14 @@ interface AiDao {
         upsertConfig(entity.copy(isSelected = true))
     }
 
+    @Transaction
+    suspend fun deleteConfigAndReselect(configId: String) {
+        deleteConfigById(configId)
+        if (getActiveConfig() == null) {
+            getAnyConfig()?.let { selectConfigOnly(it.id) }
+        }
+    }
+
     @Query("SELECT * FROM ai_chat_sessions ORDER BY updatedAtMillis DESC")
     fun observeSessions(): Flow<List<AiChatSessionEntity>>
 

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -1564,7 +1565,7 @@ private fun CollapsibleReasoningSection(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 180.dp)
-                            .couiVerticalScroll(scrollState),
+                            .verticalScroll(scrollState),
                         style = GsTheme.textStyles.footnote1.copy(lineHeight = 19.sp),
                         color = colorScheme.onSurfaceVariantSummary,
                     )

@@ -16,16 +16,12 @@ class RoomBuildPlanRepository(
         buildPlanDao.observePlans().map { list -> list.map { it.toDomain() } }
 
     override suspend fun upsertPlan(plan: BuildPlan): Long {
-        val existing = if (plan.id == 0L) {
-            buildPlanDao.findByTarget(plan.targetType.name, plan.targetId)
+        val toSave = plan.copy(updatedAtMillis = System.currentTimeMillis())
+        return if (plan.id == 0L) {
+            buildPlanDao.upsertByTarget(toSave.toEntity())
         } else {
-            null
+            buildPlanDao.upsert(toSave.toEntity())
         }
-        val toSave = plan.copy(
-            id = existing?.id ?: plan.id,
-            updatedAtMillis = System.currentTimeMillis(),
-        )
-        return buildPlanDao.upsert(toSave.toEntity())
     }
 
     override suspend fun deletePlan(id: Long) {

@@ -57,6 +57,8 @@ object NetworkClients {
             .writeTimeout(30, TimeUnit.SECONDS)
             .pingInterval(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
     }
 
