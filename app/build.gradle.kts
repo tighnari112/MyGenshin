@@ -38,8 +38,10 @@ android {
         applicationId = "com.mygenshin.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 10000
-        versionName = "1.0.0"
+        versionCode = providers.gradleProperty("mygenshinVersionCode")
+            .orNull?.toIntOrNull() ?: 10000
+        versionName = providers.gradleProperty("mygenshinVersionName")
+            .orNull?.takeIf { it.isNotBlank() } ?: "1.0.0"
     }
 
     signingConfigs {

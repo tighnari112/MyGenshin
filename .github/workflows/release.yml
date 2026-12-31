@@ -1,0 +1,297 @@
+name: Build & Publish Android Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag (e.g. v1.0.0; leave empty to use versionName from app/build.gradle.kts)'
+        required: false
+        type: string
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        default: false
+        type: boolean
+      draft:
+        description: 'Create as draft release'
+        required: false
+        default: false
+        type: boolean
+      skip_tests:
+        description: 'Skip unit tests (not recommended for production releases)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build Signed Release APK & Publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          GRADLE_VERSION_NAME=$(python3 -c 'import re, pathlib; t = pathlib.Path("app/build.gradle.kts").read_text(); print(re.search(r"versionName\s*=.*?\"([0-9]+\.[0-9]+\.[0-9]+[^\"]*)\"", t, re.S).group(1))')
+          GRADLE_VERSION_CODE=$(python3 -c 'import re, pathlib; t = pathlib.Path("app/build.gradle.kts").read_text(); print(re.search(r"versionCode\s*=.*?:\s*([0-9]+)", t, re.S).group(1))')
+
+          if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${{ inputs.tag_name }}" ]]; then
+            TAG="${{ inputs.tag_name }}"
+          else
+            TAG="v${GRADLE_VERSION_NAME}"
+          fi
+
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Invalid release tag '${TAG}'. Expected format like v1.0.0 or v1.0.1-beta.1"
+            exit 1
+          fi
+
+          VERSION_NAME="${TAG#v}"
+          IS_PRERELEASE="false"
+          if [[ "${{ inputs.prerelease }}" == "true" || "${TAG}" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+
+          IS_DRAFT="false"
+          if [[ "${{ inputs.draft }}" == "true" ]]; then
+            IS_DRAFT="true"
+          fi
+
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version_name=${VERSION_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "version_code=${GRADLE_VERSION_CODE}" >> "${GITHUB_OUTPUT}"
+          echo "prerelease=${IS_PRERELEASE}" >> "${GITHUB_OUTPUT}"
+          echo "draft=${IS_DRAFT}" >> "${GITHUB_OUTPUT}"
+
+          echo "Release Tag: ${TAG}"
+          echo "Version Name: ${VERSION_NAME} (app/build.gradle.kts: ${GRADLE_VERSION_NAME})"
+          echo "Version Code: ${GRADLE_VERSION_CODE}"
+          echo "Pre-release: ${IS_PRERELEASE} | Draft: ${IS_DRAFT}"
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Android SDK 37.2, NDK 28.2 & CMake 3.22
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/platforms/android-37.2
+            ${{ env.ANDROID_HOME }}/build-tools/36.0.0
+            ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
+            ${{ env.ANDROID_HOME }}/cmake/3.22.1
+          key: android-sdk-37.2-bt36.0.0-ndk28.2.13676358-cmake3.22.1
+
+      - name: Install required Android SDK / NDK / CMake packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "${SDKMANAGER}" ]]; then
+            SDKMANAGER=$(find "${ANDROID_HOME}/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          fi
+          if [[ -z "${SDKMANAGER}" || ! -x "${SDKMANAGER}" ]]; then
+            echo "::error::sdkmanager not found under ANDROID_HOME=${ANDROID_HOME}"
+            exit 1
+          fi
+          yes | "${SDKMANAGER}" --licenses > /dev/null || true
+          "${SDKMANAGER}" --install \
+            "platforms;android-37.2" \
+            "build-tools;36.0.0" \
+            "ndk;28.2.13676358" \
+            "cmake;3.22.1"
+
+      - name: Run static architecture redline checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -rnE "androidx\.compose\.material|top\.yukonga\.miuix" app/src feature/ core/ui/src core/genui/src; then
+            echo "::error::Forbidden Material or Miuix import detected"
+            exit 1
+          fi
+          if grep -rnE "Color\(0x" feature/ core/ui/src core/genui/src; then
+            echo "::error::Hardcoded Color(0x...) detected outside designsystem"
+            exit 1
+          fi
+          echo "Static redline checks passed."
+
+      - name: Run full unit test suite
+        if: ${{ inputs.skip_tests != true }}
+        shell: bash
+        run: ./gradlew testDebugUnitTest :core:model:test --no-daemon --warning-mode=summary
+
+      - name: Decode release signing keystore (if secrets configured)
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${KEYSTORE_BASE64}" && -n "${KEYSTORE_PASSWORD}" && -n "${KEY_ALIAS}" && -n "${KEY_PASSWORD}" ]]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/mygenshin-release.keystore"
+            printf '%s' "${KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 --decode > "${KEYSTORE_FILE}"
+            chmod 600 "${KEYSTORE_FILE}"
+            echo "MYGENSHIN_KEYSTORE_PATH=${KEYSTORE_FILE}" >> "${GITHUB_ENV}"
+            echo "mode=release" >> "${GITHUB_OUTPUT}"
+            echo "Release keystore decoded successfully."
+          else
+            echo "mode=debug-fallback" >> "${GITHUB_OUTPUT}"
+            echo "::warning::Release signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) are not fully configured. Falling back to debug signing."
+          fi
+
+      - name: Build Release APK
+        shell: bash
+        env:
+          MYGENSHIN_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          MYGENSHIN_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          MYGENSHIN_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleRelease \
+            -PmygenshinVersionName="${{ steps.meta.outputs.version_name }}" \
+            --no-daemon --warning-mode=summary
+
+      - name: Verify APK signature & prepare release assets
+        id: assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -f "${SRC_APK}" ]]; then
+            echo "::error::Expected Release APK not found at ${SRC_APK}"
+            exit 1
+          fi
+
+          OUT_DIR="${RUNNER_TEMP}/release-assets"
+          mkdir -p "${OUT_DIR}"
+
+          if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
+            APK_NAME="MyGenshin-${{ steps.meta.outputs.tag }}.apk"
+          else
+            APK_NAME="MyGenshin-${{ steps.meta.outputs.tag }}-debug-signed.apk"
+          fi
+
+          cp "${SRC_APK}" "${OUT_DIR}/${APK_NAME}"
+
+          APKSIGNER="${ANDROID_HOME}/build-tools/36.0.0/apksigner"
+          if [[ -x "${APKSIGNER}" ]]; then
+            "${APKSIGNER}" verify --print-certs "${OUT_DIR}/${APK_NAME}"
+          fi
+
+          (
+            cd "${OUT_DIR}"
+            sha256sum "${APK_NAME}" > "${APK_NAME}.sha256"
+          )
+
+          SHA256=$(awk '{print $1}' "${OUT_DIR}/${APK_NAME}.sha256")
+          SIZE_HR=$(du -h "${OUT_DIR}/${APK_NAME}" | awk '{print $1}')
+
+          echo "out_dir=${OUT_DIR}" >> "${GITHUB_OUTPUT}"
+          echo "apk_name=${APK_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "apk_path=${OUT_DIR}/${APK_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "sha256_path=${OUT_DIR}/${APK_NAME}.sha256" >> "${GITHUB_OUTPUT}"
+          echo "sha256=${SHA256}" >> "${GITHUB_OUTPUT}"
+          echo "size_hr=${SIZE_HR}" >> "${GITHUB_OUTPUT}"
+
+      - name: Clean up temporary keystore
+        if: always()
+        shell: bash
+        run: rm -f "${RUNNER_TEMP}/mygenshin-release.keystore"
+
+      - name: Upload build artifacts (APK, SHA-256 & R8 mapping)
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyGenshin-${{ steps.meta.outputs.tag }}
+          retention-days: 30
+          path: |
+            ${{ steps.assets.outputs.apk_path }}
+            ${{ steps.assets.outputs.sha256_path }}
+            app/build/outputs/mapping/release/mapping.txt
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          APK_NAME="${{ steps.assets.outputs.apk_name }}"
+          APK_PATH="${{ steps.assets.outputs.apk_path }}"
+          SHA256_PATH="${{ steps.assets.outputs.sha256_path }}"
+          SHA256="${{ steps.assets.outputs.sha256 }}"
+          SIZE_HR="${{ steps.assets.outputs.size_hr }}"
+
+          if [[ "${{ steps.signing.outputs.mode }}" == "release" ]]; then
+            SIGNING_NOTE="正式发布签名（Release Keystore）"
+          else
+            SIGNING_NOTE="⚠️ 调试签名回退（尚未配置仓库 Release Keystore Secrets，仅供测试安装）"
+          fi
+
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          cat > "${NOTES_FILE}" <<EOF
+          ## MyGenshin ${TAG}
+
+          | 项目 | 详情 |
+          |---|---|
+          | 安装包 | \`${APK_NAME}\`（${SIZE_HR}） |
+          | 最低系统要求 | Android 12+（API 31+，推荐 Android 14+ 体验完整凝光模糊） |
+          | 架构支持 | \`arm64-v8a\` / \`x86_64\` |
+          | 签名状态 | ${SIGNING_NOTE} |
+          | SHA-256 | \`${SHA256}\` |
+          EOF
+
+          # Ensure tag exists on remote when triggered via workflow_dispatch
+          if ! git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "Tag ${TAG} does not exist yet; GitHub Release will tag commit ${GITHUB_SHA}."
+          fi
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${APK_PATH}" "${SHA256_PATH}" --clobber
+            gh release edit "${TAG}" --title "MyGenshin ${TAG}" --notes-file "${NOTES_FILE}"
+          else
+            CREATE_ARGS=(
+              "${TAG}"
+              "${APK_PATH}"
+              "${SHA256_PATH}"
+              --target "${GITHUB_SHA}"
+              --title "MyGenshin ${TAG}"
+              --notes-file "${NOTES_FILE}"
+              --generate-notes
+            )
+            if [[ "${{ steps.meta.outputs.prerelease }}" == "true" ]]; then
+              CREATE_ARGS+=(--prerelease)
+            fi
+            if [[ "${{ steps.meta.outputs.draft }}" == "true" ]]; then
+              CREATE_ARGS+=(--draft)
+            fi
+            gh release create "${CREATE_ARGS[@]}"
+          fi
